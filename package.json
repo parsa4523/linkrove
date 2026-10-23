@@ -1,0 +1,32 @@
+{
+  "name": "bookmark",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "check-types": "turbo run check-types",
+    "check": "ultracite check",
+    "fix": "ultracite fix",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "zod": "^4.5.4"
+  },
+  "devDependencies": {
+    "@bookmark/config": "workspace:*",
+    "@types/node": "^26.4.1",
+    "husky": "latest",
+    "oxfmt": "^0.71.0",
+    "oxlint": "^1.86.0",
+    "turbo": "^2.11.7",
+    "typescript": "^6.0.3",
+    "ultracite": "8.0.0",
+    "varlock": "1.18.0"
+  },
+  "packageManager": "bun@1.4.4"
+}
