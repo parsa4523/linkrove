@@ -96,3 +96,14 @@ export const duplicates = {
       { label: "duplicates.candidates" }
     ),
 };
+
+/** Aggregate namespace for ergonomic imports: `import { queries } from "@bookmark/schema/queries"`. */
+export const queries = {
+  bookmarks,
+  duplicates,
+  mappings,
+  sources,
+  sync,
+  tags,
+  trash,
+};

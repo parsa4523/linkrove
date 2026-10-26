@@ -1,14 +1,55 @@
-import React from "react";
+// Renderer entry: LiveStore registry + Suspense + error boundary around App.
+import { StoreRegistry, StoreRegistryProvider } from "@livestore/react";
+import { StrictMode, Suspense, useState } from "react";
+import type { ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 
 import App from "./app";
+import { ErrorBoundary } from "./lib/error-boundary";
 
 import "./index.css";
 
-ReactDOM.createRoot(document.querySelector("#root") as HTMLElement).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
+const Root = ({ onReset }: { onReset: () => void }): ReactNode => {
+  const [storeRegistry] = useState(() => new StoreRegistry());
+  return (
+    <ErrorBoundary onReset={onReset}>
+      <StoreRegistryProvider storeRegistry={storeRegistry}>
+        <Suspense
+          fallback={
+            <div className="flex h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-500">
+              Loading store…
+            </div>
+          }
+        >
+          <App />
+        </Suspense>
+      </StoreRegistryProvider>
+    </ErrorBoundary>
+  );
+};
+
+/** Remounts the whole tree (fresh StoreRegistry) after a local-store reset. */
+const RootSwitch = (): ReactNode => {
+  const [sessionId, setSessionId] = useState(0);
+  return (
+    <Root
+      key={sessionId}
+      onReset={() => {
+        setSessionId((previous) => previous + 1);
+      }}
+    />
+  );
+};
+
+const container = document.querySelector("#root");
+if (!(container instanceof HTMLElement)) {
+  throw new TypeError("Missing #root element");
+}
+
+ReactDOM.createRoot(container).render(
+  <StrictMode>
+    <RootSwitch />
+  </StrictMode>
 );
 
 postMessage({ payload: "removeLoading" }, "*");

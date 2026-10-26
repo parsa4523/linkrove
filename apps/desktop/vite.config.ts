@@ -23,6 +23,8 @@ export default defineConfig(({ command }) => {
 
   return {
     clearScreen: false,
+    // LiveStore ships wa-sqlite as a wasm loader that must not be pre-bundled.
+    optimizeDeps: { exclude: ["@livestore/wa-sqlite"] },
     plugins: [
       react(),
       tailwindcss(),
@@ -62,5 +64,7 @@ export default defineConfig(({ command }) => {
         "@": path.join(import.meta.dirname, "src"),
       },
     },
+    // LiveStore's leader worker uses top-level await, so workers must be ESM.
+    worker: { format: "es" },
   };
 });

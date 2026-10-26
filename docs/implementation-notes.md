@@ -36,3 +36,64 @@ Cohort: `effect@4.0.6` (single copy repo-wide), `@livestore/*@0.5.0`.
 - Effect 4 idioms: Effect.fn/fnUntraced, Context.Service, Schema.TaggedError, Effect.catchTag/catchTags.
 - `@livestore/peer-deps` skipped (pins effect 4.0.3 exact — duplicate-effect hazard); peers installed manually at root.
 - Vendored docs lack code snippets; canonical examples: `node_modules/@livestore/livestore/docs` + `@livestore/common/src/__tests__/fixture.ts`.
+
+## Pinned cross-package contracts (all agents must honor)
+
+### @bookmark/extension-protocol (implemented)
+
+- `PROTOCOL_VERSION = 1`, `EXTENSION_WS_PORT = 49871`, `RELAY_PORT = 49872`
+- Message schemas (Schema.TaggedStruct, all with `v: Schema.Literal(1)`): ClientHello, ServerHello, PairRequest, PairAccepted, PairRejected, SensorBatch, SensorBatchAck, ReplayRequest, ActuatorBatch, OpAck, Ping, Pong. `WireMessageUnion` + `WireMessage` type; `parseFrame(json)`, `encodeFrame(msg)`, `contentHashKey(title, url)`, `SUPPRESSION_TTL_MS = 10_000`.
+- SensorOp tags: created/updated/moved/removed (externalId, parentExternalId nullable, index, title, url nullable, happenedAt ISO string). ActuatorOp tags: create/update/move/remove with opId.
+
+### @bookmark/ingest (agent: ingest)
+
+- `@bookmark/ingest/diff`: `treeDiff(input: { parsed: ParsedNode[]; canonical: CanonicalNode[]; mappings: MappingRow[]; ledger: LedgerEntry[]; now: Date }): { commits: Array<LiveStoreEvent.Input>; suppressedCount: number }`
+  - imports `events` from `@bookmark/schema/livestore/events` and returns committed-ready inputs (use `events.nodeUpserted({...})` etc; return those instances in `commits`). add @bookmark/schema dep.
+  - `ParsedNode`: { externalId, parentExternalId: string|null, index, title, url: string|null, kind: 'bookmark'|'folder'|'separator', dateAdded?: number }
+  - `CanonicalNode`: { id, parentId: string|null, kind, title, url: string|null, orderKey, deletedAt: Date|null } (rows from nodes table)
+  - `MappingRow`: { id (mappingId), nodeId, lastSeenAt: Date, lastPushedAt: Date|null, lastPushedHash: string|null, removedAt: Date|null }
+  - `LedgerEntry`: { browser, profile, hash (contentHashKey), pushedAt: Date }
+  - Behavior: new external node -> mintNodeId(mappingId) + mappingUpserted + nodeUpserted; content change -> nodeUpserted; parent/order change -> nodeMoved (orderKey via generateKeyBetween neighbors among canonical siblings by parsed index); missing -> nodeTrashed unless ledger explains (hash match within TTL or mapping removedAt set); idempotency: running twice emits zero events the second time.
+- `@bookmark/ingest/parsers`: `parseChromium(filePath): Promise<ParsedNode[]>` (walk roots.{bookmark_bar,other,synced}; md5 checksum advisory per bookmark_codec.cc via checksumFile()), `parseFirefox(profileDir): Promise<ParsedNode[]>` (copy places.sqlite+wal+shm to temp, better-sqlite3 readonly, moz_bookmarks join moz_places; type 1=bookmark 2=folder 3=separator; guid=externalId), `parseSafari(plistPath): Promise<ParsedNode[]>` (spawn `plutil -convert json -o -`; WebBookmarkType 1=leaf? use WebBookmarkType 'WebBookmarkTypeLeaf'/'WebBookmarkTypeList'; WebBookmarkGUID externalId; WebBookmarkDateAdded epoch). All pure-ish: read files, no writes outside temp.
+- `@bookmark/ingest/registry`: `listBrowserSources(): BrowserSource[]` for macOS (Chrome/Chromium/Brave/Edge/Arc/Vivaldi via ~/Library/Application Support/<name>/<profile>/Bookmarks + profiles from Local State or dir glob; Firefox via ~/Library/Application Support/Firefox/Profiles + profiles.ini; Safari ~/Library/Safari/Bookmarks.plist). BrowserSource: { id: sourceId (`browser:profile`), browser, profile, bookmarkPath, kind: 'chromium'|'firefox'|'safari' }.
+
+### @bookmark/sync (agent: sync)
+
+- `@bookmark/sync/protocol`: Effect Schema frames: Hello{storeId, clientId, token} HelloAck{backendId, head} PushBatch{events: EncodedEvent[]} PushAck{head, backendId} PullRequest{cursor: number|null} PullBatch{events, hasMore} Notify{head} SyncPing{t} SyncPong{t}; encode/decode helpers like extension-protocol. EncodedEvent = { name, args, seqNum, parentSeqNum, clientId, sessionId } (matches LiveStoreEvent.Global.Encoded).
+- `@bookmark/sync/client`: `makeBookmarkSyncBackend(args: { url: string }): SyncBackendConstructor<string>` (payload = pairing token, arrives as args.payload). Implements @livestore/common SyncBackend fully (connect/pull/push/ping/isConnected SubscriptionRef/metadata/supports{pullPageInfoKnown: true, pullLive: true}). Pull: Option.none() cursor = from 0; uses Notify to drive live pulls; reconnect Schedule.exponential('500 millis') with jitter, reset on success. Push errors: ServerAheadError when server reports ahead. Worker-safe (no node imports).
+- `@bookmark/sync/server`: `makeSyncServer(args: { wss: WebSocketServer-like, db: SqliteDriver, getToken: (hello) => boolean, broadcast: (storeId, frame) => void })` — or a class managing its own `ws` WebSocketServer on port; per-storeId Semaphore(1) push serialization; validate ascending seqNums > head; single-transaction insert into `eventlog_v1_` + storeId table + head bump in meta kv + Notify broadcast; pulls parallel LIMIT 500 pages with hasMore; backendId = uuid persisted in meta kv on first creation. SqliteDriver minimal interface: { prepare(sql), run, all, transaction } — type-only import of better-sqlite3 types (devDep @types/better-sqlite3); caller supplies the Database.
+
+### IPC bridge channels (agent: desktop-main defines; renderer consumes)
+
+- main -> renderer via preload `onX` handlers:
+  - `bookmark:sourceSnapshot` { sourceId, browser, profile, nodes: ParsedNode[], parsedAt: string }
+  - `bookmark:sensorBatch` SensorBatch (forwarded from extension socket)
+  - `bookmark:opAck` OpAck (forwarded from extension socket)
+  - `bookmark:extensionStatus` { connected: number } (paired extension socket count)
+- renderer -> main via preload `invoke`:
+  - `sendSensorBatchAck(ack: SensorBatchAck)`
+  - `sendActuatorBatch(batch: ActuatorBatch)`
+  - `requestReingest(sourceId: string)`
+  - `getConfig(): { deviceName, hasPairingToken, extensionPort, relayEnabled, relayPort }`
+  - `rotatePairingToken(): string`
+- Preload exposes `window.bookmark` typed API. ExtensionGateway (main): pairing (token file), fan-out sensorBatch -> all renderer windows + store to replay buffer (keep last 500 batches per client), actuatorBatch -> sockets except originClientId, acks flow back.
+
+### Renderer (agent: desktop-renderer)
+
+- apps/desktop/src/livestore/{livestore.worker.ts,store.ts}: makeWorker({schema, sync: {backend: makeBookmarkSyncBackend({url})}}) — url from config via preload getConfig() (build ws://127.0.0.1:49872 when relayEnabled). makePersistedAdapter({storage:{type:'opfs'}, worker: LiveStoreWorker, sharedWorker: LiveStoreSharedWorker}). useStore({storeId: 'bookmarks', schema, adapter, batchUpdates: unstable_batchedUpdates}).
+- Root: StoreRegistry + StoreRegistryProvider + Suspense + ErrorBoundary.
+- diff-apply: consumes bookmark:sourceSnapshot -> treeDiff -> store.commit chunked (<=200/commit); consumes bookmark:sensorBatch -> same pipeline -> sendSensorBatchAck. Actuator: subscribe bookmarks.tree + mappings.all -> build ActuatorBatch ops (create/update/move/remove) excluding originClientId-authored changes (echo ledger via mappingPushed events + contentHashKey TTL) -> sendActuatorBatch; record OpAck -> mappingPushed commits.
+- Feature UI minimal but functional: list (virtualized via @tanstack/react-virtual), add bookmark form, settings panel (sources status, sync status via store.useSyncStatus(), pairing token display/rotate).
+
+### Lint/quality rules for ALL agents
+
+- ultracite/oxlint enforced: **object keys MUST be alphabetically sorted** (sort-keys), no barrel-file index re-exports (use package.json exports map to concrete files), interface over type for object types, no non-null assertions, no explicit any (unknown + narrow), arrow functions, no bitwise EXCEPT hash code (add oxlint-disable-next-line comment), regex needs u flag + named groups, no console.log in production code (Effect.log in Effect code; console.log only in electron main entry where unavoidable), tests import { describe, expect, it } from 'vitest' (or { expect, it } from '@effect/vitest' for Effect tests with it.effect).
+- Effect 4 idioms: Effect.gen, Effect.fn('name')(function* named(){}), Context.Service for services, Schema.TaggedError for errors, Layer.effect/Layer.succeed. Read node_modules/effect/AGENTS.md before writing Effect code.
+- Run `bunx ultracite fix <files>` + `tsc --noEmit` + `vitest run` in your package until green. Do NOT touch other packages except deps in package.json.
+
+## Integration notes (from agent reports)
+
+- ingest treeDiff: TreeDiffInput requires browser+profile; commits are LiveStoreEvent.Input.Decoded[]; types importable from "@bookmark/ingest/diff" (no ./types export).
+- PHASE-4 ITEM: sensor-path diff uses mapping prefix `${browserClientId}:extension:` while snapshot path mints `${browser}:${profile}:` — gateway must link browserClientId -> (browser, profileAlias) so sensor batches map to the same mapping ids as file-watch ingest; else double ingestion of the same node (echo-ledger suppression is the only guard).
+- Renderer: sync URL passed to worker via query param on worker script URL (factory worker form); vite worker format 'es' required (leader worker uses TLA).
+- store.commit generic needs Input.ForSchema<typeof schema> — renderer casts Decoded inputs (runtime-safe, values are v1.* events).

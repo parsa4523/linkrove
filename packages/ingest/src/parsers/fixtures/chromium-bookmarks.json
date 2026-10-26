@@ -1,0 +1,56 @@
+{
+  "checksum": "8f166ebc3f34868df7bba353448df1b2",
+  "roots": {
+    "bookmark_bar": {
+      "children": [
+        {
+          "date_added": "13350000000000000",
+          "guid": "aaaa1111-0000-4000-8000-000000000001",
+          "id": "4",
+          "name": "Example",
+          "type": "url",
+          "url": "https://example.com/"
+        },
+        {
+          "children": [
+            {
+              "date_added": "13350000000100000",
+              "guid": "aaaa1111-0000-4000-8000-000000000002",
+              "id": "5",
+              "name": "Docs",
+              "type": "url",
+              "url": "https://docs.example.com/guide"
+            }
+          ],
+          "date_added": "13350000000200000",
+          "guid": "bbbb2222-0000-4000-8000-000000000001",
+          "id": "6",
+          "name": "Work",
+          "type": "folder"
+        }
+      ],
+      "date_added": "13350000000300000",
+      "guid": "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
+      "id": "1",
+      "name": "Bookmarks bar",
+      "type": "folder"
+    },
+    "other": {
+      "children": [],
+      "date_added": "13350000000400000",
+      "guid": "82b08ec9-7245-5d18-9661-5eaedbcbee47",
+      "id": "2",
+      "name": "Other bookmarks",
+      "type": "folder"
+    },
+    "synced": {
+      "children": [],
+      "date_added": "13350000000500000",
+      "guid": "44e356a4-6e13-5a4f-96a8-6e8a1adcbfc1",
+      "id": "3",
+      "name": "Mobile bookmarks",
+      "type": "folder"
+    }
+  },
+  "version": 1
+}

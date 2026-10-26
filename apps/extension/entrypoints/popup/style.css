@@ -67,3 +67,170 @@ button:focus-visible {
     background-color: #f9f9f9;
   }
 }
+
+/* --- popup UI --- */
+
+body {
+  min-height: 100vh;
+}
+
+.popup-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  min-width: 320px;
+  max-width: 380px;
+}
+
+.popup-root h1 {
+  font-size: 1.2em;
+  margin: 0;
+}
+
+.popup-root h2 {
+  font-size: 0.9em;
+  margin: 8px 0 0;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.7;
+}
+
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-label {
+  font-weight: 600;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background-color: #6b7280;
+  flex-shrink: 0;
+}
+
+.dot-open {
+  background-color: #22c55e;
+}
+
+.dot-connecting {
+  background-color: #f59e0b;
+}
+
+.dot-closed {
+  background-color: #ef4444;
+}
+
+.muted {
+  opacity: 0.65;
+  font-size: 0.85em;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8em;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 0.85em;
+}
+
+.stats dt {
+  opacity: 0.65;
+}
+
+.stats dd {
+  margin: 0;
+}
+
+.warning,
+.error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 0.85em;
+}
+
+.warning {
+  background-color: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+}
+
+.error {
+  background-color: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.pair-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pair-form label {
+  font-size: 0.85em;
+  opacity: 0.8;
+}
+
+.pair-form input {
+  border-radius: 6px;
+  border: 1px solid #3f3f46;
+  background-color: #18181b;
+  color: inherit;
+  padding: 8px 10px;
+  font-size: 0.9em;
+}
+
+.pair-form button {
+  align-self: flex-start;
+  padding: 6px 14px;
+}
+
+.pair-form button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.log {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 0.75em;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.log .mono {
+  opacity: 0.6;
+}
+
+.log-error {
+  color: #f87171;
+}
+
+@media (prefers-color-scheme: light) {
+  .pair-form input {
+    background-color: #fafafa;
+    border-color: #d4d4d8;
+  }
+
+  .warning {
+    color: #b45309;
+  }
+
+  .error {
+    color: #b91c1c;
+  }
+}
