@@ -1,0 +1,28 @@
+{
+  "name": "@bookmark/schema",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./livestore/schema": "./src/livestore/schema.ts",
+    "./livestore/tables": "./src/livestore/tables.ts",
+    "./livestore/events": "./src/livestore/events.ts",
+    "./livestore/materializers": "./src/livestore/materializers.ts",
+    "./queries": "./src/queries/index.ts",
+    "./bridge": "./src/bridge/index.ts",
+    "./url": "./src/url.ts",
+    "./ids": "./src/ids.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@livestore/livestore": "0.5.0",
+    "effect": "^4.0.6",
+    "fractional-indexing": "^3.3.0"
+  },
+  "devDependencies": {
+    "@livestore/adapter-web": "0.5.0"
+  }
+}

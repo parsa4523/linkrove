@@ -1,0 +1,25 @@
+{
+  "name": "@bookmark/server-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bookmark/extension-protocol": "workspace:*",
+    "@bookmark/ingest": "workspace:*",
+    "@bookmark/sync": "workspace:*",
+    "better-sqlite3": "^12.4.1",
+    "effect": "^4.0.6",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/ws": "^8.18.1"
+  }
+}

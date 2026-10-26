@@ -1,5 +1,17 @@
 # Ultracite Code Standards
 
+## Learning more about Effect
+
+This repository uses the Effect Typescript library.
+
+Before writing any Effect code, first read `node_modules/effect/AGENTS.md` **completely**, and follow the links in the file when required.
+
+If you need to learn more about particular Effect apis and concepts that the guide doesn't cover, search through the source code in `node_modules/effect/src`.
+
+## LiveStore
+
+This repository uses LiveStore 0.5.x (Effect 4 cohort). Vendored docs live in `docs/third-party/livestore/`; the shipped copy inside the installed package is authoritative (`node_modules/@livestore/livestore/docs`). Never mix 0.4-era packages; `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect` to verify).
+
 This project uses **Ultracite**, a zero-config preset that enforces strict code quality standards through automated formatting and linting.
 
 ## Quick Reference

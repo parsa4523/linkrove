@@ -1,0 +1,50 @@
+{
+  "name": "@bookmark/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Bookmark desktop shell (Electron)",
+  "type": "module",
+  "main": "dist-electron/main/index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && electron-builder",
+    "build:renderer": "vite build",
+    "preview": "vite preview",
+    "test": "vitest run --passWithNoTests",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bookmark/extension-protocol": "workspace:*",
+    "@bookmark/ingest": "workspace:*",
+    "@bookmark/schema": "workspace:*",
+    "@bookmark/server-core": "workspace:*",
+    "@bookmark/sync": "workspace:*",
+    "@livestore/adapter-web": "0.5.0",
+    "@livestore/livestore": "0.5.0",
+    "@livestore/react": "0.5.0",
+    "@livestore/wa-sqlite": "0.5.0",
+    "better-sqlite3": "^12.4.1",
+    "effect": "^4.0.6"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.0",
+    "@types/react": "^19.2.16",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.2",
+    "electron": "^42.1.0",
+    "electron-builder": "^26.8.1",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "tailwindcss": "^4.3.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.16",
+    "vite-plugin-electron": "^1.0.1",
+    "vite-plugin-electron-renderer": "^1.0.0"
+  },
+  "turbo": {
+    "outputs": [
+      "dist/**",
+      "dist-electron/**"
+    ]
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@bookmark/ingest",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./diff": "./src/diff/index.ts",
+    "./parsers": "./src/parsers/index.ts",
+    "./registry": "./src/registry/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "effect": "^4.0.6",
+    "fractional-indexing": "^3.3.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@bookmark/relay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run src/main.ts",
+    "start": "bun run src/main.ts",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bookmark/server-core": "workspace:*",
+    "better-sqlite3": "^12.4.1",
+    "effect": "^4.0.6"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13"
+  }
+}
