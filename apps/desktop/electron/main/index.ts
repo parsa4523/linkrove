@@ -1,7 +1,11 @@
 import os from "node:os";
 import path from "node:path";
 
-import { app, BrowserWindow, shell } from "electron";
+import { makeAppLive } from "@bookmark/server-core/layers";
+import { ManagedRuntime } from "effect";
+import { app, dialog } from "electron";
+
+import { bootstrap, showMainWindow } from "./lifecycle";
 
 const __dirname = import.meta.dirname;
 
@@ -16,7 +20,6 @@ const __dirname = import.meta.dirname;
 // │ └── index.html    > Electron-Renderer
 //
 process.env.APP_ROOT = path.join(__dirname, "../..");
-
 export const MAIN_DIST = path.join(process.env.APP_ROOT, "dist-electron");
 export const RENDERER_DIST = path.join(process.env.APP_ROOT, "dist");
 export const { VITE_DEV_SERVER_URL } = process.env;
@@ -40,62 +43,42 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
-let win: BrowserWindow | null = null;
-const preload = path.join(__dirname, "../preload/index.mjs");
-const indexHtml = path.join(RENDERER_DIST, "index.html");
-
-const createWindow = () => {
-  win = new BrowserWindow({
-    icon: path.join(process.env.VITE_PUBLIC, "favicon.ico"),
-    title: "Bookmark",
-    webPreferences: {
-      preload,
-    },
+const start = async (): Promise<void> => {
+  const runtime = ManagedRuntime.make(
+    makeAppLive({ userDataDir: app.getPath("userData") })
+  );
+  app.on("before-quit", () => {
+    void runtime.dispose();
   });
-
-  if (VITE_DEV_SERVER_URL) {
-    win.loadURL(VITE_DEV_SERVER_URL);
-    // Open devTools if the app is not packaged
-    win.webContents.openDevTools();
-  } else {
-    win.loadFile(indexHtml);
+  try {
+    await runtime.runPromise(bootstrap(runtime));
+  } catch (error) {
+    dialog.showErrorBox(
+      "Bookmark failed to start",
+      error instanceof Error ? error.message : String(error)
+    );
+    app.quit();
   }
-
-  // Make all links open with the browser, not with the application
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https:")) {
-      shell.openExternal(url);
-    }
-    return { action: "deny" };
-  });
 };
 
-app.on("ready", () => {
-  createWindow();
+const ready = async (): Promise<void> => {
+  await app.whenReady();
+  await start();
+};
+
+void ready();
+
+app.on("activate", () => {
+  showMainWindow();
 });
 
+// Keep the app alive when the window closes on macOS.
 app.on("window-all-closed", () => {
-  win = null;
   if (process.platform !== "darwin") {
     app.quit();
   }
 });
 
 app.on("second-instance", () => {
-  if (win) {
-    // Focus on the main window if the user tried to open another
-    if (win.isMinimized()) {
-      win.restore();
-    }
-    win.focus();
-  }
-});
-
-app.on("activate", () => {
-  const allWindows = BrowserWindow.getAllWindows();
-  if (allWindows.length) {
-    allWindows[0]?.focus();
-  } else {
-    createWindow();
-  }
+  showMainWindow();
 });

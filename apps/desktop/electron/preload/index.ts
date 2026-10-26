@@ -1,23 +1,215 @@
+// Preload: exposes the typed `window.bookmark` API exactly per the IPC bridge
+// contract in docs/implementation-notes.md. Wire payload types are mirrored
+// locally so the preload bundle stays dependency-free (type-only code, no
+// runtime imports besides `electron`).
 import { contextBridge, ipcRenderer } from "electron";
+import type { IpcRendererEvent } from "electron";
 
-// --------- Expose some API to the Renderer process ---------
-contextBridge.exposeInMainWorld("ipcRenderer", {
-  invoke(...invokeArgs: Parameters<typeof ipcRenderer.invoke>) {
-    const [channel, ...rest] = invokeArgs;
-    return ipcRenderer.invoke(channel, ...rest);
-  },
-  off(...offArgs: Parameters<typeof ipcRenderer.off>) {
-    const [channel, ...rest] = offArgs;
-    return ipcRenderer.off(channel, ...rest);
-  },
-  on(...onArgs: Parameters<typeof ipcRenderer.on>) {
-    const [channel, listener] = onArgs;
-    return ipcRenderer.on(channel, (event, ...messageArgs) =>
-      listener(event, ...messageArgs)
-    );
-  },
-  send(...sendArgs: Parameters<typeof ipcRenderer.send>) {
-    const [channel, ...rest] = sendArgs;
-    return ipcRenderer.send(channel, ...rest);
-  },
-});
+export interface SensorCreated {
+  readonly _tag: "created";
+  readonly externalId: string;
+  readonly happenedAt: string;
+  readonly index: number;
+  readonly parentExternalId: string | null;
+  readonly title: string;
+  readonly url: string | null;
+}
+
+export interface SensorUpdated {
+  readonly _tag: "updated";
+  readonly externalId: string;
+  readonly happenedAt: string;
+  readonly title: string;
+  readonly url: string | null;
+}
+
+export interface SensorMoved {
+  readonly _tag: "moved";
+  readonly externalId: string;
+  readonly happenedAt: string;
+  readonly index: number;
+  readonly parentExternalId: string | null;
+}
+
+export interface SensorRemoved {
+  readonly _tag: "removed";
+  readonly externalId: string;
+  readonly happenedAt: string;
+}
+
+export type SensorOp =
+  | SensorCreated
+  | SensorMoved
+  | SensorRemoved
+  | SensorUpdated;
+
+export interface SensorBatch {
+  readonly _tag: "sensorBatch";
+  readonly batchId: string;
+  readonly browserClientId: string;
+  readonly ops: SensorOp[];
+  readonly v: 1;
+}
+
+export interface SensorBatchAck {
+  readonly _tag: "sensorBatchAck";
+  readonly batchId: string;
+  readonly ok: boolean;
+  readonly suppressedCount: number;
+  readonly v: 1;
+}
+
+export interface ActuatorCreate {
+  readonly _tag: "create";
+  readonly index: number | null;
+  readonly opId: string;
+  readonly parentExternalId: string | null;
+  readonly title: string;
+  readonly url: string | null;
+}
+
+export interface ActuatorUpdate {
+  readonly _tag: "update";
+  readonly externalId: string;
+  readonly opId: string;
+  readonly title: string | null;
+}
+
+export interface ActuatorMove {
+  readonly _tag: "move";
+  readonly externalId: string;
+  readonly index: number | null;
+  readonly opId: string;
+  readonly parentExternalId: string | null;
+}
+
+export interface ActuatorRemove {
+  readonly _tag: "remove";
+  readonly externalId: string;
+  readonly opId: string;
+}
+
+export type ActuatorOp =
+  | ActuatorCreate
+  | ActuatorMove
+  | ActuatorRemove
+  | ActuatorUpdate;
+
+export interface ActuatorBatch {
+  readonly _tag: "actuatorBatch";
+  readonly batchId: string;
+  readonly ops: ActuatorOp[];
+  readonly originClientId: string;
+  readonly v: 1;
+}
+
+export interface OpAck {
+  readonly _tag: "opAck";
+  readonly batchId: string;
+  readonly code: string | null;
+  readonly externalId: string | null;
+  readonly message: string | null;
+  readonly ok: boolean;
+  readonly opId: string;
+  readonly v: 1;
+}
+
+export interface ParsedNode {
+  readonly dateAdded?: number;
+  readonly externalId: string;
+  readonly index: number;
+  readonly kind: "bookmark" | "folder" | "separator";
+  readonly parentExternalId: string | null;
+  readonly title: string;
+  readonly url: string | null;
+}
+
+export interface SourceSnapshot {
+  readonly browser: string;
+  readonly nodes: ParsedNode[];
+  readonly parsedAt: string;
+  readonly profile: string;
+  readonly sourceId: string;
+}
+
+export interface ExtensionStatus {
+  readonly connected: number;
+}
+
+export interface BookmarkConfigInfo {
+  readonly deviceName: string;
+  readonly extensionPort: number;
+  readonly hasPairingToken: boolean;
+  readonly relayEnabled: boolean;
+  readonly relayPort: number;
+}
+
+export type Unsubscribe = () => void;
+
+export interface BookmarkPreload {
+  readonly getConfig: () => Promise<BookmarkConfigInfo>;
+  readonly onExtensionStatus: (
+    handler: (status: ExtensionStatus) => void
+  ) => Unsubscribe;
+  readonly onOpAck: (handler: (ack: OpAck) => void) => Unsubscribe;
+  readonly onSensorBatch: (
+    handler: (batch: SensorBatch) => void
+  ) => Unsubscribe;
+  readonly onSourceSnapshot: (
+    handler: (snapshot: SourceSnapshot) => void
+  ) => Unsubscribe;
+  readonly requestReingest: (sourceId: string) => Promise<void>;
+  readonly rotatePairingToken: () => Promise<string>;
+  readonly sendActuatorBatch: (batch: ActuatorBatch) => Promise<void>;
+  readonly sendSensorBatchAck: (ack: SensorBatchAck) => Promise<void>;
+}
+
+const CHANNELS = {
+  extensionStatus: "bookmark:extensionStatus",
+  getConfig: "bookmark:getConfig",
+  opAck: "bookmark:opAck",
+  requestReingest: "bookmark:requestReingest",
+  rotatePairingToken: "bookmark:rotatePairingToken",
+  sendActuatorBatch: "bookmark:sendActuatorBatch",
+  sendSensorBatchAck: "bookmark:sendSensorBatchAck",
+  sensorBatch: "bookmark:sensorBatch",
+  sourceSnapshot: "bookmark:sourceSnapshot",
+} as const;
+
+const subscribe = <T>(
+  channel: string,
+  handler: (payload: T) => void
+): Unsubscribe => {
+  const listener = (_event: IpcRendererEvent, payload: T): void => {
+    handler(payload);
+  };
+  ipcRenderer.on(channel, listener);
+  return () => {
+    ipcRenderer.off(channel, listener);
+  };
+};
+
+const api: BookmarkPreload = {
+  getConfig: () =>
+    ipcRenderer.invoke(CHANNELS.getConfig) as Promise<BookmarkConfigInfo>,
+  onExtensionStatus: (handler) => subscribe(CHANNELS.extensionStatus, handler),
+  onOpAck: (handler) => subscribe(CHANNELS.opAck, handler),
+  onSensorBatch: (handler) => subscribe(CHANNELS.sensorBatch, handler),
+  onSourceSnapshot: (handler) => subscribe(CHANNELS.sourceSnapshot, handler),
+  requestReingest: (sourceId) =>
+    ipcRenderer.invoke(CHANNELS.requestReingest, sourceId) as Promise<void>,
+  rotatePairingToken: () =>
+    ipcRenderer.invoke(CHANNELS.rotatePairingToken) as Promise<string>,
+  sendActuatorBatch: (batch) =>
+    ipcRenderer.invoke(CHANNELS.sendActuatorBatch, batch) as Promise<void>,
+  sendSensorBatchAck: (ack) =>
+    ipcRenderer.invoke(CHANNELS.sendSensorBatchAck, ack) as Promise<void>,
+};
+
+contextBridge.exposeInMainWorld("bookmark", api);
+
+declare global {
+  interface Window {
+    readonly bookmark: BookmarkPreload;
+  }
+}

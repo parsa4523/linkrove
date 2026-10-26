@@ -5,13 +5,6 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { electronSimple } from "vite-plugin-electron/multi-env";
-import { notBundle } from "vite-plugin-electron/plugin";
-
-import pkg from "./package.json";
-
-const external = Object.keys(
-  "dependencies" in pkg ? (pkg.dependencies as Record<string, string>) : {}
-);
 
 // https://vitejs.dev/config/
 export default defineConfig(({ command }) => {
@@ -36,12 +29,14 @@ export default defineConfig(({ command }) => {
               minify: isBuild,
               outDir: "dist-electron/main",
               rolldownOptions: {
-                external,
+                // Bundle workspace (@bookmark/*) sources into the main bundle —
+                // Electron's Node cannot load raw .ts entrypoints at runtime.
+                // Native/runtime-resolvable packages stay external.
+                external: ["better-sqlite3", "electron", "effect", "ws"],
               },
               sourcemap,
             },
           },
-          plugins: [notBundle()],
         },
         preload: {
           input: "electron/preload/index.ts",
@@ -50,12 +45,15 @@ export default defineConfig(({ command }) => {
               minify: isBuild,
               outDir: "dist-electron/preload",
               rolldownOptions: {
-                external,
+                // ESM preload (sandbox: false) — keep `electron` external,
+                // bundle everything else so no bare requires remain. Override
+                // the plugin's default CJS output (mis-named .mjs).
+                external: ["electron"],
+                output: { format: "es" },
               },
               sourcemap: sourcemap ? "inline" : undefined,
             },
           },
-          plugins: [notBundle()],
         },
       }),
     ],

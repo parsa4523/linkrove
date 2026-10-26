@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run src/main.ts",
-    "start": "bun run src/main.ts",
+    "dev": "node src/main.ts",
+    "start": "node src/main.ts",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
