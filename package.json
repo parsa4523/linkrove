@@ -13,7 +13,8 @@
     "test": "turbo run test",
     "check": "ultracite check",
     "fix": "ultracite fix",
-    "prepare": "husky"
+    "prepare": "husky",
+    "postinstall": "husky && bash scripts/fix-sqlite-abi.sh"
   },
   "dependencies": {
     "zod": "^4.5.4"
