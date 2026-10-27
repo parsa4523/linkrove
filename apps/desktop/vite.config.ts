@@ -17,7 +17,33 @@ export default defineConfig(({ command }) => {
   return {
     clearScreen: false,
     // LiveStore ships wa-sqlite as a wasm loader that must not be pre-bundled.
-    optimizeDeps: { exclude: ["@livestore/wa-sqlite"] },
+    //
+    // The `include` list is load-bearing: vite's dep scanner only registers the
+    // bare specifiers it finds (`@livestore/common`, `effect`, …), so subpath
+    // imports like `@livestore/utils/effect` or `@livestore/common/leader-thread`
+    // otherwise get served as raw `/@fs` source. That splits the browser graph
+    // into two live Effect instances — the bundled one inside the optimized
+    // chunks (which builds LiveStore's schemas) and the raw one (which runs the
+    // RPC server that decodes payloads built from those schemas). The mismatch
+    // surfaces as nonsense decode failures like "Expected an integer" for a
+    // perfectly valid `seqNum: { global: 0 }` and wa-sqlite "bad parameter"
+    // errors. Including the subpaths keeps every Effect import in one chunk
+    // family.
+    optimizeDeps: {
+      exclude: ["@livestore/wa-sqlite"],
+      include: [
+        "@livestore/common/leader-thread",
+        "@livestore/common/sql-queries",
+        "@livestore/sqlite-wasm/browser",
+        "@livestore/sqlite-wasm/load-wasm",
+        "@livestore/utils",
+        "@livestore/utils/effect",
+        "@livestore/utils/effect/browser",
+        "@livestore/utils/nanoid",
+        "@livestore/webmesh",
+        "@livestore/webmesh/worker",
+      ],
+    },
     plugins: [
       react(),
       tailwindcss(),

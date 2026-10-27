@@ -57,3 +57,16 @@ coverage
 .cache
 tmp
 temp
+
+# Claude Code local settings
+.claude/settings.local.json
+.playwright-mcp/
+
+# Vendored reference docs (kept local only; livestore docs are tracked separately)
+docs/third-party/effect/
+
+# Relay runtime data (SQLite DB, pairing token, logs)
+apps/relay/relay-data/
+
+# Throwaway probe scripts
+*.scratch.ts

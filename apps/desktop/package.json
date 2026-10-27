@@ -10,6 +10,7 @@
     "build": "vite build && electron-builder",
     "build:renderer": "vite build",
     "preview": "vite preview",
+    "smoke": "bun scripts/smoke.ts",
     "test": "vitest run --passWithNoTests",
     "check-types": "tsc --noEmit"
   },

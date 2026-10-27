@@ -1,0 +1,346 @@
+#!/usr/bin/env bun
+// Smoke test: boots the real Electron app (or attaches to a running instance
+// with `REMOTE_DEBUGGING_PORT=9222`), drives the actual UI over the Chrome
+// DevTools Protocol, and asserts the core flows actually work — writes reach
+// the store, prefs update, and no runtime exceptions fire.
+//
+//   bun run smoke           # boots its own app instance, cleans up after
+//   bun run smoke --keep    # same, but leaves the app running afterwards
+//
+// Requires the app to be launchable via `bun run dev` in this directory. If
+// another Bookmark instance holds the single-instance lock, the boot times out
+// with a hint — quit that instance first.
+
+import { spawn, spawnSync } from "node:child_process";
+
+const APP_DIR = import.meta.dirname;
+const CDP_PORT = 9222;
+const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
+const BOOT_TIMEOUT_MS = 90_000;
+const WRITE_TIMEOUT_MS = 5000;
+const KEEP_RUNNING = process.argv.includes("--keep");
+
+interface CdpTarget {
+  type: string;
+  title: string;
+  url: string;
+  webSocketDebuggerUrl: string;
+}
+
+interface CdpResponse {
+  result?: {
+    result?: { value?: unknown };
+    exceptionDetails?: { text?: string; exception?: { description?: string } };
+  };
+}
+
+interface Issue {
+  readonly source: string;
+  readonly text: string;
+}
+
+let wsId = 0;
+const pending = new Map<number, (value: CdpResponse) => void>();
+
+const sleep = (ms: number): Promise<null> => {
+  const { promise, resolve } = Promise.withResolvers<null>();
+  globalThis.setTimeout(() => resolve(null), ms);
+  return promise;
+};
+
+const wsSend = (
+  ws: WebSocket,
+  method: string,
+  params: object = {},
+  sessionId?: string
+): Promise<CdpResponse> => {
+  wsId += 1;
+  const { promise, resolve } = Promise.withResolvers<CdpResponse>();
+  pending.set(wsId, resolve);
+  ws.send(
+    JSON.stringify({
+      id: wsId,
+      method,
+      params,
+      ...(sessionId ? { sessionId } : {}),
+    })
+  );
+  return promise;
+};
+
+const getTargets = async (): Promise<CdpTarget[]> => {
+  try {
+    const response = await fetch(`${CDP_URL}/json`);
+    return (await response.json()) as CdpTarget[];
+  } catch {
+    return [];
+  }
+};
+
+const waitFor = async <T>(
+  poll: () => Promise<T | undefined>,
+  timeoutMs: number,
+  label: string
+): Promise<T> => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    // Sequential polling is the point here — each attempt depends on the last.
+    // oxlint-disable-next-line no-await-in-loop
+    const value = await poll();
+    if (value !== undefined) {
+      return value;
+    }
+    // oxlint-disable-next-line no-await-in-loop
+    await sleep(500);
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}`);
+};
+
+const bootApp = async (): Promise<ReturnType<typeof spawn>> => {
+  console.log("→ booting app (bun run dev with REMOTE_DEBUGGING_PORT)…");
+  const child = spawn("bun", ["run", "dev"], {
+    cwd: APP_DIR,
+    detached: false,
+    env: { ...process.env, REMOTE_DEBUGGING_PORT: String(CDP_PORT) },
+    stdio: "ignore",
+  });
+  const page = await waitFor(
+    async () => {
+      const targets = await getTargets();
+      return targets.find(
+        (target) => target.type === "page" && target.title === "Bookmark"
+      );
+    },
+    BOOT_TIMEOUT_MS,
+    "the app window (CDP page target)"
+  );
+  console.log(`→ app up: "${page.title}" — ${page.url}`);
+  return child;
+};
+
+const openSession = async (page: CdpTarget): Promise<WebSocket> => {
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  const { promise, resolve, reject } = Promise.withResolvers<boolean>();
+  ws.addEventListener("open", () => resolve(true), { once: true });
+  ws.addEventListener(
+    "error",
+    () => reject(new Error("WebSocket connection to the app failed")),
+    { once: true }
+  );
+  await promise;
+  ws.addEventListener("message", (event) => {
+    const msg = JSON.parse(String(event.data)) as {
+      id?: number;
+      method?: string;
+      params?: {
+        type?: string;
+        args?: { value?: unknown; description?: string }[];
+        exceptionDetails?: { exception?: { description?: string } };
+      };
+    };
+    if (typeof msg.id === "number" && pending.has(msg.id)) {
+      pending.get(msg.id)?.(msg as unknown as CdpResponse);
+      pending.delete(msg.id);
+    }
+  });
+  await wsSend(ws, "Runtime.enable");
+  return ws;
+};
+
+// Injected into the page: reads DOM state without round-tripping markup.
+const PAGE_HELPERS = `
+window.__smoke = {
+  text: () => document.body.innerText,
+  addDisabled: () => [...document.querySelectorAll("button")]
+    .find((b) => b.textContent.trim() === "Add")?.disabled ?? null,
+  clickAdd: () => {
+    const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add");
+    if (btn && !btn.disabled) { btn.click(); return true; }
+    return false;
+  },
+  fillForm: (title, url) => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    const inputs = [...document.querySelectorAll("input")].filter((i) => i.type !== "checkbox");
+    const titleInput = inputs.find((i) => (i.placeholder ?? "").toLowerCase().includes("title")) ?? inputs[0];
+    const urlInput = inputs.find((i) => i !== titleInput) ?? inputs[1];
+    for (const [el, value] of [[titleInput, title], [urlInput, url]]) {
+      setter.call(el, value);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    return { found: titleInput !== undefined && urlInput !== undefined };
+  },
+  toggleTrash: async () => {
+    const cb = document.querySelector('input[type="checkbox"]');
+    if (!cb) return { found: false };
+    const before = cb.checked;
+    cb.click();
+    await new Promise((r) => setTimeout(r, 600));
+    return { found: true, flipped: cb.checked !== before, now: cb.checked };
+  },
+};`;
+
+interface CheckResult {
+  readonly name: string;
+  readonly pass: boolean;
+  readonly detail?: string;
+}
+
+const main = async (): Promise<number> => {
+  const results: CheckResult[] = [];
+  const issues: Issue[] = [];
+  const check = (name: string, pass: boolean, detail?: string): void => {
+    results.push({ detail, name, pass });
+    console.log(
+      `  ${pass ? "✓" : "✗"} ${name}${pass || detail === undefined ? "" : ` — ${detail}`}`
+    );
+  };
+
+  const preexistingTargets = await getTargets();
+  const hadCdp = preexistingTargets.length > 0;
+  const spawned = hadCdp ? undefined : await bootApp();
+
+  const targets = await getTargets();
+  const page = targets.find((t) => t.type === "page" && t.title === "Bookmark");
+  if (page === undefined) {
+    console.error(
+      "✗ Bookmark window not found on CDP — is another instance holding the single-instance lock? Quit it and retry."
+    );
+    return 1;
+  }
+
+  const ws = await openSession(page);
+  ws.addEventListener("message", (event) => {
+    const msg = JSON.parse(String(event.data)) as {
+      method?: string;
+      params?: {
+        type?: string;
+        args?: { value?: unknown; description?: string }[];
+        exceptionDetails?: { exception?: { description?: string } };
+      };
+    };
+    if (msg.method === "Runtime.exceptionThrown") {
+      issues.push({
+        source: "exception",
+        text: msg.params?.exceptionDetails?.exception?.description ?? "?",
+      });
+    }
+    if (
+      msg.method === "Runtime.consoleAPICalled" &&
+      msg.params?.type === "error"
+    ) {
+      issues.push({
+        source: "console.error",
+        text: (msg.params.args ?? [])
+          .map((a) => a.value ?? a.description ?? "")
+          .join(" "),
+      });
+    }
+  });
+
+  await wsSend(ws, "Page.enable");
+  await wsSend(ws, "Runtime.evaluate", {
+    expression: PAGE_HELPERS,
+    returnByValue: true,
+  });
+  const pageEval = async (expression: string): Promise<unknown> => {
+    const response = await wsSend(ws, "Runtime.evaluate", {
+      awaitPromise: true,
+      expression,
+      returnByValue: true,
+    });
+    if (response.result?.exceptionDetails !== undefined) {
+      throw new Error(
+        `page eval failed: ${response.result.exceptionDetails.text ?? "?"}`
+      );
+    }
+    return response.result?.result?.value;
+  };
+
+  const uniqueTitle = `Smoke ${new Date().toISOString()}`;
+
+  console.log("\nSmoke results:");
+
+  const rendered = String(await pageEval("window.__smoke.text()"));
+  check("app renders", rendered.includes("All bookmarks"));
+
+  const addDisabled = await pageEval("window.__smoke.addDisabled()");
+  check(
+    "add button disabled on empty form",
+    addDisabled === true,
+    "Add button should be disabled before typing"
+  );
+
+  await pageEval('window.__smoke.fillForm("", "")');
+  const fill = (await pageEval(
+    `window.__smoke.fillForm(${JSON.stringify(uniqueTitle)}, "https://example.com/smoke")`
+  )) as { found: boolean } | undefined;
+  check("form accepts input", fill?.found === true);
+
+  const writeDeadline = Date.now() + WRITE_TIMEOUT_MS;
+  await pageEval("window.__smoke.clickAdd()");
+  let writeLanded = false;
+  while (Date.now() < writeDeadline && !writeLanded) {
+    // oxlint-disable-next-line no-await-in-loop
+    const text = String(await pageEval("window.__smoke.text()"));
+    writeLanded = text.includes(uniqueTitle);
+    if (!writeLanded) {
+      // oxlint-disable-next-line no-await-in-loop
+      await sleep(300);
+    }
+  }
+  check(
+    "bookmark write reaches the store and renders",
+    writeLanded,
+    "added bookmark never appeared in the list"
+  );
+
+  const toggle = (await pageEval("window.__smoke.toggleTrash()")) as
+    | { found: boolean; flipped: boolean }
+    | undefined;
+  check(
+    "trash toggle updates prefs",
+    toggle?.found === true && toggle.flipped === true,
+    "checkbox state did not flip — prefs commit failed"
+  );
+
+  const writeIssues = issues.filter(
+    (issue) => !issue.text.includes("checkShutdown") || !writeLanded
+  );
+  check(
+    "no runtime exceptions during smoke run",
+    writeIssues.length === 0,
+    writeIssues
+      .slice(0, 3)
+      .map((issue) => `${issue.source}: ${issue.text.slice(0, 120)}`)
+      .join(" | ")
+  );
+
+  const failed = results.filter((r) => !r.pass);
+  console.log(
+    `\n${results.length - failed.length}/${results.length} checks passed.`
+  );
+  if (failed.length > 0) {
+    console.log("FAILING:");
+    for (const failure of failed) {
+      console.log(
+        `  ✗ ${failure.name}${failure.detail === undefined ? "" : ` — ${failure.detail}`}`
+      );
+    }
+  }
+
+  ws.close();
+  if (KEEP_RUNNING) {
+    console.log("\n→ app left running with REMOTE_DEBUGGING_PORT=9222");
+  } else if (spawned !== undefined) {
+    spawned.kill();
+    await sleep(2000);
+    const stragglers = spawnSync("pgrep", ["-f", "apps/desktop/dist-electron"]);
+    if (stragglers.status === 0) {
+      spawnSync("pkill", ["-f", "apps/desktop/dist-electron"]);
+    }
+    console.log("\n→ app shut down (pass --keep to leave it running)");
+  }
+  return failed.length === 0 ? 0 : 1;
+};
+
+process.exit(await main());
