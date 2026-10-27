@@ -111,8 +111,12 @@ export const pushNodeUpserts = (
         originClientId: clientId,
         v: 1,
       });
-    } catch {
+    } catch (error) {
       // Bridge unavailable (browser dev) or gateway send failed.
+      console.error(
+        `[bookmark-sync] actuator batch ${batchId} send failed:`,
+        error
+      );
     }
   };
   void send();

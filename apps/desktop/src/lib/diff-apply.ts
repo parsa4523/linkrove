@@ -9,10 +9,12 @@ import type {
   MappingRow,
   ParsedNode,
 } from "@bookmark/ingest/diff";
+import { events } from "@bookmark/schema/livestore/events";
 import type { schema } from "@bookmark/schema/livestore/schema";
 import {
   bookmarks as bookmarkQueries,
   mappings as mappingQueries,
+  sources as sourceQueries,
 } from "@bookmark/schema/queries";
 import type { LiveStoreEvent } from "@livestore/livestore";
 
@@ -217,6 +219,30 @@ export const handleSourceSnapshot = (
   applyDiff(store, snapshot.browser, snapshot.profile, snapshot.nodes);
 
 /**
+ * Registers the paired extension as a browser source on its first sensor
+ * batch. `pushToBrowsers` iterates browser_sources rows to find actuator
+ * targets, so an unregistered source means app->browser pushes silently
+ * no-op. The event materializes as an upsert-with-replace, so this must
+ * only fire while the row is absent — re-emitting would reset `enabled`.
+ */
+const ensureBrowserSource = (store: AppStore, sourceId: string): void => {
+  const existing = store.query(sourceQueries.byId(sourceId));
+  if (existing.length > 0) {
+    return;
+  }
+  store.commit(
+    events.browserSourceUpserted({
+      enabled: true,
+      error: null,
+      lastIngestAt: new Date(),
+      path: "",
+      sourceId,
+      status: "ok",
+    })
+  );
+};
+
+/**
  * Incremental sensor batch from a paired extension: collapse ops into a
  * parsed state, diff against canonical, commit, then ack the batch.
  */
@@ -224,6 +250,7 @@ export const handleSensorBatch = (
   store: AppStore,
   batch: SensorBatchMessage
 ): DiffOutcome => {
+  ensureBrowserSource(store, `${batch.browserClientId}:${SENSOR_PROFILE}`);
   const outcome = applyDiff(
     store,
     batch.browserClientId,
@@ -239,8 +266,8 @@ export const handleSensorBatch = (
         suppressedCount: outcome.suppressedCount,
         v: 1,
       });
-    } catch {
-      // Bridge unavailable (browser dev) or gateway send failed.
+    } catch (error) {
+      console.error("[bookmark-sync] sensor batch ack send failed:", error);
     }
   };
   void ack();

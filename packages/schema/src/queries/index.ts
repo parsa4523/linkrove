@@ -58,6 +58,11 @@ export const tags = {
 };
 
 export const sources = {
+  byId: (sourceId: string) =>
+    queryDb(() => browserSources.where({ id: sourceId }), {
+      deps: [sourceId],
+      label: "sources.byId",
+    }),
   status: () =>
     queryDb(() => browserSources.select(), { label: "sources.status" }),
 };
