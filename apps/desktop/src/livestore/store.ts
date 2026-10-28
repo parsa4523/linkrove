@@ -4,7 +4,10 @@
 // The relay URL reaches the worker as a `syncUrl` query parameter because
 // workers cannot access the preload bridge and makeWorker runs at module init.
 import { schema } from "@bookmark/schema/livestore/schema";
-import { makePersistedAdapter } from "@livestore/adapter-web";
+import {
+  makePersistedAdapter,
+  makeSingleTabAdapter,
+} from "@livestore/adapter-web";
 // oxlint-disable-next-line import/default -- Vite virtual module (?sharedworker)
 import LiveStoreSharedWorker from "@livestore/adapter-web/shared-worker?sharedworker";
 import type { Adapter, Store } from "@livestore/livestore";
@@ -47,12 +50,28 @@ const makeWorkerFactory = (
 const buildOptions = (resetPersistence: boolean): Promise<AppStoreOptions> => {
   const promise = (async (): Promise<AppStoreOptions> => {
     const config = await bookmarkBridge().getConfig();
-    const adapter = makePersistedAdapter({
-      resetPersistence,
-      sharedWorker: LiveStoreSharedWorker,
-      storage: { type: "opfs" },
-      worker: makeWorkerFactory(relayUrlFromConfig(config)),
-    });
+    const worker = makeWorkerFactory(relayUrlFromConfig(config));
+    // Dev runs LiveStore's single-tab mode (upstream's supported fallback,
+    // same code path as browsers without SharedWorker). The shared-worker
+    // relay realm cannot be made internally consistent under vite dev — its
+    // raw relative-import graph coexists with leaked optimized deps chunks,
+    // leaving two Effect/@livestore-common generations in one realm whose
+    // schema decode then rejects valid RPC payloads ("Expected an integer at
+    // cursor.global"), dying the client-session boot. Single-tab mode drops
+    // the shared worker entirely; page + leader worker were always
+    // consistent. Prod keeps the shared worker (single bundle, no split).
+    const adapter = import.meta.env.DEV
+      ? makeSingleTabAdapter({
+          resetPersistence,
+          storage: { type: "opfs" },
+          worker,
+        })
+      : makePersistedAdapter({
+          resetPersistence,
+          sharedWorker: LiveStoreSharedWorker,
+          storage: { type: "opfs" },
+          worker,
+        });
     return { adapter };
   })();
   return promise;
