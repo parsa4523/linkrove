@@ -19,7 +19,8 @@
     },
     "dev": {
       "cache": false,
-      "persistent": true
+      "persistent": true,
+      "passThroughEnv": ["REMOTE_DEBUGGING_PORT"]
     },
     "start": {
       "dependsOn": ["build"],
