@@ -1,7 +1,65 @@
 @import "tailwindcss";
 
+/*
+ * Design tokens for the masonry card UI. Semantic colors live on :root via
+ * @theme; a single `.dark` class on <html> (toggled by useTheme) overrides the
+ * vars, and every utility that references them (bg-surface, text-ink, …)
+ * flips with it — no per-element dark: variants needed.
+ */
 @theme {
+  --color-canvas: #f4f2ef;
+  --color-ink: #1c1917;
+  --color-ink-faint: #9c968f;
+  --color-ink-soft: #57534e;
+  --color-line: #e6e2dc;
+  --color-surface: #ffffff;
+  --color-surface-muted: #eceae5;
   --font-sans:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", sans-serif;
+  --shadow-card:
+    0 1px 2px rgb(28 25 23 / 0.05), 0 6px 18px -8px rgb(28 25 23 / 0.12);
+  --shadow-float:
+    0 4px 12px rgb(28 25 23 / 0.1), 0 16px 40px -12px rgb(28 25 23 / 0.25);
+}
+
+.dark {
+  --color-canvas: #121213;
+  --color-ink: #f4f4f5;
+  --color-ink-faint: #6f6f78;
+  --color-ink-soft: #a6a6af;
+  --color-line: #2c2c31;
+  --color-surface: #1d1d20;
+  --color-surface-muted: #29292e;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px -8px rgb(0 0 0 / 0.55);
+  --shadow-float:
+    0 4px 12px rgb(0 0 0 / 0.45), 0 16px 40px -12px rgb(0 0 0 / 0.7);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* macOS hiddenInset title bar: the header drags the window, controls don't. */
+.app-drag {
+  -webkit-app-region: drag;
+}
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Slim, theme-aware scrollbars for the scrollable panes. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-faint) transparent;
 }

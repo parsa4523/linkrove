@@ -16,7 +16,7 @@ const Root = ({ onReset }: { onReset: () => void }): ReactNode => {
       <StoreRegistryProvider storeRegistry={storeRegistry}>
         <Suspense
           fallback={
-            <div className="flex h-screen items-center justify-center bg-neutral-950 text-sm text-neutral-500">
+            <div className="bg-canvas text-ink-faint flex h-screen items-center justify-center text-sm">
               Loading store…
             </div>
           }

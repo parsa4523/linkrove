@@ -42,6 +42,7 @@ export interface ExtensionStatus {
 export type Unsubscribe = () => void;
 
 export interface BookmarkBridge {
+  fetchOgImage: (url: string) => Promise<string | null>;
   getConfig: () => Promise<BridgeConfig>;
   onExtensionStatus: (
     handler: (status: ExtensionStatus) => void
@@ -61,6 +62,7 @@ export interface BookmarkBridge {
 const noop: Unsubscribe = () => {};
 
 const devStub: BookmarkBridge = {
+  fetchOgImage: () => Promise.resolve(null),
   getConfig: () =>
     Promise.resolve({
       deviceName: "browser-dev",
@@ -80,6 +82,7 @@ const devStub: BookmarkBridge = {
 };
 
 const BRIDGE_METHODS = [
+  "fetchOgImage",
   "getConfig",
   "onExtensionStatus",
   "onOpAck",

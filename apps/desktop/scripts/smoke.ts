@@ -151,6 +151,13 @@ const openSession = async (page: CdpTarget): Promise<WebSocket> => {
 const PAGE_HELPERS = `
 window.__smoke = {
   text: () => document.body.innerText,
+  openAdd: async () => {
+    const btn = document.querySelector('button[aria-label="Add bookmark"]');
+    if (!btn) return { found: false };
+    btn.click();
+    await new Promise((r) => setTimeout(r, 200));
+    return { found: true };
+  },
   addDisabled: () => [...document.querySelectorAll("button")]
     .find((b) => b.textContent.trim() === "Add")?.disabled ?? null,
   clickAdd: () => {
@@ -170,7 +177,7 @@ window.__smoke = {
     return { found: titleInput !== undefined && urlInput !== undefined };
   },
   toggleTrash: async () => {
-    const cb = document.querySelector('input[type="checkbox"]');
+    const cb = document.querySelector('input[aria-label="Show trash"]');
     if (!cb) return { found: false };
     const before = cb.checked;
     cb.click();
@@ -263,6 +270,7 @@ const main = async (): Promise<number> => {
   const rendered = String(await pageEval("window.__smoke.text()"));
   check("app renders", rendered.includes("All bookmarks"));
 
+  await pageEval("window.__smoke.openAdd()");
   const addDisabled = await pageEval("window.__smoke.addDisabled()");
   check(
     "add button disabled on empty form",

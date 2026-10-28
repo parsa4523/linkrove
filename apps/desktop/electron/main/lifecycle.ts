@@ -34,6 +34,7 @@ import type { MenuItemConstructorOptions, NativeImage } from "electron";
 
 const CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
+  fetchOgImage: "bookmark:fetchOgImage",
   getConfig: "bookmark:getConfig",
   opAck: "bookmark:opAck",
   requestReingest: "bookmark:requestReingest",
@@ -46,6 +47,116 @@ const CHANNELS = {
 
 const WINDOW_HEIGHT = 750;
 const WINDOW_WIDTH = 1100;
+
+const isWebUrl = (url: string): boolean =>
+  url.startsWith("https:") || url.startsWith("http:");
+
+// --- OG image extraction (main process: renderer fetches are CORS-bound) ---
+const OG_FETCH_TIMEOUT_MS = 5000;
+const OG_HTML_CAP_BYTES = 512 * 1024;
+const OG_CACHE_MAX = 1000;
+
+const ogCache = new Map<string, string | null>();
+
+const META_TAG_RE = /<(?:meta|link)\s[^>]*>/giu;
+const ATTR_RE =
+  /\s(?<name>property|name|rel|content|href)\s*=\s*(?<value>"[^"]*"|'[^']*')/giu;
+
+/** Extracts og:image / twitter:image / image_src from raw HTML head markup. */
+export const extractOgImage = (html: string): string | null => {
+  for (const tag of html.match(META_TAG_RE) ?? []) {
+    const attrs = new Map<string, string>();
+    for (const attr of tag.matchAll(ATTR_RE)) {
+      const name = attr.groups?.name ?? "";
+      const value = attr.groups?.value ?? "";
+      attrs.set(name, value.slice(1, -1).trim());
+    }
+    const key = (
+      attrs.get("property") ??
+      attrs.get("name") ??
+      attrs.get("rel") ??
+      ""
+    ).toLowerCase();
+    const isImageTag =
+      key === "og:image" ||
+      key === "og:image:secure_url" ||
+      key === "twitter:image" ||
+      key === "twitter:image:src" ||
+      key === "image_src";
+    if (isImageTag) {
+      const value = attrs.get("content") ?? attrs.get("href") ?? "";
+      if (value !== "") {
+        return value;
+      }
+    }
+  }
+  return null;
+};
+
+/** Fetches a bookmark URL's HTML and resolves its social preview image. */
+const fetchOgImageFor = async (pageUrl: string): Promise<string | null> => {
+  const cached = ogCache.get(pageUrl);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, OG_FETCH_TIMEOUT_MS);
+  try {
+    const response = await fetch(pageUrl, {
+      headers: {
+        // Some sites serve bots minimal HTML; a browser UA gets full metadata.
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok || response.body === null) {
+      return null;
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let html = "";
+    // Streaming reads are sequential by nature — each chunk continues the doc.
+    // oxlint-disable-next-line no-await-in-loop
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      html += decoder.decode(value, { stream: true });
+      // Meta tags live in <head>; stop early once past it or at the cap.
+      if (html.length > OG_HTML_CAP_BYTES || html.includes("</head>")) {
+        break;
+      }
+    }
+    const raw = extractOgImage(html);
+    if (raw === null) {
+      return null;
+    }
+    const resolved = new URL(raw, pageUrl);
+    if (!isWebUrl(resolved.toString())) {
+      return null;
+    }
+    return resolved.toString();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const rememberOgImage = (pageUrl: string, imageUrl: string | null): void => {
+  if (ogCache.size >= OG_CACHE_MAX) {
+    const oldest = ogCache.keys().next();
+    if (oldest.done !== true) {
+      ogCache.delete(oldest.value);
+    }
+  }
+  ogCache.set(pageUrl, imageUrl);
+};
 
 const appRoot = (): string =>
   process.env.APP_ROOT ?? path.join(import.meta.dirname, "../..");
@@ -88,6 +199,10 @@ export const createWindow = (): void => {
   }
   const window = new BrowserWindow({
     height: WINDOW_HEIGHT,
+    // macOS hiddenInset: the HTML header drags the window (see .app-drag).
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset" as const }
+      : {}),
     title: "Bookmark",
     webPreferences: {
       contextIsolation: true,
@@ -111,10 +226,17 @@ export const createWindow = (): void => {
   });
   // Make all links open with the browser, not with the application.
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("https:")) {
+    if (isWebUrl(url)) {
       void shell.openExternal(url);
     }
     return { action: "deny" };
+  });
+  // A plain navigation (no target=_blank) must not hijack the app window.
+  window.webContents.on("will-navigate", (event, url) => {
+    if (isWebUrl(url)) {
+      event.preventDefault();
+      void shell.openExternal(url);
+    }
   });
 };
 
@@ -225,6 +347,21 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
   ipcMain.handle(CHANNELS.rotatePairingToken, () =>
     runtime.runPromise(config.rotateToken())
   );
+
+  // Social preview image for a bookmark URL; null when none found. Fetches
+  // happen in the main process (renderer fetches are CORS-bound); results
+  // cache per URL with a small LRU cap.
+  ipcMain.handle(CHANNELS.fetchOgImage, (_event, payload: unknown) => {
+    const run = async (): Promise<string | null> => {
+      if (typeof payload !== "string" || !isWebUrl(payload)) {
+        return null;
+      }
+      const image = await fetchOgImageFor(payload);
+      rememberOgImage(payload, image);
+      return image;
+    };
+    return run();
+  });
 
   ipcMain.handle(CHANNELS.sendSensorBatchAck, (_event, payload: unknown) =>
     runtime.runPromise(

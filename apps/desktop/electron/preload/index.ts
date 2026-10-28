@@ -147,6 +147,7 @@ export interface BookmarkConfigInfo {
 export type Unsubscribe = () => void;
 
 export interface BookmarkPreload {
+  readonly fetchOgImage: (url: string) => Promise<string | null>;
   readonly getConfig: () => Promise<BookmarkConfigInfo>;
   readonly onExtensionStatus: (
     handler: (status: ExtensionStatus) => void
@@ -166,6 +167,7 @@ export interface BookmarkPreload {
 
 const CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
+  fetchOgImage: "bookmark:fetchOgImage",
   getConfig: "bookmark:getConfig",
   opAck: "bookmark:opAck",
   requestReingest: "bookmark:requestReingest",
@@ -190,6 +192,8 @@ const subscribe = <T>(
 };
 
 const api: BookmarkPreload = {
+  fetchOgImage: (url) =>
+    ipcRenderer.invoke(CHANNELS.fetchOgImage, url) as Promise<string | null>,
   getConfig: () =>
     ipcRenderer.invoke(CHANNELS.getConfig) as Promise<BookmarkConfigInfo>,
   onExtensionStatus: (handler) => subscribe(CHANNELS.extensionStatus, handler),

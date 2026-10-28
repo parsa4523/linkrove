@@ -37,14 +37,14 @@ export const CommandPalette = ({ onOpenChange, open }: CommandPaletteProps) => {
   }
 
   return (
-    <div className="fixed inset-0 z-50">
+    <div className="app-no-drag fixed inset-0 z-50">
       <div
         aria-hidden
-        className="absolute inset-0 bg-black/60"
+        className="absolute inset-0 bg-black/25 backdrop-blur-[2px]"
         onClick={() => onOpenChange(false)}
       />
       <Command
-        className="absolute top-24 left-1/2 w-[min(560px,90vw)] -translate-x-1/2 overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl"
+        className="border-line bg-surface shadow-float absolute top-24 left-1/2 w-[min(560px,90vw)] -translate-x-1/2 overflow-hidden rounded-2xl border"
         loop
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -53,16 +53,16 @@ export const CommandPalette = ({ onOpenChange, open }: CommandPaletteProps) => {
         }}
       >
         <Command.Input
-          className="w-full border-b border-neutral-800 bg-transparent p-3 text-sm text-neutral-100 placeholder-neutral-600 outline-none"
+          className="border-line text-ink placeholder-ink-faint w-full border-b bg-transparent p-3.5 text-sm outline-none"
           placeholder="Jump to bookmark…"
         />
-        <Command.List className="max-h-72 overflow-auto p-1">
-          <Command.Empty className="p-3 text-sm text-neutral-500">
+        <Command.List className="max-h-72 overflow-auto p-1.5">
+          <Command.Empty className="text-ink-faint p-3 text-sm">
             No matching bookmarks.
           </Command.Empty>
           {entries.map((entry) => (
             <Command.Item
-              className="cursor-pointer rounded px-3 py-2 text-sm text-neutral-300 data-[selected=true]:bg-neutral-800 data-[selected=true]:text-neutral-100"
+              className="text-ink-soft data-[selected=true]:bg-surface-muted data-[selected=true]:text-ink cursor-pointer rounded-xl px-3 py-2 text-sm"
               key={entry.id}
               onSelect={() => {
                 onOpenChange(false);
@@ -71,7 +71,7 @@ export const CommandPalette = ({ onOpenChange, open }: CommandPaletteProps) => {
               value={`${entry.title} ${entry.url}`}
             >
               <span className="truncate">{entry.title}</span>
-              <span className="ml-auto truncate pl-4 text-xs text-neutral-500">
+              <span className="text-ink-faint ml-auto truncate pl-4 text-xs">
                 {entry.url}
               </span>
             </Command.Item>

@@ -1,18 +1,24 @@
-// App shell: folder sidebar + virtualized list (or settings) + header with
-// sync/extension dots. Wires the IPC bridge to the ingest pipeline.
+// App shell: light card-grid redesign. Header (drag region) with status dots
+// + push/theme buttons, slim folder sidebar, masonry BookmarkGrid, floating
+// bottom dock (bookmarks / search / settings) and a + FAB opening the
+// add-bookmark dialog. Wires the IPC bridge to the ingest pipeline.
 import {
   bookmarks as bookmarkQueries,
   sources as sourceQueries,
 } from "@bookmark/schema/queries";
 import { useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
 
-import { BookmarkList } from "./features/bookmarks/bookmark-list";
-import type { BreadcrumbEntry } from "./features/bookmarks/bookmark-list";
+import { AddBookmarkDialog } from "./features/bookmarks/add-bookmark-dialog";
+import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
+import type { BreadcrumbEntry } from "./features/bookmarks/bookmark-grid";
 import { buildFolderTree, FolderTree } from "./features/bookmarks/folder-tree";
 import type { TreeNodeRow } from "./features/bookmarks/folder-tree";
 import { CommandPalette } from "./features/command/command-palette";
 import { SourcesPanel } from "./features/settings/sources-panel";
 import { SyncPanel } from "./features/settings/sync-panel";
+import { useTheme } from "./features/theme/use-theme";
+import type { ThemeSetting } from "./features/theme/use-theme";
 import { handleOpAck, pushNodeUpserts } from "./lib/actuator";
 import { bookmarkBridge } from "./lib/bridge";
 import type { ExtensionStatus, SourceSnapshot } from "./lib/bridge";
@@ -22,6 +28,68 @@ import { useAppStore } from "./livestore/store";
 type MainView = "bookmarks" | "settings";
 
 const COMMAND_KEY = "k";
+
+const THEME_GLYPH: Record<ThemeSetting, string> = {
+  dark: "☾",
+  light: "☀",
+  system: "◐",
+};
+
+const GridGlyph = ({ className }: { className?: string }) => (
+  <svg
+    aria-hidden
+    className={className}
+    fill="currentColor"
+    viewBox="0 0 24 24"
+  >
+    <path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" />
+  </svg>
+);
+
+const PlusGlyph = ({ className }: { className?: string }) => (
+  <svg
+    aria-hidden
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeLinecap="round"
+    strokeWidth="2"
+    viewBox="0 0 24 24"
+  >
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+
+const SearchGlyph = ({ className }: { className?: string }) => (
+  <svg
+    aria-hidden
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeLinecap="round"
+    strokeWidth="2"
+    viewBox="0 0 24 24"
+  >
+    <circle cx="11" cy="11" r="6.5" />
+    <path d="m20 20-3.8-3.8" />
+  </svg>
+);
+
+const GearGlyph = ({ className }: { className?: string }) => (
+  <svg
+    aria-hidden
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    strokeWidth="1.8"
+    viewBox="0 0 24 24"
+  >
+    <circle cx="12" cy="12" r="3.2" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
+  </svg>
+);
 
 const pushTargetOf = (
   sourceId: string
@@ -54,6 +122,29 @@ const buildBreadcrumb = (
   return [{ id: null, title: "All bookmarks" }, ...path];
 };
 
+interface DockButtonProps {
+  readonly active: boolean;
+  readonly children: ReactNode;
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
+const DockButton = ({ active, children, label, onClick }: DockButtonProps) => (
+  <button
+    aria-label={label}
+    className={`rounded-full p-2.5 transition-colors ${
+      active
+        ? "bg-surface-muted text-ink"
+        : "text-ink-faint hover:bg-surface-muted/60 hover:text-ink"
+    }`}
+    onClick={onClick}
+    title={label}
+    type="button"
+  >
+    {children}
+  </button>
+);
+
 export default function App() {
   const store = useAppStore();
   const treeRows = store.useQuery(bookmarkQueries.tree());
@@ -65,11 +156,13 @@ export default function App() {
   });
   const [mainView, setMainView] = useState<MainView>("bookmarks");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const folders = useMemo(() => buildFolderTree(treeRows), [treeRows]);
   const breadcrumb = useMemo(
     () => buildBreadcrumb(treeRows, currentFolderId),
     [currentFolderId, treeRows]
   );
+  const { cycleTheme, theme } = useTheme();
 
   useEffect(() => {
     const bridge = bookmarkBridge();
@@ -116,49 +209,49 @@ export default function App() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-neutral-950 text-neutral-100">
-      <header className="flex items-center gap-4 border-b border-neutral-800 px-4 py-2">
-        <h1 className="text-sm font-semibold">Bookmark</h1>
+    <div className="bg-canvas text-ink flex h-screen flex-col">
+      <header className="app-drag border-line flex items-center gap-3 border-b px-4 py-2.5">
+        <h1 className="pl-7 text-sm font-semibold tracking-tight">Bookmark</h1>
         <span
-          className={`inline-block size-2 rounded-full ${
+          aria-label="Sync status"
+          className={`ml-1 inline-block size-2 rounded-full ${
             status.isSynced ? "bg-emerald-400" : "bg-amber-400"
           }`}
           title={
             status.isSynced
               ? "Synced"
-              : `${status.pendingCount} pending event(s)`
+              : `${String(status.pendingCount)} pending event(s)`
           }
         />
         <span
+          aria-label="Extension status"
           className={`inline-block size-2 rounded-full ${
-            extensionStatus.connected > 0 ? "bg-sky-400" : "bg-neutral-700"
+            extensionStatus.connected > 0
+              ? "bg-sky-400"
+              : "bg-neutral-300 dark:bg-neutral-700"
           }`}
-          title={`Extension sockets: ${extensionStatus.connected}`}
+          title={`Extension sockets: ${String(extensionStatus.connected)}`}
         />
-        <span className="text-xs text-neutral-500">⌘K to jump</span>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="app-no-drag ml-auto flex items-center gap-2">
           <button
-            className="rounded bg-neutral-800 px-3 py-1 text-xs hover:bg-neutral-700"
+            className="text-ink-soft hover:bg-surface-muted rounded-lg px-2.5 py-1 text-xs"
             onClick={pushToBrowsers}
             type="button"
           >
             Push local adds
           </button>
           <button
-            className="rounded bg-neutral-800 px-3 py-1 text-xs hover:bg-neutral-700"
-            onClick={() => {
-              setMainView((previous) =>
-                previous === "bookmarks" ? "settings" : "bookmarks"
-              );
-            }}
+            aria-label={`Theme: ${theme} (click to cycle)`}
+            className="text-ink-soft hover:bg-surface-muted rounded-lg px-2.5 py-1 text-xs"
+            onClick={cycleTheme}
             type="button"
           >
-            {mainView === "bookmarks" ? "Settings" : "Bookmarks"}
+            {THEME_GLYPH[theme]}
           </button>
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        <aside className="w-56 shrink-0 overflow-auto border-r border-neutral-800 p-2">
+        <aside className="border-line w-52 shrink-0 overflow-auto border-r px-2 py-3">
           <FolderTree
             activeFolderId={currentFolderId}
             nodes={folders}
@@ -166,7 +259,7 @@ export default function App() {
           />
         </aside>
         {mainView === "bookmarks" ? (
-          <BookmarkList
+          <BookmarkGrid
             breadcrumb={breadcrumb}
             currentFolderId={currentFolderId}
             onNavigateFolder={setCurrentFolderId}
@@ -178,6 +271,64 @@ export default function App() {
           </main>
         )}
       </div>
+      <nav
+        aria-label="Dock"
+        className="app-no-drag border-line bg-surface/90 shadow-float fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1.5 backdrop-blur"
+      >
+        <DockButton
+          active={mainView === "bookmarks"}
+          label="Bookmarks"
+          onClick={() => {
+            setMainView("bookmarks");
+          }}
+        >
+          <GridGlyph className="size-4.5" />
+        </DockButton>
+        <DockButton
+          active={false}
+          label="Add bookmark"
+          onClick={() => {
+            setAddOpen(true);
+          }}
+        >
+          <PlusGlyph className="size-4.5" />
+        </DockButton>
+        <DockButton
+          active={false}
+          label="Search (Command K)"
+          onClick={() => {
+            setPaletteOpen(true);
+          }}
+        >
+          <SearchGlyph className="size-4.5" />
+        </DockButton>
+        <DockButton
+          active={mainView === "settings"}
+          label="Settings"
+          onClick={() => {
+            setMainView("settings");
+          }}
+        >
+          <GearGlyph className="size-4.5" />
+        </DockButton>
+      </nav>
+      <button
+        aria-label="Add bookmark FAB"
+        className="app-no-drag shadow-float fixed right-6 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-neutral-900 text-white transition-transform hover:scale-105 dark:bg-white dark:text-neutral-900"
+        onClick={() => {
+          setAddOpen(true);
+        }}
+        type="button"
+      >
+        <PlusGlyph className="size-5" />
+      </button>
+      <AddBookmarkDialog
+        currentFolderId={currentFolderId}
+        onClose={() => {
+          setAddOpen(false);
+        }}
+        open={addOpen}
+      />
       <CommandPalette onOpenChange={setPaletteOpen} open={paletteOpen} />
     </div>
   );
