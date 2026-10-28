@@ -16,32 +16,43 @@ export default defineConfig(({ command }) => {
 
   return {
     clearScreen: false,
-    // LiveStore ships wa-sqlite as a wasm loader that must not be pre-bundled.
+    // LiveStore ships wa-sqlite as a wasm loader that must not be pre-bundled
+    // (docs-mandated exclusion; the package must be a direct dependency so
+    // the exclusion resolves from the config root).
     //
-    // The `include` list is load-bearing: vite's dep scanner only registers the
-    // bare specifiers it finds (`@livestore/common`, `effect`, …), so subpath
-    // imports like `@livestore/utils/effect` or `@livestore/common/leader-thread`
-    // otherwise get served as raw `/@fs` source. That splits the browser graph
-    // into two live Effect instances — the bundled one inside the optimized
-    // chunks (which builds LiveStore's schemas) and the raw one (which runs the
-    // RPC server that decodes payloads built from those schemas). The mismatch
-    // surfaces as nonsense decode failures like "Expected an integer" for a
-    // perfectly valid `seqNum: { global: 0 }` and wa-sqlite "bad parameter"
-    // errors. Including the subpaths keeps every Effect import in one chunk
-    // family.
+    // The `include` list is load-bearing: every bare specifier imported from
+    // first-party/workspace source must be pre-registered so dev boots without
+    // runtime dep discovery. Late discovery re-optimizes deps mid-boot and the
+    // signaled full-reload never reaches module workers — realms keep dep URLs
+    // from superseded optimize passes, splitting Effect/Schema instances
+    // across realms ("Expected an integer at seqNum.global"). Bare imports
+    // from inside node_modules dists need no entries. rolldown-vite resolves
+    // include entries from the config root, so packages without a root-level
+    // symlink (bun isolated linker keeps them as siblings inside
+    // node_modules/.bun instance dirs) are reached via `parent > child`, which
+    // resolves the child from the parent package's directory — one canonical
+    // parent per subpath (duplicate parents create redundant dep entries).
     optimizeDeps: {
       exclude: ["@livestore/wa-sqlite"],
       include: [
-        "@livestore/common/leader-thread",
-        "@livestore/common/sql-queries",
-        "@livestore/sqlite-wasm/browser",
-        "@livestore/sqlite-wasm/load-wasm",
-        "@livestore/utils",
-        "@livestore/utils/effect",
-        "@livestore/utils/effect/browser",
-        "@livestore/utils/nanoid",
-        "@livestore/webmesh",
-        "@livestore/webmesh/worker",
+        // bare imports from desktop src (root-resolvable)
+        "@livestore/react",
+        "@livestore/adapter-web",
+        "@livestore/adapter-web/worker",
+        "@livestore/livestore",
+        "effect",
+        "react",
+        "react-dom",
+        "react-dom/client",
+        "react/jsx-runtime",
+        "cmdk",
+        "fractional-indexing",
+        // @livestore/common has no root-level symlink → resolve via
+        // adapter-web's sibling. One canonical parent per subpath (duplicate
+        // parents create redundant dep entries).
+        "@livestore/adapter-web > @livestore/common",
+        "@livestore/adapter-web > @livestore/common/schema",
+        "@livestore/adapter-web > @livestore/common/sync",
       ],
     },
     plugins: [
