@@ -353,11 +353,24 @@ const trashMissingNodes = (
  * - nodes missing from the parsed tree: nodeTrashed, unless a recent ledger
  *   push of the same content (within SUPPRESSION_TTL_MS) explains the absence
  *
+ * With `delta: true` the parsed input is a partial change set (extension
+ * sensor batches), so the missing-node trashing is skipped entirely —
+ * callers trash explicitly removed nodes themselves.
+ *
  * Running the same inputs through again after materializing the first
  * result's commits produces zero commits (twice-idempotent).
  */
 export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
-  const { browser, canonical, ledger, mappings, now, parsed, profile } = input;
+  const {
+    browser,
+    canonical,
+    delta = false,
+    ledger,
+    mappings,
+    now,
+    parsed,
+    profile,
+  } = input;
   const nowMs = now.getTime();
   const state: ReconcileState = {
     canonicalById: new Map(canonical.map((node) => [node.id, node])),
@@ -390,6 +403,8 @@ export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
       suppressedCount += 1;
     }
   }
-  trashMissingNodes(state, commits, nowMs);
+  if (delta === false) {
+    trashMissingNodes(state, commits, nowMs);
+  }
   return { commits, suppressedCount };
 };

@@ -372,6 +372,24 @@ describe("treeDiff", () => {
     });
   });
 
+  it("delta mode skips trashing of nodes missing from the parsed input", () => {
+    const args = baseInput({
+      canonical: [
+        canonicalNode({
+          id: "n_1",
+          orderKey: "a0",
+          title: "Kept",
+          url: "https://kept.example",
+        }),
+      ],
+      mappings: [mappingFor("bm-kept", "n_1")],
+      parsed: [],
+    });
+    const delta = treeDiff({ ...args, delta: true });
+
+    expect(delta.commits).toStrictEqual([]);
+  });
+
   it("suppresses created bookmarks matching the ledger within the TTL", () => {
     const hash = contentHashKey("Docs", "https://docs.example");
     const freshResult = treeDiff(

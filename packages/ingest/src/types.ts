@@ -55,6 +55,14 @@ export interface TreeDiffInput {
    */
   browser: string;
   canonical: CanonicalNode[];
+  /**
+   * Delta mode: `parsed` carries only the changed nodes (extension sensor
+   * batches), so nodes missing from `parsed` are NOT trashed — callers handle
+   * explicit removals themselves. Default (`false`) treats `parsed` as the
+   * full browser tree and trashes source-mapped canonical nodes absent from
+   * it.
+   */
+  delta?: boolean;
   ledger: LedgerEntry[];
   mappings: MappingRow[];
   now: Date;

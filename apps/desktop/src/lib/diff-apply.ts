@@ -99,8 +99,10 @@ const ledgerForSource = (
   return result;
 };
 
-/** Collapses an incremental op stream into the current parsed node state. */
-const parsedFromOps = (ops: readonly SensorOp[]): ParsedNode[] => {
+/** Collapses an incremental op stream into the changed nodes + removals. */
+const parsedFromOps = (
+  ops: readonly SensorOp[]
+): { nodes: ParsedNode[]; removedIds: ReadonlySet<string> } => {
   interface Latest {
     index: number;
     parentExternalId: string | null;
@@ -165,7 +167,7 @@ const parsedFromOps = (ops: readonly SensorOp[]): ParsedNode[] => {
       url: node.url,
     });
   }
-  return parsed;
+  return { nodes: parsed, removedIds: removed };
 };
 
 const commitChunked = (store: AppStore, commits: ParsedCommits): number => {
@@ -189,7 +191,8 @@ const applyDiff = (
   store: AppStore,
   browser: string,
   profile: string,
-  parsed: ParsedNode[]
+  parsed: ParsedNode[],
+  options: { delta?: boolean; removedIds?: ReadonlySet<string> } = {}
 ): DiffOutcome => {
   const now = new Date();
   const canonicalRows = store.query(bookmarkQueries.tree()).map(toCanonical);
@@ -199,14 +202,37 @@ const applyDiff = (
   const result = treeDiff({
     browser,
     canonical: canonicalRows,
+    ...(options.delta === true ? { delta: true } : {}),
     ledger: ledgerForSource(browser, profile, mappingRows, now),
     mappings: [...sourceMappings],
     now,
     parsed,
     profile,
   });
+  const commits = [...result.commits];
+  if (options.removedIds !== undefined) {
+    // Delta batches carry explicit removals: trash exactly those mapped
+    // nodes. Absence-based trashing is skipped (treeDiff delta mode), so
+    // unrelated live bookmarks survive a removed-only sensor batch.
+    const canonicalById = new Map(canonicalRows.map((row) => [row.id, row]));
+    for (const externalId of options.removedIds) {
+      const mapping = sourceMappings.find(
+        (row) => row.id === `${prefix}${externalId}`
+      );
+      if (mapping === undefined || mapping.removedAt !== null) {
+        continue;
+      }
+      const node = canonicalById.get(mapping.nodeId);
+      if (node === undefined || node.deletedAt !== null) {
+        continue;
+      }
+      commits.push(
+        events.nodeTrashed({ happenedAt: now, nodeId: mapping.nodeId })
+      );
+    }
+  }
   return {
-    commitCount: commitChunked(store, result.commits),
+    commitCount: commitChunked(store, commits),
     suppressedCount: result.suppressedCount,
   };
 };
@@ -251,11 +277,13 @@ export const handleSensorBatch = (
   batch: SensorBatchMessage
 ): DiffOutcome => {
   ensureBrowserSource(store, `${batch.browserClientId}:${SENSOR_PROFILE}`);
+  const { nodes, removedIds } = parsedFromOps(batch.ops);
   const outcome = applyDiff(
     store,
     batch.browserClientId,
     SENSOR_PROFILE,
-    parsedFromOps(batch.ops)
+    nodes,
+    { delta: true, removedIds }
   );
   const ack = async (): Promise<void> => {
     try {
