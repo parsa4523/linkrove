@@ -200,8 +200,10 @@ export const createWindow = (): void => {
   const window = new BrowserWindow({
     height: WINDOW_HEIGHT,
     // macOS hiddenInset: the HTML header drags the window (see .app-drag).
+    // titleBarOverlay enables the Window Controls Overlay API, so the
+    // renderer can read the traffic-light inset via env(titlebar-area-*).
     ...(process.platform === "darwin"
-      ? { titleBarStyle: "hiddenInset" as const }
+      ? { titleBarOverlay: true, titleBarStyle: "hiddenInset" as const }
       : {}),
     title: "Bookmark",
     webPreferences: {

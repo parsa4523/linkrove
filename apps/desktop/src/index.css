@@ -50,6 +50,16 @@
   }
 }
 
+/*
+ * Space reserved for the native window controls (macOS traffic lights).
+ * titleBarOverlay (electron/main/lifecycle.ts) exposes env(titlebar-area-*),
+ * so this resolves to the real control inset; the max() falls back to the
+ * design padding on platforms without an overlay (native window frames).
+ */
+:root {
+  --titlebar-inset: max(1rem, env(titlebar-area-x, 0px));
+}
+
 /* macOS hiddenInset title bar: the header drags the window, controls don't. */
 .app-drag {
   -webkit-app-region: drag;
