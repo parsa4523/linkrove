@@ -1,12 +1,11 @@
-// Actuator (phase-3 scaffold): pushes locally-authored bookmark changes toward
-// paired browser sources. Echo suppression: every pushed create is recorded in
-// the echo ledger immediately (contentHashKey + pushedAt), and once the
-// extension acks with an externalId a mappingUpserted event is committed so
-// the durable mapping row carries the same hash. Full two-way sync lands in
-// phase 4 — the ingest path (diff-apply) is the phase-3 priority.
-import { contentHashKey } from "@bookmark/extension-protocol";
-import type { ActuatorOp } from "@bookmark/extension-protocol";
-import type { MappingRow } from "@bookmark/ingest/diff";
+// Actuator: pushes canonical store state toward paired browser sources.
+// Echo suppression: every pushed op records an echo-ledger hash at send time
+// (contentHashKey for creates, remoteStateHashKey for updates/moves) so the
+// ingest diff can drop the extension's apply-echo; acks commit mappingUpserted
+// so the durable mapping row carries the same remote-state hash (the
+// three-way rule's durable half). Unacked batches are kept and re-sent when
+// an extension reconnects; reconcileBrowsers is the durable safety net for
+// anything else (lost pushes, ack failures).
 import { makeMappingId, newId } from "@bookmark/schema/ids";
 import { events } from "@bookmark/schema/livestore/events";
 import {
@@ -15,7 +14,9 @@ import {
 } from "@bookmark/schema/queries";
 
 import type { AppStore } from "../livestore/store";
-import type { OpAckMessage } from "./bridge";
+import { buildNodePushOps, buildReorderOps } from "./actuator-ops";
+import type { NodePushPlan, PushPending } from "./actuator-ops";
+import type { ActuatorBatchMessage, OpAckMessage } from "./bridge";
 import { bookmarkBridge } from "./bridge";
 import { recordEcho } from "./echo-ledger";
 
@@ -29,90 +30,65 @@ export interface PushOutcome {
   opCount: number;
 }
 
-interface PendingOp {
-  batchId: string;
-  hash: string;
-  nodeId: string;
+interface SentBatch {
+  readonly frame: ActuatorBatchMessage;
+  readonly remaining: Set<string>;
+  readonly target: ActuatorTarget;
 }
 
-const batchTargets = new Map<string, ActuatorTarget>();
-const pendingOps = new Map<string, PendingOp>();
+const sentBatches = new Map<string, SentBatch>();
+const pendingOps = new Map<string, PushPending>();
 
-/** External id of a node's mapping under one target source, if mapped. */
-const parentExternalIdOf = (
-  mappingRows: readonly MappingRow[],
-  nodeId: string | null,
-  prefix: string
-): string | null => {
-  if (nodeId === null) {
-    return null;
-  }
-  const forNode = mappingRows.find(
-    (row) => row.nodeId === nodeId && row.id.startsWith(prefix)
-  );
-  return forNode === undefined ? null : forNode.id.slice(prefix.length);
-};
+/** Follow-up reconciles are deduplicated per target and short-delayed so a
+ * whole batch of create acks converges into one re-push. */
+const RECONCILE_DELAY_MS = 250;
+const followUpTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-/**
- * Builds create ops for this machine's own bookmark rows toward `target` and
- * sends one actuator batch. Returns the number of ops pushed (0 = no-op).
- */
-export const pushNodeUpserts = (
-  store: AppStore,
-  target: ActuatorTarget
+const targetKey = (target: ActuatorTarget): string =>
+  `${target.browser}:${target.profile}`;
+
+const prefixOf = (target: ActuatorTarget): string =>
+  `${target.browser}:${target.profile}:`;
+
+const sendBatch = (
+  target: ActuatorTarget,
+  plan: NodePushPlan,
+  clientId: string
 ): PushOutcome => {
-  const { clientId } = store;
-  const rows = store.query(bookmarkQueries.tree());
-  const mappingRows: readonly MappingRow[] = store.query(mappingQueries.all());
-  const prefix = `${target.browser}:${target.profile}:`;
-  const localRows = rows.filter(
-    (row) => row.originClientId === clientId && row.kind === "bookmark"
-  );
-  const batchId = newId("batch");
-  const nextIndexByParent = new Map<string, number>();
-  let opCount = 0;
-  const ops: ActuatorOp[] = [];
-  for (const row of localRows) {
-    if (row.url === null) {
-      continue;
-    }
-    const parentKey = row.parentId ?? "";
-    const index = nextIndexByParent.get(parentKey) ?? 0;
-    nextIndexByParent.set(parentKey, index + 1);
-    const hash = contentHashKey(row.title, row.url);
-    const opId = newId("op");
-    ops.push({
-      _tag: "create",
-      index,
-      opId,
-      parentExternalId: parentExternalIdOf(mappingRows, row.parentId, prefix),
-      title: row.title,
-      url: row.url,
-    });
-    pendingOps.set(opId, { batchId, hash, nodeId: row.id });
-    recordEcho({
-      browser: target.browser,
-      hash,
-      profile: target.profile,
-      pushedAt: new Date(),
-    });
-    opCount += 1;
-  }
-  if (opCount === 0) {
+  if (plan.ops.length === 0) {
     return { batchId: null, opCount: 0 };
   }
-  batchTargets.set(batchId, target);
+  const batchId = plan.pendings[0]?.batchId ?? newId("batch");
+  const now = new Date();
+  for (const pending of plan.pendings) {
+    pendingOps.set(pending.opId, pending);
+    if (pending.echoHash !== null) {
+      recordEcho({
+        browser: target.browser,
+        hash: pending.echoHash,
+        profile: target.profile,
+        pushedAt: now,
+      });
+    }
+  }
+  const frame: ActuatorBatchMessage = {
+    _tag: "actuatorBatch",
+    batchId,
+    ops: plan.ops,
+    originClientId: clientId,
+    v: 1,
+  };
+  sentBatches.set(batchId, {
+    frame,
+    remaining: new Set(plan.pendings.map((pending) => pending.opId)),
+    target,
+  });
   const send = async (): Promise<void> => {
     try {
-      await bookmarkBridge().sendActuatorBatch({
-        _tag: "actuatorBatch",
-        batchId,
-        ops,
-        originClientId: clientId,
-        v: 1,
-      });
+      await bookmarkBridge().sendActuatorBatch(frame);
     } catch (error) {
-      // Bridge unavailable (browser dev) or gateway send failed.
+      // Bridge unavailable (browser dev) or gateway send failed; the batch
+      // stays in `sentBatches` and is re-sent on the next extension connect.
       console.error(
         `[bookmark-sync] actuator batch ${batchId} send failed:`,
         error
@@ -120,12 +96,124 @@ export const pushNodeUpserts = (
     }
   };
   void send();
-  return { batchId, opCount };
+  return { batchId, opCount: plan.ops.length };
 };
 
 /**
- * Records an extension OpAck: commits mappingUpserted (with the pushed hash)
- * so later ingest runs of the same content are suppressed by the ledger.
+ * Pushes the given nodes toward one target source: creates for unmapped
+ * nodes, updates/moves for mapped nodes whose remote-state hash diverges,
+ * removes for mapped nodes that are no longer live (trash).
+ */
+export const pushNodes = (
+  store: AppStore,
+  target: ActuatorTarget,
+  nodeIds: readonly string[]
+): PushOutcome => {
+  if (nodeIds.length === 0) {
+    return { batchId: null, opCount: 0 };
+  }
+  const batchId = newId("batch");
+  const plan = buildNodePushOps({
+    batchId,
+    liveRows: store.query(bookmarkQueries.tree()),
+    mappings: store.query(mappingQueries.all()),
+    nodeIds: [...nodeIds],
+    prefix: prefixOf(target),
+  });
+  return sendBatch(target, plan, store.clientId);
+};
+
+/**
+ * Resequence one folder's children in the browser to the canonical order
+ * (after a desktop reorder).
+ */
+export const pushFolderOrder = (
+  store: AppStore,
+  target: ActuatorTarget,
+  folderId: string | null
+): PushOutcome => {
+  const batchId = newId("batch");
+  const plan = buildReorderOps({
+    batchId,
+    liveRows: store.query(bookmarkQueries.tree()),
+    mappings: store.query(mappingQueries.all()),
+    prefix: prefixOf(target),
+    targetFolderId: folderId,
+  });
+  return sendBatch(target, plan, store.clientId);
+};
+
+/**
+ * Full reconciliation toward one target: creates for every unmapped live
+ * row, updates/moves wherever the canonical remote-state hash diverges from
+ * the mapping's stored hash. The durable safety net for lost pushes, ack
+ * failures, and offline edits.
+ */
+export const reconcileBrowsers = (
+  store: AppStore,
+  target: ActuatorTarget
+): PushOutcome => {
+  const liveRows = store.query(bookmarkQueries.tree());
+  const batchId = newId("batch");
+  const plan = buildNodePushOps({
+    batchId,
+    liveRows,
+    mappings: store.query(mappingQueries.all()),
+    nodeIds: liveRows.map((row) => row.id),
+    prefix: prefixOf(target),
+  });
+  return sendBatch(target, plan, store.clientId);
+};
+
+/** Re-sends every batch whose ops have not all been acked (reconnect path). */
+export const flushUnackedBatches = (): void => {
+  for (const batch of sentBatches.values()) {
+    const send = async (): Promise<void> => {
+      try {
+        await bookmarkBridge().sendActuatorBatch(batch.frame);
+      } catch (error) {
+        console.error(
+          `[bookmark-sync] actuator batch ${batch.frame.batchId} re-send failed:`,
+          error
+        );
+      }
+    };
+    void send();
+  }
+};
+
+/** Test hook: clears all module-level push state. */
+export const resetActuatorState = (): void => {
+  sentBatches.clear();
+  pendingOps.clear();
+  for (const timer of followUpTimers.values()) {
+    clearTimeout(timer);
+  }
+  followUpTimers.clear();
+};
+
+/**
+ * Schedules one deferred reconcile for the target — after a create ack
+ * mapped a new folder, its children (pushed at the bookmark bar) need one
+ * follow-up pass to relocate. No-ops once hashes converge.
+ */
+const scheduleReconcile = (store: AppStore, target: ActuatorTarget): void => {
+  const key = targetKey(target);
+  const existing = followUpTimers.get(key);
+  if (existing !== undefined) {
+    clearTimeout(existing);
+  }
+  const timer = setTimeout(() => {
+    followUpTimers.delete(key);
+    reconcileBrowsers(store, target);
+  }, RECONCILE_DELAY_MS);
+  followUpTimers.set(key, timer);
+};
+
+/**
+ * Records an extension OpAck: commits mappingUpserted (with the pushed
+ * remote-state hash) so later ingest runs recognize the pushed state as a
+ * stale echo; create acks additionally schedule a follow-up reconcile.
  */
 export const handleOpAck = (store: AppStore, ack: OpAckMessage): void => {
   const pending = pendingOps.get(ack.opId);
@@ -133,11 +221,20 @@ export const handleOpAck = (store: AppStore, ack: OpAckMessage): void => {
     return;
   }
   pendingOps.delete(ack.opId);
-  if (!ack.ok || ack.externalId === null) {
+  const batch = sentBatches.get(pending.batchId);
+  const target = batch?.target;
+  if (batch !== undefined) {
+    batch.remaining.delete(ack.opId);
+    if (batch.remaining.size === 0) {
+      sentBatches.delete(pending.batchId);
+    }
+  }
+  if (target === undefined) {
     return;
   }
-  const target = batchTargets.get(pending.batchId);
-  if (target === undefined) {
+  if (!ack.ok || ack.externalId === null) {
+    // Failed or ambiguous (noop/duplicate) ack: the pending hash is not
+    // committed, so reconcileBrowsers re-attempts the push later.
     return;
   }
   const now = new Date();
@@ -148,7 +245,12 @@ export const handleOpAck = (store: AppStore, ack: OpAckMessage): void => {
       lastSeenAt: now,
       mappingId: makeMappingId(target.browser, target.profile, ack.externalId),
       nodeId: pending.nodeId,
-      removedAt: null,
+      ...(pending.kind === "remove" ? { removedAt: now } : { removedAt: null }),
     })
   );
+  if (pending.kind === "create") {
+    // A newly mapped folder/node may have landed at the bookmark bar with
+    // children attached — one follow-up pass fixes positions.
+    scheduleReconcile(store, target);
+  }
 };

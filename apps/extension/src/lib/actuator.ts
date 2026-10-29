@@ -39,6 +39,7 @@ export interface TreeNode {
 
 export interface UpdateChanges {
   title?: string;
+  url?: string;
 }
 
 export interface ActuatorDeps {
@@ -185,10 +186,14 @@ export const createActuator = (deps: ActuatorDeps): Actuator => {
         `bookmark ${op.externalId} not found`
       );
     }
-    if (op.title === null) {
+    if (op.title === null && op.url === null) {
       return ackSuccess(batchId, op.opId, op.externalId, "noop");
     }
-    await deps.api.update(id, { title: op.title });
+    // Only send the fields the op carries; chrome no-ops equal values.
+    await deps.api.update(id, {
+      ...(op.title === null ? {} : { title: op.title }),
+      ...(op.url === null ? {} : { url: op.url }),
+    });
     return ackSuccess(batchId, op.opId, op.externalId, null);
   };
 

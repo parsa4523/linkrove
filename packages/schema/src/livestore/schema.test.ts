@@ -135,6 +135,191 @@ it.effect("nodeUpserted twice produces one row with normalized url", () =>
   )
 );
 
+it.effect("nodeRenamed edits title/url and leaves placement + provenance", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      const happenedAt = new Date("2026-01-02T00:00:00Z");
+      store.commit(
+        events.nodeUpserted({
+          externalId: "5",
+          happenedAt: T0,
+          kind: "bookmark",
+          nodeId: "n1",
+          orderKey: "a0",
+          originClientId: "clientA",
+          parentId: "f1",
+          sourceBrowser: "chrome",
+          sourceProfile: "Default",
+          title: "Example",
+          url: "https://example.com",
+        })
+      );
+      store.commit(
+        events.nodeRenamed({
+          happenedAt,
+          nodeId: "n1",
+          title: "Renamed",
+          url: "https://example.com/renamed",
+        })
+      );
+      const rows = queryRows<{
+        externalId: string | null;
+        kind: string;
+        orderKey: string;
+        originClientId: string | null;
+        parentId: string | null;
+        sourceBrowser: string | null;
+        sourceProfile: string | null;
+        title: string;
+        updatedAt: Date;
+        url: string | null;
+        urlNormalized: string | null;
+      }>(store, queryDb(tables.nodes.where({ id: "n1" })));
+      expect(rows).toHaveLength(1);
+      const [row] = rows;
+      if (row === undefined) {
+        throw new Error("row missing");
+      }
+      expect(row.title).toBe("Renamed");
+      expect(row.url).toBe("https://example.com/renamed");
+      expect(row.urlNormalized).toBe(
+        normalizeUrl("https://example.com/renamed")
+      );
+      expect(row.updatedAt).toEqual(happenedAt);
+      // Placement + provenance untouched by the narrow edit event.
+      expect(row.orderKey).toBe("a0");
+      expect(row.parentId).toBe("f1");
+      expect(row.kind).toBe("bookmark");
+      expect(row.externalId).toBe("5");
+      expect(row.originClientId).toBe("clientA");
+      expect(row.sourceBrowser).toBe("chrome");
+      expect(row.sourceProfile).toBe("Default");
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("renaming a folder keeps url null", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "f1", kind: "folder" });
+      store.commit(
+        events.nodeRenamed({
+          happenedAt: T0,
+          nodeId: "f1",
+          title: "Work stuff",
+          url: null,
+        })
+      );
+      const rows = queryRows<{ title: string; url: string | null }>(
+        store,
+        queryDb(tables.nodes.where({ id: "f1" }))
+      );
+      expect(rows[0]?.title).toBe("Work stuff");
+      expect(rows[0]?.url).toBeNull();
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("nodeMoved reorders and un-trashes in one event", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "n1" });
+      commitNode(store, { id: "n2" });
+      store.commit(
+        events.nodeMoved({
+          happenedAt: T0,
+          nodeId: "n1",
+          orderKey: "a1:i",
+          parentId: null,
+        })
+      );
+      const moved = queryRows<{ deletedAt: Date | null; orderKey: string }>(
+        store,
+        queryDb(tables.nodes.where({ id: "n1" }))
+      );
+      expect(moved[0]?.orderKey).toBe("a1:i");
+      expect(moved[0]?.deletedAt).toBeNull();
+
+      // Documented trap: moving a trashed row un-trashes it, so the UI must
+      // never offer move for trashed nodes.
+      store.commit(events.nodeTrashed({ happenedAt: T0, nodeId: "n2" }));
+      store.commit(
+        events.nodeMoved({
+          happenedAt: T0,
+          nodeId: "n2",
+          orderKey: "a2",
+          parentId: null,
+        })
+      );
+      const untrashed = queryRows<{ deletedAt: Date | null }>(
+        store,
+        queryDb(tables.nodes.where({ id: "n2" }))
+      );
+      expect(untrashed[0]?.deletedAt).toBeNull();
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("recursive folder trash in one atomic batch", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "f1", kind: "folder" });
+      commitNode(store, { id: "n1", kind: "bookmark" });
+      store.commit(
+        events.nodeUpserted({
+          externalId: null,
+          happenedAt: T0,
+          kind: "bookmark",
+          nodeId: "n2",
+          orderKey: "a0",
+          originClientId: null,
+          parentId: "f1",
+          sourceBrowser: null,
+          sourceProfile: null,
+          title: "node n2",
+          url: "https://example.com/n2",
+        })
+      );
+      // Same batch the UI commits: the folder + every live descendant.
+      store.commit(
+        events.nodeTrashed({ happenedAt: T0, nodeId: "f1" }),
+        events.nodeTrashed({ happenedAt: T0, nodeId: "n2" })
+      );
+      const rows = queryRows<{ deletedAt: Date | null; id: string }>(
+        store,
+        queryDb(tables.nodes.select())
+      );
+      expect(rows).toHaveLength(3);
+      const trashed = rows.filter((row) => row.deletedAt !== null);
+      expect(trashed.map((row) => row.id).toSorted()).toStrictEqual([
+        "f1",
+        "n2",
+      ]);
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("bookmarks.byId returns the single matching row", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "n1" });
+      const rows = queryRows<{ id: string }>(
+        store,
+        queries.bookmarks.byId("n1")
+      );
+      expect(rows.map((row) => row.id)).toStrictEqual(["n1"]);
+      expect(queryRows(store, queries.bookmarks.byId("missing"))).toStrictEqual(
+        []
+      );
+      yield* Effect.void;
+    })
+  )
+);
+
 it.effect("tag lifecycle: create, rename, trash", () =>
   runWithStore((store) =>
     Effect.gen(function* testGen() {

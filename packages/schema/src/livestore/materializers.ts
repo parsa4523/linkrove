@@ -58,6 +58,16 @@ export const materializers = State.SQLite.materializers(events, {
       })
       .where({ id: args.nodeId }),
 
+  "v1.nodeRenamed": (args) =>
+    nodes
+      .update({
+        title: args.title,
+        updatedAt: args.happenedAt,
+        url: args.url,
+        urlNormalized: args.url === null ? null : normalizeUrl(args.url),
+      })
+      .where({ id: args.nodeId }),
+
   "v1.nodeRestored": (args) =>
     nodes
       .update({ deletedAt: null, updatedAt: args.happenedAt })

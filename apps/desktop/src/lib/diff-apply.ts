@@ -26,8 +26,9 @@ import { echoEntries } from "./echo-ledger";
 /** Max events per store.commit — keep transactions bounded. */
 export const COMMIT_CHUNK_SIZE = 200;
 
-/** Profile placeholder for extension sensor batches (no profile is carried). */
-const SENSOR_PROFILE = "extension";
+/** Profile placeholder for extension sensor batches (no profile is carried).
+ * Also the push-target gate: only extension sources receive actuator pushes. */
+export const SENSOR_PROFILE = "extension";
 
 /** treeDiff emits decoded, ready-to-commit events for our schema. */
 type ParsedCommits = LiveStoreEvent.Input.Decoded[];
@@ -106,6 +107,9 @@ const parsedFromOps = (
   interface Latest {
     index: number;
     parentExternalId: string | null;
+    // `updated` ops carry no parent field; with no earlier created/moved op
+    // in the batch the parent is unknown (canonical parent unchanged).
+    parentUnspecified: boolean;
     title: string;
     url: string | null;
   }
@@ -118,6 +122,7 @@ const parsedFromOps = (
         latest.set(op.externalId, {
           index: op.index,
           parentExternalId: op.parentExternalId,
+          parentUnspecified: false,
           title: op.title,
           url: op.url,
         });
@@ -127,7 +132,12 @@ const parsedFromOps = (
       case "updated": {
         latest.set(op.externalId, {
           index: previous?.index ?? 0,
-          parentExternalId: previous?.parentExternalId ?? null,
+          ...(previous === undefined
+            ? { parentExternalId: null, parentUnspecified: true }
+            : {
+                parentExternalId: previous.parentExternalId,
+                parentUnspecified: previous.parentUnspecified,
+              }),
           title: op.title,
           url: op.url,
         });
@@ -140,6 +150,7 @@ const parsedFromOps = (
             ...previous,
             index: op.index,
             parentExternalId: op.parentExternalId,
+            parentUnspecified: false,
           });
         }
         break;
@@ -163,6 +174,7 @@ const parsedFromOps = (
       index: node.index,
       kind: node.url === null ? "folder" : "bookmark",
       parentExternalId: node.parentExternalId,
+      ...(node.parentUnspecified ? { parentUnspecified: true } : {}),
       title: node.title,
       url: node.url,
     });

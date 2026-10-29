@@ -54,6 +54,18 @@ export const events = {
       parentId: optionalText,
     }),
   }),
+  // Narrow edit event (title/url only): unlike nodeUpserted (full-row
+  // replace) it cannot clobber orderKey/parentId/provenance. Bookmarks always
+  // send the current url; folders send url: null.
+  nodeRenamed: Events.synced({
+    name: "v1.nodeRenamed",
+    schema: Schema.Struct({
+      happenedAt: DateArg,
+      nodeId: Schema.String,
+      title: Schema.String,
+      url: optionalText,
+    }),
+  }),
   nodeRestored: Events.synced({
     name: "v1.nodeRestored",
     schema: Schema.Struct({ happenedAt: DateArg, nodeId: Schema.String }),

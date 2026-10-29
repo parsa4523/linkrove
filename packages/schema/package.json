@@ -9,6 +9,7 @@
     "./livestore/events": "./src/livestore/events.ts",
     "./livestore/materializers": "./src/livestore/materializers.ts",
     "./queries": "./src/queries/index.ts",
+    "./order": "./src/order.ts",
     "./bridge": "./src/bridge/index.ts",
     "./url": "./src/url.ts",
     "./ids": "./src/ids.ts"

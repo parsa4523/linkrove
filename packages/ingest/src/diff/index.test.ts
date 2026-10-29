@@ -3,6 +3,7 @@
 import {
   SUPPRESSION_TTL_MS,
   contentHashKey,
+  remoteStateHashKey,
 } from "@bookmark/extension-protocol";
 import { makeMappingId, mintNodeId } from "@bookmark/schema/ids";
 import { describe, expect, it } from "vitest";
@@ -50,6 +51,16 @@ const canonicalNode = (args: {
   parentId: args.parentId ?? null,
   title: args.title,
   url: args.url ?? null,
+});
+
+const folderNode = (id: string): CanonicalNode => ({
+  deletedAt: null,
+  id,
+  kind: "folder",
+  orderKey: "a0",
+  parentId: null,
+  title: "Work",
+  url: null,
 });
 
 const mappingFor = (externalId: string, nodeId: string): MappingRow => ({
@@ -149,11 +160,11 @@ const applyCommits = (
     if (commit.name === "v1.mappingUpserted") {
       upsertMapping(state, {
         id: args.mappingId as string,
-        lastPushedAt: null,
-        lastPushedHash: null,
+        lastPushedAt: args.lastPushedAt as Date | null,
+        lastPushedHash: args.lastPushedHash as string | null,
         lastSeenAt: NOW,
         nodeId: args.nodeId as string,
-        removedAt: null,
+        removedAt: args.removedAt as Date | null,
       });
     }
   }
@@ -180,9 +191,11 @@ describe("treeDiff", () => {
     ]);
     const mappingId = makeMappingId(BROWSER, PROFILE, "bm-1");
     const nodeId = mintNodeId(mappingId);
+    // The mint seeds the mapping's remote-state hash so later re-reports of
+    // this exact state are recognized as echoes (three-way rule).
     expect(result.commits[0]?.args).toStrictEqual({
       lastPushedAt: null,
-      lastPushedHash: null,
+      lastPushedHash: remoteStateHashKey("Docs", "https://docs.example", null),
       lastSeenAt: NOW,
       mappingId,
       nodeId,
@@ -241,14 +254,30 @@ describe("treeDiff", () => {
     );
 
     // bm-2 (parsed first) keeps key a1; bm-1 gets a2. Its title change is
-    // folded into a single nodeUpserted carrying the new orderKey.
-    expect(namesOf(result.commits)).toStrictEqual(["v1.nodeUpserted"]);
+    // folded into a single nodeUpserted carrying the new orderKey, and the
+    // mapping hash is refreshed to the accepted state.
+    expect(namesOf(result.commits)).toStrictEqual([
+      "v1.nodeUpserted",
+      "v1.mappingUpserted",
+    ]);
     expect(result.commits[0]?.args).toMatchObject({
       nodeId: "n_1",
       orderKey: "a2",
       parentId: null,
       title: "New title",
       url: "https://a.example",
+    });
+    expect(result.commits[1]?.args).toStrictEqual({
+      lastPushedAt: null,
+      lastPushedHash: remoteStateHashKey(
+        "New title",
+        "https://a.example",
+        null
+      ),
+      lastSeenAt: NOW,
+      mappingId: makeMappingId(BROWSER, PROFILE, "bm-1"),
+      nodeId: "n_1",
+      removedAt: null,
     });
   });
 
@@ -289,7 +318,10 @@ describe("treeDiff", () => {
 
     // bm-2 keeps its key a1 (> prevKey null); bm-1's a0 no longer sorts after
     // it, so bm-1 moves to a fresh key past a1.
-    expect(namesOf(result.commits)).toStrictEqual(["v1.nodeMoved"]);
+    expect(namesOf(result.commits)).toStrictEqual([
+      "v1.nodeMoved",
+      "v1.mappingUpserted",
+    ]);
     expect(result.commits[0]?.args).toStrictEqual({
       happenedAt: NOW,
       nodeId: "n_1",
@@ -340,12 +372,25 @@ describe("treeDiff", () => {
       })
     );
 
-    expect(namesOf(result.commits)).toStrictEqual(["v1.nodeMoved"]);
+    expect(namesOf(result.commits)).toStrictEqual([
+      "v1.nodeMoved",
+      "v1.mappingUpserted",
+    ]);
     expect(result.commits[0]?.args).toStrictEqual({
       happenedAt: NOW,
       nodeId: "n_1",
       orderKey: "a0",
       parentId: "n_folder",
+    });
+    // Hash refresh rides along on the accepted parent change, keyed to the
+    // browser's own parent external id.
+    expect(result.commits[1]?.args).toStrictEqual({
+      lastPushedAt: null,
+      lastPushedHash: remoteStateHashKey("Docs", "https://a.example", "fld-1"),
+      lastSeenAt: NOW,
+      mappingId: makeMappingId(BROWSER, PROFILE, "bm-1"),
+      nodeId: "n_1",
+      removedAt: null,
     });
   });
 
@@ -516,7 +561,10 @@ describe("treeDiff", () => {
       })
     );
 
-    expect(namesOf(result.commits)).toStrictEqual(["v1.nodeUpserted"]);
+    expect(namesOf(result.commits)).toStrictEqual([
+      "v1.nodeUpserted",
+      "v1.mappingUpserted",
+    ]);
     expect(result.commits[0]?.args).toMatchObject({
       nodeId: "n_1",
       orderKey: "a0",
@@ -563,6 +611,219 @@ describe("treeDiff", () => {
       orderKey: "a0",
       parentId: folderNodeId,
     });
+  });
+
+  it("suppresses a stale re-report of pushed state so desktop edits survive re-ingest", () => {
+    // Desktop renamed n_1 to "Edited" but the push has not landed (or was
+    // lost), so the stored hash still describes the browser's state ("Docs"
+    // under fld-1, from the last ack/mint). The browser re-reports exactly
+    // that: without the three-way rule this reverts the desktop edit.
+    const storedHash = remoteStateHashKey("Docs", "https://a.example", "fld-1");
+    const mapping1: MappingRow = {
+      ...mappingFor("bm-1", "n_1"),
+      lastPushedAt: new Date(NOW.getTime() - 2000),
+      lastPushedHash: storedHash,
+    };
+    const result = treeDiff(
+      baseInput({
+        canonical: [
+          folderNode("n_folder"),
+          canonicalNode({
+            id: "n_1",
+            orderKey: "a0",
+            parentId: "n_folder",
+            title: "Edited",
+            url: "https://a.example",
+          }),
+        ],
+        mappings: [mappingFor("fld-1", "n_folder"), mapping1],
+        parsed: [
+          {
+            externalId: "fld-1",
+            index: 0,
+            kind: "folder",
+            parentExternalId: null,
+            title: "Work",
+            url: null,
+          },
+          parsedBookmark({
+            externalId: "bm-1",
+            index: 0,
+            parentExternalId: "fld-1",
+            title: "Docs",
+            url: "https://a.example",
+          }),
+        ],
+      })
+    );
+    expect(result.commits).toStrictEqual([]);
+    expect(result.suppressedCount).toBe(1);
+  });
+
+  it("suppresses a stale parent re-report after a desktop move", () => {
+    // Desktop moved n_1 into folder fld-1 but the move push has not landed,
+    // so the stored hash still carries the browser's real parent (root). A
+    // scan re-reports that root parent: suppressed, the move survives.
+    const mapping1: MappingRow = {
+      ...mappingFor("bm-1", "n_1"),
+      lastPushedAt: new Date(NOW.getTime() - 2000),
+      lastPushedHash: remoteStateHashKey("Docs", "https://a.example", null),
+    };
+    const result = treeDiff(
+      baseInput({
+        canonical: [
+          folderNode("n_folder"),
+          canonicalNode({
+            id: "n_1",
+            orderKey: "a0",
+            parentId: "n_folder",
+            title: "Docs",
+            url: "https://a.example",
+          }),
+        ],
+        mappings: [mappingFor("fld-1", "n_folder"), mapping1],
+        parsed: [
+          {
+            externalId: "fld-1",
+            index: 0,
+            kind: "folder",
+            parentExternalId: null,
+            title: "Work",
+            url: null,
+          },
+          parsedBookmark({
+            externalId: "bm-1",
+            title: "Docs",
+            url: "https://a.example",
+          }),
+        ],
+      })
+    );
+    expect(result.commits).toStrictEqual([]);
+  });
+
+  it("accepts a browser-side edit that differs from both canonical and stored hash", () => {
+    // Browser user renamed the bookmark: parsed differs from the canonical
+    // row AND from the stored hash -> accepted (last-writer-wins) with a
+    // hash refresh to the accepted state.
+    const pushedAt = new Date(NOW.getTime() - 2000);
+    const result = treeDiff(
+      baseInput({
+        canonical: [
+          canonicalNode({
+            id: "n_1",
+            orderKey: "a0",
+            title: "Desktop title",
+            url: "https://a.example",
+          }),
+        ],
+        mappings: [
+          {
+            ...mappingFor("bm-1", "n_1"),
+            lastPushedAt: pushedAt,
+            lastPushedHash: remoteStateHashKey(
+              "Desktop title",
+              "https://a.example",
+              null
+            ),
+          },
+        ],
+        parsed: [
+          parsedBookmark({
+            externalId: "bm-1",
+            title: "Browser title",
+            url: "https://a.example",
+          }),
+        ],
+      })
+    );
+    expect(namesOf(result.commits)).toStrictEqual([
+      "v1.nodeUpserted",
+      "v1.mappingUpserted",
+    ]);
+    expect(result.commits[1]?.args).toStrictEqual({
+      lastPushedAt: pushedAt,
+      lastPushedHash: remoteStateHashKey(
+        "Browser title",
+        "https://a.example",
+        null
+      ),
+      lastSeenAt: NOW,
+      mappingId: makeMappingId(BROWSER, PROFILE, "bm-1"),
+      nodeId: "n_1",
+      removedAt: null,
+    });
+  });
+
+  it("delta updated ops never reposition the node (no root move)", () => {
+    // A sensor `updated` op alone has no parent info: the canonical parent is
+    // unchanged and no nodeMoved to the root may fire.
+    const result = treeDiff({
+      ...baseInput({
+        canonical: [
+          folderNode("n_folder"),
+          canonicalNode({
+            id: "n_1",
+            orderKey: "a1",
+            parentId: "n_folder",
+            title: "A",
+            url: "https://a.example",
+          }),
+        ],
+        mappings: [mappingFor("fld-1", "n_folder"), mappingFor("bm-1", "n_1")],
+        parsed: [
+          {
+            externalId: "bm-1",
+            index: 0,
+            kind: "bookmark",
+            parentExternalId: null,
+            parentUnspecified: true,
+            title: "A",
+            url: "https://a.example/v2",
+          },
+        ],
+      }),
+      delta: true,
+    });
+    // Content accepted (url differs), position untouched, parent kept.
+    expect(namesOf(result.commits)).toStrictEqual([
+      "v1.nodeUpserted",
+      "v1.mappingUpserted",
+    ]);
+    expect(result.commits[0]?.args).toMatchObject({
+      nodeId: "n_1",
+      orderKey: "a1",
+      parentId: "n_folder",
+      url: "https://a.example/v2",
+    });
+  });
+
+  it("suppresses an in-flight update echo via the ledger", () => {
+    // The update was pushed but the ack has not committed yet: the echo of
+    // the new content is suppressed by the in-memory echo ledger.
+    const echoHash = remoteStateHashKey("Edited", "https://a.example", null);
+    const result = treeDiff(
+      baseInput({
+        canonical: [
+          canonicalNode({
+            id: "n_1",
+            orderKey: "a0",
+            title: "Edited",
+            url: "https://a.example",
+          }),
+        ],
+        ledger: [ledgerEntry(echoHash, SUPPRESSION_TTL_MS - 1000)],
+        mappings: [mappingFor("bm-1", "n_1")],
+        parsed: [
+          parsedBookmark({
+            externalId: "bm-1",
+            title: "Edited",
+            url: "https://a.example",
+          }),
+        ],
+      })
+    );
+    expect(result.commits).toStrictEqual([]);
   });
 
   it("is twice-idempotent: materializing run one makes run two emit nothing", () => {

@@ -4,9 +4,10 @@
 // a text-forward fallback. Cards are anchors (window-open handler → system
 // browser) with hover-revealed edit-tags + trash; trashed cards show restore
 // instead.
-import type { ComponentType } from "react";
+import type { ComponentType, DragEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
 
+import { setDragNode } from "../../../lib/dnd";
 import { Favicon } from "./favicon";
 import { detectSite } from "./site-detect";
 import type { SiteInfo, SiteVariant } from "./site-detect";
@@ -25,7 +26,13 @@ export interface CardRow {
 
 interface BookmarkCardProps {
   readonly childCount: number | null;
+  /** Insertion indicator for grid reorder: this card shows a drop ring. */
+  readonly dropEdge?: "after" | "before" | null;
+  readonly onCardDragOver?: (event: DragEvent, nodeId: string) => void;
+  readonly onCardDrop?: (event: DragEvent, nodeId: string) => void;
+  readonly onEdit?: (nodeId: string) => void;
   readonly onEditTags?: (nodeId: string) => void;
+  readonly onMoveTo?: (nodeId: string) => void;
   readonly onOpenFolder: (folderId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -123,11 +130,13 @@ interface CardLinkProps {
   readonly title: string;
 }
 
-/** Invisible full-card anchor: clicks open the URL in the system browser. */
+/** Invisible full-card anchor: clicks open the URL in the system browser.
+ * Not draggable — the card shell owns the custom node-drag payload. */
 const CardLink = ({ href, title }: CardLinkProps) => (
   <a
     aria-label={title}
     className="absolute inset-0 z-0 rounded-2xl"
+    draggable={false}
     href={href}
     rel="noopener noreferrer"
     target="_blank"
@@ -169,17 +178,63 @@ const TagGlyph = () => (
   </svg>
 );
 
+const PencilGlyph = () => (
+  <svg
+    aria-hidden
+    className="size-3.5"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    viewBox="0 0 24 24"
+  >
+    <path
+      d="m16.5 4.5 3 3M4 20l.9-3.6L15.6 5.7a1.5 1.5 0 0 1 2.12 0l.58.58a1.5 1.5 0 0 1 0 2.12L7.6 19.1 4 20Z"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const MoveGlyph = () => (
+  <svg
+    aria-hidden
+    className="size-3.5"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    viewBox="0 0 24 24"
+  >
+    <path
+      d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.6a1.5 1.5 0 0 1 1.06.44l1.4 1.4a.5.5 0 0 0 .35.16H19A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M9 12h6.5m0 0-2.2-2.2M15.5 12l-2.2 2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 interface CardActionsProps {
   readonly deletedAt: Date | null;
+  readonly onEdit?: (nodeId: string) => void;
   readonly onEditTags?: (nodeId: string) => void;
+  readonly onMoveTo?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly rowId: string;
 }
 
+const ACTION_CLASS =
+  "bg-surface/90 text-ink-soft shadow-card absolute top-2 z-10 rounded-full p-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-teal-600 focus-visible:opacity-100";
+
 const CardActions = ({
   deletedAt,
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   rowId,
@@ -202,13 +257,37 @@ const CardActions = ({
       {onEditTags === undefined ? null : (
         <button
           aria-label="Edit tags"
-          className="bg-surface/90 text-ink-soft shadow-card absolute top-2 left-2 z-10 rounded-full p-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-teal-600 focus-visible:opacity-100"
+          className={`${ACTION_CLASS} top-2 left-2`}
           onClick={() => {
             onEditTags(rowId);
           }}
           type="button"
         >
           <TagGlyph />
+        </button>
+      )}
+      {onEdit === undefined ? null : (
+        <button
+          aria-label="Edit bookmark"
+          className={`${ACTION_CLASS} left-11`}
+          onClick={() => {
+            onEdit(rowId);
+          }}
+          type="button"
+        >
+          <PencilGlyph />
+        </button>
+      )}
+      {onMoveTo === undefined ? null : (
+        <button
+          aria-label="Move bookmark"
+          className={`${ACTION_CLASS} left-[4.75rem]`}
+          onClick={() => {
+            onMoveTo(rowId);
+          }}
+          type="button"
+        >
+          <MoveGlyph />
         </button>
       )}
       <button
@@ -392,7 +471,9 @@ const CardCover = ({ hue, src }: CardCoverProps) => (
 );
 
 interface VariantProps {
+  readonly onEdit?: (nodeId: string) => void;
   readonly onEditTags?: (nodeId: string) => void;
+  readonly onMoveTo?: (nodeId: string) => void;
   readonly onOpenFolder: (folderId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -401,7 +482,9 @@ interface VariantProps {
 }
 
 const YouTubeCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -421,7 +504,9 @@ const YouTubeCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -451,7 +536,9 @@ const YouTubeCard = ({
 };
 
 const MusicCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -471,7 +558,9 @@ const MusicCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -508,7 +597,9 @@ const MusicCard = ({
 };
 
 const SocialCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -526,7 +617,9 @@ const SocialCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -556,7 +649,9 @@ const SocialCard = ({
 };
 
 const CodeCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -574,7 +669,9 @@ const CodeCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -613,7 +710,9 @@ const CodeCard = ({
 };
 
 const DocsCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -631,7 +730,9 @@ const DocsCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -657,7 +758,9 @@ const DocsCard = ({
 };
 
 const ShoppingCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -675,7 +778,9 @@ const ShoppingCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -712,7 +817,9 @@ const ShoppingCard = ({
 };
 
 const ImageCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -730,7 +837,9 @@ const ImageCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -765,7 +874,9 @@ const ImageCard = ({
 };
 
 const GenericCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -783,7 +894,9 @@ const GenericCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -815,6 +928,8 @@ const GenericCard = ({
 
 interface FolderCardProps {
   readonly childCount: number | null;
+  readonly onEdit?: (nodeId: string) => void;
+  readonly onMoveTo?: (nodeId: string) => void;
   readonly onOpenFolder: (folderId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -833,6 +948,8 @@ const countLabelOf = (childCount: number | null): string => {
 
 const FolderCard = ({
   childCount,
+  onEdit,
+  onMoveTo,
   onOpenFolder,
   onRestore,
   onTrash,
@@ -840,21 +957,27 @@ const FolderCard = ({
 }: FolderCardProps) => {
   const trashed = row.deletedAt !== null;
   const countLabel = countLabelOf(childCount);
+  // Div root: CardActions holds real buttons, so a button root would nest
+  // them (invalid HTML — the card shell must not be a button itself).
   return (
-    <button
+    <div
       className={`${CARD_BASE_CLASS} app-no-drag text-left ${trashed ? "opacity-60 saturate-50" : ""}`}
-      onClick={() => {
-        onOpenFolder(row.id);
-      }}
-      type="button"
     >
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
       />
-      <div className="flex items-center gap-3 p-3.5">
+      <button
+        className="flex w-full items-center gap-3 p-3.5 text-left"
+        onClick={() => {
+          onOpenFolder(row.id);
+        }}
+        type="button"
+      >
         <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15">
           <FolderGlyph className="size-4.5 text-amber-600" />
         </span>
@@ -868,8 +991,8 @@ const FolderCard = ({
             </span>
           )}
         </span>
-      </div>
-    </button>
+      </button>
+    </div>
   );
 };
 
@@ -886,7 +1009,9 @@ const SeparatorRow = ({ row }: { row: CardRow }) => (
 );
 
 const VideoCard = ({
+  onEdit,
   onEditTags,
+  onMoveTo,
   onRestore,
   onTrash,
   row,
@@ -904,7 +1029,9 @@ const VideoCard = ({
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEdit={onEdit}
         onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -951,36 +1078,85 @@ const VARIANT_COMPONENT: Record<SiteVariant, ComponentType<VariantProps>> = {
 
 export const BookmarkCard = ({
   childCount,
+  dropEdge = null,
+  onCardDragOver,
+  onCardDrop,
+  onEdit,
   onEditTags,
+  onMoveTo,
   onOpenFolder,
   onRestore,
   onTrash,
   row,
 }: BookmarkCardProps) => {
+  const live = row.deletedAt === null;
+  const draggable = live && row.kind !== "separator";
+  let body: ReactNode;
   if (row.kind === "folder") {
-    return (
+    body = (
       <FolderCard
         childCount={childCount}
+        onEdit={onEdit}
+        onMoveTo={onMoveTo}
         onOpenFolder={onOpenFolder}
         onRestore={onRestore}
         onTrash={onTrash}
         row={row}
       />
     );
+  } else if (row.kind === "separator") {
+    body = <SeparatorRow row={row} />;
+  } else {
+    const site = detectSite(row.url ?? "");
+    const CardComponent = VARIANT_COMPONENT[site.variant];
+    body = (
+      <CardComponent
+        onEdit={onEdit}
+        onEditTags={onEditTags}
+        onMoveTo={onMoveTo}
+        onOpenFolder={onOpenFolder}
+        onRestore={onRestore}
+        onTrash={onTrash}
+        row={row}
+        site={site}
+      />
+    );
   }
-  if (row.kind === "separator") {
-    return <SeparatorRow row={row} />;
-  }
-  const site = detectSite(row.url ?? "");
-  const CardComponent = VARIANT_COMPONENT[site.variant];
   return (
-    <CardComponent
-      onEditTags={onEditTags}
-      onOpenFolder={onOpenFolder}
-      onRestore={onRestore}
-      onTrash={onTrash}
-      row={row}
-      site={site}
-    />
+    <div
+      className={`break-inside-avoid rounded-2xl${
+        live && dropEdge !== null
+          ? " ring-offset-canvas ring-2 ring-teal-400 ring-offset-2"
+          : ""
+      }`}
+      draggable={draggable}
+      onDragEnd={(event) => {
+        // With no explicit drop target the drag payload dies with the event.
+        event.dataTransfer?.clearData();
+      }}
+      onDragOver={
+        onCardDragOver === undefined
+          ? undefined
+          : (event) => {
+              onCardDragOver(event, row.id);
+            }
+      }
+      onDragStart={
+        draggable
+          ? (event) => {
+              setDragNode(event, row.id);
+            }
+          : undefined
+      }
+      onDrop={
+        onCardDrop === undefined
+          ? undefined
+          : (event) => {
+              onCardDrop(event, row.id);
+            }
+      }
+    >
+      {body}
+    </div>
   );
 };

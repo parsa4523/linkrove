@@ -3,20 +3,31 @@
 // masonry BookmarkGrid, floating bottom dock (bookmarks / search / settings)
 // and a + FAB opening the add-bookmark dialog. Wires the IPC bridge to the
 // ingest pipeline.
+import { newId } from "@bookmark/schema/ids";
 import { events } from "@bookmark/schema/livestore/events";
+import { appendOrderKey, orderKeyBetween } from "@bookmark/schema/order";
 import {
   bookmarks as bookmarkQueries,
   sources as sourceQueries,
   tags as tagQueries,
 } from "@bookmark/schema/queries";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { AddBookmarkDialog } from "./features/bookmarks/add-bookmark-dialog";
 import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
-import type { BreadcrumbEntry } from "./features/bookmarks/bookmark-grid";
-import { buildFolderTree, FolderTree } from "./features/bookmarks/folder-tree";
+import type {
+  BreadcrumbEntry,
+  ReorderIntent,
+} from "./features/bookmarks/bookmark-grid";
+import { EditBookmarkDialog } from "./features/bookmarks/edit-bookmark-dialog";
+import {
+  buildFolderTree,
+  descendantIdsOf,
+  FolderTree,
+} from "./features/bookmarks/folder-tree";
 import type { TreeNodeRow } from "./features/bookmarks/folder-tree";
+import { MoveToDialog } from "./features/bookmarks/move-to-dialog";
 import { CommandPalette } from "./features/command/command-palette";
 import { SourcesPanel } from "./features/settings/sources-panel";
 import { SyncPanel } from "./features/settings/sync-panel";
@@ -24,10 +35,21 @@ import { TagPickerDialog } from "./features/tags/tag-picker-dialog";
 import { TagSection } from "./features/tags/tag-section";
 import { useTheme } from "./features/theme/use-theme";
 import type { ThemeSetting } from "./features/theme/use-theme";
-import { handleOpAck, pushNodeUpserts } from "./lib/actuator";
+import {
+  flushUnackedBatches,
+  handleOpAck,
+  pushFolderOrder,
+  pushNodes,
+  reconcileBrowsers,
+} from "./lib/actuator";
+import type { ActuatorTarget } from "./lib/actuator";
 import { bookmarkBridge } from "./lib/bridge";
 import type { ExtensionStatus, SourceSnapshot } from "./lib/bridge";
-import { handleSensorBatch, handleSourceSnapshot } from "./lib/diff-apply";
+import {
+  SENSOR_PROFILE,
+  handleSensorBatch,
+  handleSourceSnapshot,
+} from "./lib/diff-apply";
 import { useAppStore } from "./livestore/store";
 
 type MainView = "bookmarks" | "settings";
@@ -153,16 +175,19 @@ const DockButton = ({ active, children, label, onClick }: DockButtonProps) => (
 export default function App() {
   const store = useAppStore();
   const treeRows = store.useQuery(bookmarkQueries.tree());
+  const allRows = store.useQuery(bookmarkQueries.allIncludingTrashed());
   const sourceRows = store.useQuery(sourceQueries.status());
   const status = store.useSyncStatus();
   const tagRows = store.useQuery(tagQueries.listWithCounts());
   const usageRows = store.useQuery(tagQueries.usage());
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [editNodeId, setEditNodeId] = useState<string | null>(null);
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
     connected: 0,
   });
   const [mainView, setMainView] = useState<MainView>("bookmarks");
+  const [moveToNodeId, setMoveToNodeId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [tagPickerNodeId, setTagPickerNodeId] = useState<string | null>(null);
@@ -175,6 +200,21 @@ export default function App() {
     () => tagRows.find((row) => row.tagId === activeTagId) ?? null,
     [activeTagId, tagRows]
   );
+  // Push targets: paired extension sources only — file sources are
+  // read-only mirrors and must never receive actuator batches.
+  const actuatorTargets = useMemo<ActuatorTarget[]>(() => {
+    const targets: ActuatorTarget[] = [];
+    for (const source of sourceRows) {
+      if (!source.enabled) {
+        continue;
+      }
+      const target = pushTargetOf(source.id);
+      if (target !== null && target.profile === SENSOR_PROFILE) {
+        targets.push(target);
+      }
+    }
+    return targets;
+  }, [sourceRows]);
   const { cycleTheme, theme } = useTheme();
 
   // A deleted tag must not keep filtering the grid.
@@ -218,17 +258,174 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const pushToBrowsers = (): void => {
-    for (const source of sourceRows) {
-      if (!source.enabled) {
-        continue;
-      }
-      const target = pushTargetOf(source.id);
-      if (target === null) {
-        continue;
-      }
-      pushNodeUpserts(store, target);
+  // Reconnect retry: an extension socket appearing after a dry spell re-sends
+  // every batch whose ops were never acked (offline pushes survive).
+  const prevConnected = useRef(0);
+  useEffect(() => {
+    if (extensionStatus.connected > 0 && prevConnected.current === 0) {
+      flushUnackedBatches();
     }
+    prevConnected.current = extensionStatus.connected;
+  }, [extensionStatus.connected]);
+
+  const pushToTargets = (nodeIds: readonly string[]): void => {
+    for (const target of actuatorTargets) {
+      pushNodes(store, target, nodeIds);
+    }
+  };
+
+  /** Full push pass: creates for unmapped, updates/moves for divergence. */
+  const reconcileAll = (): void => {
+    for (const target of actuatorTargets) {
+      reconcileBrowsers(store, target);
+    }
+  };
+
+  const commitEdit = (args: {
+    nodeId: string;
+    title: string;
+    url: string | null;
+  }): void => {
+    store.commit(
+      events.nodeRenamed({
+        happenedAt: new Date(),
+        nodeId: args.nodeId,
+        title: args.title,
+        url: args.url,
+      })
+    );
+    pushToTargets([args.nodeId]);
+  };
+
+  const createFolder = (title: string): void => {
+    const nodeId = newId("n");
+    store.commit(
+      events.nodeUpserted({
+        externalId: null,
+        happenedAt: new Date(),
+        kind: "folder",
+        nodeId,
+        orderKey: appendOrderKey(
+          treeRows
+            .filter((row) => row.parentId === null)
+            .map((row) => row.orderKey)
+        ),
+        originClientId: store.clientId,
+        parentId: null,
+        sourceBrowser: null,
+        sourceProfile: null,
+        title,
+        url: null,
+      })
+    );
+    pushToTargets([nodeId]);
+  };
+
+  const renameFolder = (folderId: string, title: string): void => {
+    commitEdit({ nodeId: folderId, title, url: null });
+  };
+
+  // nodeMoved un-trashes, so trashed rows must never be moved; drops onto the
+  // node's own subtree are rejected too.
+  const moveNode = (nodeId: string, folderId: string | null): void => {
+    const rowsById = new Map(allRows.map((row) => [row.id, row]));
+    const node = rowsById.get(nodeId);
+    if (node === undefined || node.deletedAt !== null) {
+      return;
+    }
+    if (node.parentId === folderId) {
+      return;
+    }
+    if (folderId !== null && descendantIdsOf(allRows, nodeId).has(folderId)) {
+      return;
+    }
+    const siblingKeys = allRows
+      .filter((row) => row.parentId === folderId && row.id !== nodeId)
+      .map((row) => row.orderKey);
+    store.commit(
+      events.nodeMoved({
+        happenedAt: new Date(),
+        nodeId,
+        orderKey: appendOrderKey(siblingKeys),
+        parentId: folderId,
+      })
+    );
+    pushToTargets([nodeId]);
+  };
+
+  const reorder = (intent: ReorderIntent): void => {
+    const { draggedId, hoverId, placeBefore } = intent;
+    const rowsById = new Map(allRows.map((row) => [row.id, row]));
+    const dragged = rowsById.get(draggedId);
+    const hover = rowsById.get(hoverId);
+    if (dragged === undefined || hover === undefined) {
+      return;
+    }
+    if (dragged.parentId !== hover.parentId) {
+      return;
+    }
+    const siblings = allRows
+      .filter(
+        (row) => row.parentId === dragged.parentId && row.id !== draggedId
+      )
+      .toSorted((a, b) => (a.orderKey < b.orderKey ? -1 : 1));
+    const hoverIndex = siblings.findIndex((row) => row.id === hoverId);
+    if (hoverIndex === -1) {
+      return;
+    }
+    const afterNode = placeBefore
+      ? siblings[hoverIndex - 1]
+      : siblings[hoverIndex];
+    const beforeNode = placeBefore
+      ? siblings[hoverIndex]
+      : siblings[hoverIndex + 1];
+    const orderKey = orderKeyBetween(
+      afterNode?.orderKey ?? null,
+      beforeNode?.orderKey ?? null
+    );
+    if (orderKey === dragged.orderKey) {
+      return;
+    }
+    store.commit(
+      events.nodeMoved({
+        happenedAt: new Date(),
+        nodeId: draggedId,
+        orderKey,
+        parentId: dragged.parentId,
+      })
+    );
+    for (const target of actuatorTargets) {
+      pushFolderOrder(store, target, dragged.parentId);
+    }
+  };
+
+  // No FK cascade: a trashed folder takes every live descendant with it — one
+  // atomic batch, then the whole set is pushed as remove ops.
+  const trashNode = (nodeId: string): void => {
+    const subtree = descendantIdsOf(allRows, nodeId);
+    const happenedAt = new Date();
+    const ids = [...subtree].filter((id) => {
+      const row = allRows.find((candidate) => candidate.id === id);
+      return row !== undefined && row.deletedAt === null;
+    });
+    if (ids.length === 0) {
+      return;
+    }
+    store.commit(
+      ...ids.map((id) => events.nodeTrashed({ happenedAt, nodeId: id }))
+    );
+    pushToTargets(ids);
+  };
+
+  const restoreNode = (nodeId: string): void => {
+    const happenedAt = new Date();
+    const ids = [...descendantIdsOf(allRows, nodeId)];
+    if (ids.length === 0) {
+      return;
+    }
+    store.commit(
+      ...ids.map((id) => events.nodeRestored({ happenedAt, nodeId: id }))
+    );
   };
 
   const renameTag = (tagId: string, name: string): void => {
@@ -273,10 +470,10 @@ export default function App() {
         <div className="app-no-drag ml-auto flex items-center gap-2">
           <button
             className="text-ink-soft hover:bg-surface-muted rounded-lg px-2.5 py-1 text-xs"
-            onClick={pushToBrowsers}
+            onClick={reconcileAll}
             type="button"
           >
-            Push local adds
+            Sync to browsers
           </button>
           <button
             aria-label={`Theme: ${theme} (click to cycle)`}
@@ -293,6 +490,9 @@ export default function App() {
           <FolderTree
             activeFolderId={currentFolderId}
             nodes={folders}
+            onCreateFolder={createFolder}
+            onDropNode={moveNode}
+            onRenameFolder={renameFolder}
             onSelect={setCurrentFolderId}
           />
           <TagSection
@@ -311,10 +511,19 @@ export default function App() {
             onClearTag={() => {
               setActiveTagId(null);
             }}
+            onEdit={(nodeId) => {
+              setEditNodeId(nodeId);
+            }}
             onEditTags={(nodeId) => {
               setTagPickerNodeId(nodeId);
             }}
+            onMoveTo={(nodeId) => {
+              setMoveToNodeId(nodeId);
+            }}
             onNavigateFolder={setCurrentFolderId}
+            onReorder={reorder}
+            onRestore={restoreNode}
+            onTrash={trashNode}
           />
         ) : (
           <main className="flex min-w-0 flex-1 flex-col gap-8 overflow-auto p-6">
@@ -387,6 +596,26 @@ export default function App() {
           setTagPickerNodeId(null);
         }}
         open={tagPickerNodeId !== null}
+      />
+      <EditBookmarkDialog
+        nodeId={editNodeId}
+        onClose={() => {
+          setEditNodeId(null);
+        }}
+        onCommit={commitEdit}
+        open={editNodeId !== null}
+      />
+      <MoveToDialog
+        nodeId={moveToNodeId}
+        onClose={() => {
+          setMoveToNodeId(null);
+        }}
+        onMove={(folderId) => {
+          if (moveToNodeId !== null) {
+            moveNode(moveToNodeId, folderId);
+          }
+        }}
+        open={moveToNodeId !== null}
       />
       <CommandPalette onOpenChange={setPaletteOpen} open={paletteOpen} />
     </div>

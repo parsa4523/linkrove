@@ -3,11 +3,12 @@
 // closes; opened from the floating + FAB / dock add slot.
 import { newId } from "@bookmark/schema/ids";
 import { events } from "@bookmark/schema/livestore/events";
+import { appendOrderKey } from "@bookmark/schema/order";
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
-import { generateKeyBetween } from "fractional-indexing";
 import { useEffect, useState } from "react";
 
 import { useAppStore } from "../../livestore/store";
+import { ModalOverlay } from "../../ui/modal-overlay";
 
 interface AddBookmarkDialogProps {
   readonly currentFolderId: string | null;
@@ -42,14 +43,13 @@ export const AddBookmarkDialog = ({
     if (trimmedTitle === "" || trimmedUrl === "") {
       return;
     }
-    const lastRow = rows.length > 0 ? rows.at(-1) : undefined;
     store.commit(
       events.nodeUpserted({
         externalId: null,
         happenedAt: new Date(),
         kind: "bookmark",
         nodeId: newId("n"),
-        orderKey: generateKeyBetween(lastRow?.orderKey ?? null, null),
+        orderKey: appendOrderKey(rows.map((row) => row.orderKey)),
         originClientId: store.clientId,
         parentId: currentFolderId,
         sourceBrowser: null,
@@ -62,14 +62,8 @@ export const AddBookmarkDialog = ({
   };
 
   return (
-    <div className="app-no-drag fixed inset-0 z-50">
-      <div
-        aria-hidden
-        className="absolute inset-0 bg-black/25 backdrop-blur-[2px]"
-        onClick={onClose}
-      />
+    <ModalOverlay onClose={onClose}>
       <form
-        className="border-line bg-surface shadow-float absolute top-[18%] left-1/2 w-[min(440px,90vw)] -translate-x-1/2 rounded-2xl border p-5"
         onSubmit={(event) => {
           event.preventDefault();
           addBookmark();
@@ -108,6 +102,6 @@ export const AddBookmarkDialog = ({
           </button>
         </div>
       </form>
-    </div>
+    </ModalOverlay>
   );
 };

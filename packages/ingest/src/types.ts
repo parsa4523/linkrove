@@ -13,6 +13,12 @@ export interface ParsedNode {
   index: number;
   kind: NodeKind;
   parentExternalId: string | null;
+  /**
+   * Delta `updated` ops carry no parent field: when set, the canonical parent
+   * is unchanged by definition and the node is never repositioned by the
+   * diff. Never set by full-tree parsers.
+   */
+  parentUnspecified?: boolean;
   title: string;
   /** null for folders and separators. */
   url: string | null;

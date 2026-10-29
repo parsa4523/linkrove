@@ -13,6 +13,20 @@ import {
 const notTrashed = { deletedAt: null };
 
 export const bookmarks = {
+  /** Every row including trashed (flat); drives recursive subtree
+   * trash/restore (descendants of a trashed folder are not in `tree`). */
+  allIncludingTrashed: () =>
+    queryDb(() => nodes.orderBy("orderKey", "asc"), {
+      label: "bookmarks.allIncludingTrashed",
+    }),
+
+  /** Every version of one row (live or trashed); drives the edit dialog. */
+  byId: (nodeId: string) =>
+    queryDb(() => nodes.where({ id: nodeId }), {
+      deps: [nodeId],
+      label: "bookmarks.byId",
+    }),
+
   /** Flat list of children of one folder, ordered. parentId null = roots. */
   inFolder: (parentId: string | null) =>
     queryDb(

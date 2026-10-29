@@ -68,6 +68,9 @@ export const ActuatorUpdate = Schema.TaggedStruct("update", {
   externalId: Schema.String,
   opId: Schema.String,
   title: Schema.NullOr(Schema.String),
+  // Required field (lockstep monorepo): null = leave the url untouched
+  // (folder renames); a string = set the bookmark's url.
+  url: Schema.NullOr(Schema.String),
 });
 export const ActuatorMove = Schema.TaggedStruct("move", {
   externalId: Schema.String,
@@ -234,3 +237,17 @@ export const SUPPRESSION_TTL_MS = 10_000;
 /** Stable content hash key for a created-bookmark echo check. */
 export const contentHashKey = (title: string, url: string | null): string =>
   `${title} ${url ?? ""}`;
+
+/**
+ * Stable hash of a node's remote-visible state (content + parent); position
+ * is deliberately excluded because sibling indexes churn on unrelated edits.
+ * Stored in `browser_node_map.lastPushedHash` at push-ack time and compared
+ * against freshly parsed trees so ingest can tell a stale re-report of state
+ * we pushed (suppress — desktop wins) from a real browser-side edit (accept —
+ * last-writer-wins).
+ */
+export const remoteStateHashKey = (
+  title: string,
+  url: string | null,
+  parentExternalId: string | null
+): string => `${title} ${url ?? ""} ${parentExternalId ?? ""}`;
