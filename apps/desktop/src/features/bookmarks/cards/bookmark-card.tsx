@@ -2,7 +2,8 @@
 // variant renderers driven by detectSite() — video thumbnails for YouTube,
 // album-art cards for music, quote cards for social, repo cards for code, and
 // a text-forward fallback. Cards are anchors (window-open handler → system
-// browser) with hover-revealed trash; trashed cards show restore instead.
+// browser) with hover-revealed edit-tags + trash; trashed cards show restore
+// instead.
 import type { ComponentType } from "react";
 import { useEffect, useState } from "react";
 
@@ -16,12 +17,15 @@ export interface CardRow {
   readonly id: string;
   readonly kind: string;
   readonly parentId: string | null;
+  /** group_concat of tag names joined by unit separators; sorted client-side. */
+  readonly tagNames?: string | null;
   readonly title: string;
   readonly url: string | null;
 }
 
 interface BookmarkCardProps {
   readonly childCount: number | null;
+  readonly onEditTags?: (nodeId: string) => void;
   readonly onOpenFolder: (folderId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -147,8 +151,27 @@ const TrashGlyph = () => (
   </svg>
 );
 
+const TagGlyph = () => (
+  <svg
+    aria-hidden
+    className="size-3.5"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.5"
+    viewBox="0 0 24 24"
+  >
+    <path
+      d="M3.7 10.7V5.2a1.5 1.5 0 0 1 1.5-1.5h5.5a2 2 0 0 1 1.42.59l7.79 7.79a2 2 0 0 1 0 2.83l-5.6 5.6a2 2 0 0 1-2.83 0l-7.79-7.79a2 2 0 0 1-.59-1.42Z"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <circle cx="8.3" cy="8.3" r="1.2" fill="currentColor" stroke="none" />
+  </svg>
+);
+
 interface CardActionsProps {
   readonly deletedAt: Date | null;
+  readonly onEditTags?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly rowId: string;
@@ -156,6 +179,7 @@ interface CardActionsProps {
 
 const CardActions = ({
   deletedAt,
+  onEditTags,
   onRestore,
   onTrash,
   rowId,
@@ -174,16 +198,30 @@ const CardActions = ({
     );
   }
   return (
-    <button
-      aria-label="Trash bookmark"
-      className="bg-surface/90 text-ink-soft shadow-card absolute top-2 right-2 z-10 rounded-full p-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-red-500 focus-visible:opacity-100"
-      onClick={() => {
-        onTrash(rowId);
-      }}
-      type="button"
-    >
-      <TrashGlyph />
-    </button>
+    <>
+      {onEditTags === undefined ? null : (
+        <button
+          aria-label="Edit tags"
+          className="bg-surface/90 text-ink-soft shadow-card absolute top-2 left-2 z-10 rounded-full p-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-teal-600 focus-visible:opacity-100"
+          onClick={() => {
+            onEditTags(rowId);
+          }}
+          type="button"
+        >
+          <TagGlyph />
+        </button>
+      )}
+      <button
+        aria-label="Trash bookmark"
+        className="bg-surface/90 text-ink-soft shadow-card absolute top-2 right-2 z-10 rounded-full p-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 hover:text-red-500 focus-visible:opacity-100"
+        onClick={() => {
+          onTrash(rowId);
+        }}
+        type="button"
+      >
+        <TrashGlyph />
+      </button>
+    </>
   );
 };
 
@@ -199,6 +237,38 @@ const CardPill = ({ children, tone }: CardPillProps) => (
     {children}
   </span>
 );
+
+/** Unit separator used by the grid query's group_concat — safe against tags
+ * containing commas. */
+const TAG_NAME_SEPARATOR = "\u001F";
+
+const TAG_PILL_TONE = "bg-teal-500/12 text-teal-600 dark:text-teal-400";
+
+const sortedTagNamesOf = (raw: string | null | undefined): string[] => {
+  if (raw === null || raw === undefined || raw === "") {
+    return [];
+  }
+  // group_concat order is unspecified — sort here; names are unique so
+  // keying by name is safe.
+  return raw.split(TAG_NAME_SEPARATOR).toSorted((a, b) => a.localeCompare(b));
+};
+
+/** Display-only #tag chips under the card footer. */
+const CardTags = ({ names }: { names: string | null | undefined }) => {
+  const sorted = sortedTagNamesOf(names);
+  if (sorted.length === 0) {
+    return null;
+  }
+  return (
+    <div className="mt-2 flex flex-wrap gap-1">
+      {sorted.map((name) => (
+        <CardPill key={name} tone={TAG_PILL_TONE}>
+          #{name}
+        </CardPill>
+      ))}
+    </div>
+  );
+};
 
 interface ThumbImageProps {
   readonly className?: string;
@@ -322,6 +392,7 @@ const CardCover = ({ hue, src }: CardCoverProps) => (
 );
 
 interface VariantProps {
+  readonly onEditTags?: (nodeId: string) => void;
   readonly onOpenFolder: (folderId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -329,7 +400,13 @@ interface VariantProps {
   readonly site: SiteInfo;
 }
 
-const YouTubeCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const YouTubeCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   // Channel/playlist pages have no video id — fall back to their og:image.
@@ -344,6 +421,7 @@ const YouTubeCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -366,12 +444,19 @@ const YouTubeCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
             {site.brand ?? site.domain}
           </CardPill>
         </div>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
 };
 
-const MusicCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const MusicCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const spotifyCover = useSpotifyCover(site.oembedUrl);
   const ogImage = useOgImage(row.url);
   const cover = spotifyCover ?? ogImage;
@@ -386,6 +471,7 @@ const MusicCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -415,12 +501,19 @@ const MusicCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
             {site.brand ?? site.domain}
           </CardPill>
         </div>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
 };
 
-const SocialCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const SocialCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   const ogImage = useOgImage(row.url);
@@ -433,6 +526,7 @@ const SocialCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -455,12 +549,19 @@ const SocialCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
             <CardPill tone={PILL_TONE.social}>{site.brand ?? "Post"}</CardPill>
           </span>
         </div>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
 };
 
-const CodeCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const CodeCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   const ogImage = useOgImage(row.url);
@@ -473,6 +574,7 @@ const CodeCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -504,12 +606,19 @@ const CodeCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
             <CardPill tone={PILL_TONE.code}>{site.brand ?? "Code"}</CardPill>
           </span>
         </div>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
 };
 
-const DocsCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const DocsCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   const ogImage = useOgImage(row.url);
@@ -522,6 +631,7 @@ const DocsCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -540,12 +650,19 @@ const DocsCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
         <p className={`mt-2 line-clamp-1 text-xs ${FAINT_CLASS}`}>
           {row.url ?? ""}
         </p>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
 };
 
-const ShoppingCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const ShoppingCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   const ogImage = useOgImage(row.url);
@@ -558,6 +675,7 @@ const ShoppingCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -587,12 +705,19 @@ const ShoppingCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
           {titleDisplayOf(row.title)}
         </p>
         <p className={`mt-1.5 text-xs ${FAINT_CLASS}`}>{site.domain}</p>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
 };
 
-const ImageCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const ImageCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   const ogImage = useOgImage(row.url);
@@ -605,6 +730,7 @@ const ImageCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -632,12 +758,19 @@ const ImageCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
             {site.brand ?? site.domain}
           </CardPill>
         </div>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
 };
 
-const GenericCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const GenericCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   const ogImage = useOgImage(row.url);
@@ -650,6 +783,7 @@ const GenericCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -662,10 +796,6 @@ const GenericCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : (
         <CardCover hue={site.hue} src={ogImage} />
       )}
-      <div
-        className="h-1.5 w-full rounded-t-2xl"
-        style={{ backgroundImage: gradientFor(site.hue) }}
-      />
       <div className="p-3.5">
         <div className="mb-2 flex items-center gap-2">
           <Favicon host={site.domain} title={row.title} />
@@ -677,6 +807,7 @@ const GenericCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
         <p className={`mt-2 line-clamp-1 text-xs ${FAINT_CLASS}`}>
           {row.url ?? ""}
         </p>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
@@ -754,7 +885,13 @@ const SeparatorRow = ({ row }: { row: CardRow }) => (
   </div>
 );
 
-const VideoCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
+const VideoCard = ({
+  onEditTags,
+  onRestore,
+  onTrash,
+  row,
+  site,
+}: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   const ogImage = useOgImage(row.url);
@@ -767,6 +904,7 @@ const VideoCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
       ) : null}
       <CardActions
         deletedAt={row.deletedAt}
+        onEditTags={onEditTags}
         onRestore={onRestore}
         onTrash={onTrash}
         rowId={row.id}
@@ -793,6 +931,7 @@ const VideoCard = ({ onRestore, onTrash, row, site }: VariantProps) => {
             {site.brand ?? site.domain}
           </CardPill>
         </div>
+        <CardTags names={row.tagNames} />
       </div>
     </article>
   );
@@ -812,6 +951,7 @@ const VARIANT_COMPONENT: Record<SiteVariant, ComponentType<VariantProps>> = {
 
 export const BookmarkCard = ({
   childCount,
+  onEditTags,
   onOpenFolder,
   onRestore,
   onTrash,
@@ -835,6 +975,7 @@ export const BookmarkCard = ({
   const CardComponent = VARIANT_COMPONENT[site.variant];
   return (
     <CardComponent
+      onEditTags={onEditTags}
       onOpenFolder={onOpenFolder}
       onRestore={onRestore}
       onTrash={onTrash}

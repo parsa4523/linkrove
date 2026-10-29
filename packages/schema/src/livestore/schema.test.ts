@@ -4,6 +4,7 @@ import { createStore, provideOtel, queryDb } from "@livestore/livestore";
 import { Effect } from "effect";
 
 import { makeMappingId, mintNodeId } from "../ids.ts";
+import { queries } from "../queries/index.ts";
 import { normalizeUrl } from "../url.ts";
 import { events } from "./events.ts";
 import { schema } from "./schema.ts";
@@ -19,7 +20,7 @@ const makeStore = Effect.fn("makeStore")(function* makeStoreGen() {
 });
 
 interface TestStore {
-  commit: (event: unknown) => void;
+  commit: (...event: readonly unknown[]) => void;
   query: (queryable: unknown) => unknown;
 }
 
@@ -31,6 +32,59 @@ const runWithStore = (f: (store: TestStore) => Effect.Effect<void>) =>
       return yield* f(store);
     }).pipe(Effect.scoped);
   }).pipe(provideOtel({}));
+
+const T0 = new Date("2026-01-01T00:00:00Z");
+
+const queryRows = <T>(store: TestStore, def: unknown): T[] =>
+  store.query(def) as T[];
+
+interface CommitNodeArgs {
+  readonly deleted?: boolean;
+  readonly id: string;
+  readonly kind?: "bookmark" | "folder" | "separator";
+}
+
+/** Upserts one node; optionally trashes it right away. */
+const commitNode = (store: TestStore, args: CommitNodeArgs): void => {
+  const kind = args.kind ?? "bookmark";
+  store.commit(
+    events.nodeUpserted({
+      externalId: null,
+      happenedAt: T0,
+      kind,
+      nodeId: args.id,
+      orderKey: "a0",
+      originClientId: null,
+      parentId: null,
+      sourceBrowser: null,
+      sourceProfile: null,
+      title: `node ${args.id}`,
+      url: kind === "bookmark" ? `https://example.com/${args.id}` : null,
+    })
+  );
+  if (args.deleted === true) {
+    store.commit(events.nodeTrashed({ happenedAt: T0, nodeId: args.id }));
+  }
+};
+
+const commitTagCreated = (
+  store: TestStore,
+  tagId: string,
+  name: string
+): void => {
+  store.commit(events.tagCreated({ happenedAt: T0, name, tagId }));
+};
+
+const commitTagged = (
+  store: TestStore,
+  bookmarkTagsId: string,
+  nodeId: string,
+  tagId: string
+): void => {
+  store.commit(
+    events.nodeTagged({ bookmarkTagsId, happenedAt: T0, nodeId, tagId })
+  );
+};
 
 it.effect("nodeUpserted twice produces one row with normalized url", () =>
   runWithStore((store) =>
@@ -76,6 +130,218 @@ it.effect("nodeUpserted twice produces one row with normalized url", () =>
       expect(rows[0]?.urlNormalized).toBe(
         normalizeUrl("https://example.com?a=1&b=2")
       );
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("tag lifecycle: create, rename, trash", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitTagCreated(store, "t1", "read");
+      const created = queryRows<{ deletedAt: Date | null; name: string }>(
+        store,
+        queryDb(tables.tags.select())
+      );
+      expect(created).toHaveLength(1);
+      expect(created[0]?.name).toBe("read");
+      expect(created[0]?.deletedAt).toBeNull();
+
+      store.commit(
+        events.tagRenamed({ happenedAt: T0, name: "read-later", tagId: "t1" })
+      );
+      store.commit(events.tagTrashed({ happenedAt: T0, tagId: "t1" }));
+      const trashed = queryRows<{ deletedAt: Date | null; name: string }>(
+        store,
+        queryDb(tables.tags.select())
+      );
+      expect(trashed[0]?.name).toBe("read-later");
+      expect(trashed[0]?.deletedAt).toEqual(T0);
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("nodeTagged then nodeUntagged flips removedAt", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "n1" });
+      commitTagCreated(store, "t1", "read");
+      store.commit(
+        events.nodeTagged({
+          bookmarkTagsId: "bt1",
+          happenedAt: T0,
+          nodeId: "n1",
+          tagId: "t1",
+        })
+      );
+      const active = queryRows<{ removedAt: Date | null }>(
+        store,
+        queryDb(tables.bookmark_tags.where({ removedAt: null }))
+      );
+      expect(active).toHaveLength(1);
+
+      store.commit(
+        events.nodeUntagged({ bookmarkTagsId: "bt1", happenedAt: T0 })
+      );
+      const activeAfter = queryRows<{ removedAt: Date | null }>(
+        store,
+        queryDb(tables.bookmark_tags.where({ removedAt: null }))
+      );
+      expect(activeAfter).toHaveLength(0);
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("re-tag with the same join id resurrects without duplicates", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "n1" });
+      commitTagCreated(store, "t1", "read");
+      store.commit(
+        events.nodeTagged({
+          bookmarkTagsId: "bt1",
+          happenedAt: T0,
+          nodeId: "n1",
+          tagId: "t1",
+        })
+      );
+      store.commit(
+        events.nodeUntagged({ bookmarkTagsId: "bt1", happenedAt: T0 })
+      );
+      store.commit(
+        events.nodeTagged({
+          bookmarkTagsId: "bt1",
+          happenedAt: T0,
+          nodeId: "n1",
+          tagId: "t1",
+        })
+      );
+      const joins = queryRows<{ removedAt: Date | null }>(
+        store,
+        queryDb(tables.bookmark_tags.select())
+      );
+      expect(joins).toHaveLength(1);
+      expect(joins[0]?.removedAt).toBeNull();
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("re-tag with a fresh join id duplicates the pair", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "n1" });
+      commitTagCreated(store, "t1", "read");
+      store.commit(
+        events.nodeTagged({
+          bookmarkTagsId: "bt1",
+          happenedAt: T0,
+          nodeId: "n1",
+          tagId: "t1",
+        })
+      );
+      store.commit(
+        events.nodeUntagged({ bookmarkTagsId: "bt1", happenedAt: T0 })
+      );
+      store.commit(
+        events.nodeTagged({
+          bookmarkTagsId: "bt2",
+          happenedAt: T0,
+          nodeId: "n1",
+          tagId: "t1",
+        })
+      );
+      // Why the UI must reuse join ids from tags.forNode: a fresh id inserts
+      // a second row for the same (nodeId, tagId) pair.
+      const joins = queryRows<{ removedAt: Date | null }>(
+        store,
+        queryDb(tables.bookmark_tags.select())
+      );
+      expect(joins).toHaveLength(2);
+      expect(joins.filter((row) => row.removedAt === null)).toHaveLength(1);
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("deleting a tag untags all nodes and trashes it in one batch", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      commitNode(store, { id: "n1" });
+      commitNode(store, { id: "n2" });
+      commitTagCreated(store, "t1", "read");
+      commitTagged(store, "bt1", "n1", "t1");
+      commitTagged(store, "bt2", "n2", "t1");
+
+      // Same batch the UI commits: untag every active join row, then trash.
+      store.commit(
+        events.nodeUntagged({ bookmarkTagsId: "bt1", happenedAt: T0 }),
+        events.nodeUntagged({ bookmarkTagsId: "bt2", happenedAt: T0 }),
+        events.tagTrashed({ happenedAt: T0, tagId: "t1" })
+      );
+      const joins = queryRows<{ removedAt: Date | null }>(
+        store,
+        queryDb(tables.bookmark_tags.select())
+      );
+      expect(joins).toHaveLength(2);
+      expect(joins.every((row) => row.removedAt !== null)).toBe(true);
+      const tags = queryRows<{ deletedAt: Date | null }>(
+        store,
+        queryDb(tables.tags.select())
+      );
+      expect(tags[0]?.deletedAt).toEqual(T0);
+      yield* Effect.void;
+    })
+  )
+);
+
+it.effect("listWithCounts counts only live bookmark links", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      // Only n1 (active bookmark) counts; trashed/folder/separator/removed
+      // joins are skipped. t2 stays unassigned → count 0.
+      commitNode(store, { id: "n1" });
+      commitNode(store, { deleted: true, id: "n2" });
+      commitNode(store, { id: "f1", kind: "folder" });
+      commitNode(store, { id: "s1", kind: "separator" });
+      commitTagCreated(store, "t1", "read");
+      commitTagCreated(store, "t2", "later");
+      commitTagged(store, "bt1", "n1", "t1");
+      commitTagged(store, "bt2", "n2", "t1");
+      commitTagged(store, "bt3", "f1", "t1");
+      commitTagged(store, "bt4", "s1", "t1");
+      commitTagged(store, "bt5", "n1", "t1");
+      store.commit(
+        events.nodeUntagged({ bookmarkTagsId: "bt5", happenedAt: T0 })
+      );
+
+      const rows = queryRows<{ count: number; name: string; tagId: string }>(
+        store,
+        queries.tags.listWithCounts()
+      );
+      expect(rows).toEqual([
+        { count: 0, name: "later", tagId: "t2" },
+        { count: 1, name: "read", tagId: "t1" },
+      ]);
+
+      // Tag-filtered grid query: only the live tagged bookmark, carrying its
+      // aggregated tag names for the card chips.
+      const tagged = queryRows<{
+        id: string;
+        tagNames: string | null;
+      }>(
+        store,
+        queries.bookmarks.inFolderWithTag({
+          includeTrashed: false,
+          parentId: null,
+          tagId: "t1",
+        })
+      );
+      expect(tagged).toHaveLength(1);
+      expect(tagged[0]?.id).toBe("n1");
+      expect(tagged[0]?.tagNames).toBe("read");
       yield* Effect.void;
     })
   )

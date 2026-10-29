@@ -1,10 +1,13 @@
 // App shell: light card-grid redesign. Header (drag region) with status dots
-// + push/theme buttons, slim folder sidebar, masonry BookmarkGrid, floating
-// bottom dock (bookmarks / search / settings) and a + FAB opening the
-// add-bookmark dialog. Wires the IPC bridge to the ingest pipeline.
+// + push/theme buttons, slim folder sidebar (folder tree + tag browser),
+// masonry BookmarkGrid, floating bottom dock (bookmarks / search / settings)
+// and a + FAB opening the add-bookmark dialog. Wires the IPC bridge to the
+// ingest pipeline.
+import { events } from "@bookmark/schema/livestore/events";
 import {
   bookmarks as bookmarkQueries,
   sources as sourceQueries,
+  tags as tagQueries,
 } from "@bookmark/schema/queries";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
@@ -17,6 +20,8 @@ import type { TreeNodeRow } from "./features/bookmarks/folder-tree";
 import { CommandPalette } from "./features/command/command-palette";
 import { SourcesPanel } from "./features/settings/sources-panel";
 import { SyncPanel } from "./features/settings/sync-panel";
+import { TagPickerDialog } from "./features/tags/tag-picker-dialog";
+import { TagSection } from "./features/tags/tag-section";
 import { useTheme } from "./features/theme/use-theme";
 import type { ThemeSetting } from "./features/theme/use-theme";
 import { handleOpAck, pushNodeUpserts } from "./lib/actuator";
@@ -150,6 +155,9 @@ export default function App() {
   const treeRows = store.useQuery(bookmarkQueries.tree());
   const sourceRows = store.useQuery(sourceQueries.status());
   const status = store.useSyncStatus();
+  const tagRows = store.useQuery(tagQueries.listWithCounts());
+  const usageRows = store.useQuery(tagQueries.usage());
+  const [activeTagId, setActiveTagId] = useState<string | null>(null);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
     connected: 0,
@@ -157,12 +165,27 @@ export default function App() {
   const [mainView, setMainView] = useState<MainView>("bookmarks");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [tagPickerNodeId, setTagPickerNodeId] = useState<string | null>(null);
   const folders = useMemo(() => buildFolderTree(treeRows), [treeRows]);
   const breadcrumb = useMemo(
     () => buildBreadcrumb(treeRows, currentFolderId),
     [currentFolderId, treeRows]
   );
+  const activeTag = useMemo(
+    () => tagRows.find((row) => row.tagId === activeTagId) ?? null,
+    [activeTagId, tagRows]
+  );
   const { cycleTheme, theme } = useTheme();
+
+  // A deleted tag must not keep filtering the grid.
+  useEffect(() => {
+    if (
+      activeTagId !== null &&
+      !tagRows.some((row) => row.tagId === activeTagId)
+    ) {
+      setActiveTagId(null);
+    }
+  }, [activeTagId, tagRows]);
 
   useEffect(() => {
     const bridge = bookmarkBridge();
@@ -208,10 +231,25 @@ export default function App() {
     }
   };
 
+  const renameTag = (tagId: string, name: string): void => {
+    store.commit(events.tagRenamed({ happenedAt: new Date(), name, tagId }));
+  };
+
+  // No FK cascade: untag every active join row, then trash — one atomic batch.
+  const deleteTag = (tagId: string): void => {
+    const happenedAt = new Date();
+    const untagEvents = usageRows
+      .filter((row) => row.tagId === tagId)
+      .map((row) =>
+        events.nodeUntagged({ bookmarkTagsId: row.id, happenedAt })
+      );
+    store.commit(...untagEvents, events.tagTrashed({ happenedAt, tagId }));
+  };
+
   return (
     <div className="bg-canvas text-ink flex h-screen flex-col">
-      <header className="app-drag border-line flex items-center gap-3 border-b px-4 py-2.5">
-        <h1 className="pl-7 text-sm font-semibold tracking-tight">Bookmark</h1>
+      <header className="app-drag border-line flex items-center gap-3 border-b py-2.5 pr-4 pl-(--titlebar-inset)">
+        <h1 className="text-sm font-semibold tracking-tight">Bookmark</h1>
         <span
           aria-label="Sync status"
           className={`ml-1 inline-block size-2 rounded-full ${
@@ -257,11 +295,25 @@ export default function App() {
             nodes={folders}
             onSelect={setCurrentFolderId}
           />
+          <TagSection
+            activeTagId={activeTagId}
+            onDeleteTag={deleteTag}
+            onRenameTag={renameTag}
+            onSelectTag={setActiveTagId}
+            rows={tagRows}
+          />
         </aside>
         {mainView === "bookmarks" ? (
           <BookmarkGrid
+            activeTag={activeTag}
             breadcrumb={breadcrumb}
             currentFolderId={currentFolderId}
+            onClearTag={() => {
+              setActiveTagId(null);
+            }}
+            onEditTags={(nodeId) => {
+              setTagPickerNodeId(nodeId);
+            }}
             onNavigateFolder={setCurrentFolderId}
           />
         ) : (
@@ -328,6 +380,13 @@ export default function App() {
           setAddOpen(false);
         }}
         open={addOpen}
+      />
+      <TagPickerDialog
+        nodeId={tagPickerNodeId}
+        onClose={() => {
+          setTagPickerNodeId(null);
+        }}
+        open={tagPickerNodeId !== null}
       />
       <CommandPalette onOpenChange={setPaletteOpen} open={paletteOpen} />
     </div>

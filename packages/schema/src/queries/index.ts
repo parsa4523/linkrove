@@ -27,6 +27,46 @@ export const bookmarks = {
       label: "bookmarks.inFolderIncludingTrashed",
     }),
 
+  /** Tag-filtered children of one folder, with sibling tag names aggregated
+   * via unit-separator group_concat (sorted client-side). */
+  inFolderWithTag: (args: {
+    readonly includeTrashed: boolean;
+    readonly parentId: string | null;
+    readonly tagId: string;
+  }) =>
+    queryDb(
+      () => ({
+        bindValues: [args.parentId, args.tagId],
+        query: `select n.id, n.kind, n.parentId, n.title, n.url, n.deletedAt, n.orderKey,
+  (select group_concat(t.name, char(31))
+     from bookmark_tags bt join tags t on t.id = bt.tagId
+    where bt.nodeId = n.id and bt.removedAt is null and t.deletedAt is null) as tagNames
+from nodes n
+where n.kind = 'bookmark'
+  and ${args.includeTrashed ? "1=1" : "n.deletedAt is null"}
+  and n.parentId is ?
+  and exists (select 1 from bookmark_tags ft
+              where ft.nodeId = n.id and ft.tagId = ? and ft.removedAt is null)
+order by n.orderKey asc`,
+        schema: Schema.Array(
+          Schema.Struct({
+            deletedAt: Schema.NullOr(Schema.DateFromMillis),
+            id: Schema.String,
+            kind: Schema.String,
+            orderKey: Schema.String,
+            parentId: Schema.NullOr(Schema.String),
+            tagNames: Schema.NullOr(Schema.String),
+            title: Schema.String,
+            url: Schema.NullOr(Schema.String),
+          })
+        ),
+      }),
+      {
+        deps: [args.parentId, args.tagId, args.includeTrashed ? 1 : 0],
+        label: "bookmarks.inFolderWithTag",
+      }
+    ),
+
   /** All non-trashed rows in order (flat); tree built client-side. */
   tree: () =>
     queryDb(() => nodes.where(notTrashed).orderBy("orderKey", "asc"), {
@@ -47,10 +87,71 @@ export const trash = {
 };
 
 export const tags = {
+  /** Every tag name incl. trashed — `uq_tags_name` has no partial scope, so
+   * trashed tags still reserve their name for create/rename validation. */
+  allNames: () =>
+    queryDb(
+      {
+        query: "select id, name, deletedAt from tags",
+        schema: Schema.Array(
+          Schema.Struct({
+            deletedAt: Schema.NullOr(Schema.DateFromMillis),
+            id: Schema.String,
+            name: Schema.String,
+          })
+        ),
+      },
+      { label: "tags.allNames" }
+    ),
+
+  /** Join rows for one node including soft-deleted (drives the picker's
+   * toggle + the id-reuse map that makes re-tag resurrect, not duplicate). */
+  forNode: (nodeId: string) =>
+    queryDb(
+      () => ({
+        bindValues: [nodeId],
+        query:
+          "select bt.id as bookmarkTagsId, bt.removedAt, bt.tagId, t.name from bookmark_tags bt join tags t on t.id = bt.tagId and t.deletedAt is null where bt.nodeId = ?",
+        schema: Schema.Array(
+          Schema.Struct({
+            bookmarkTagsId: Schema.String,
+            name: Schema.String,
+            removedAt: Schema.NullOr(Schema.DateFromMillis),
+            tagId: Schema.String,
+          })
+        ),
+      }),
+      { deps: [nodeId], label: "tags.forNode" }
+    ),
+
   list: () =>
     queryDb(() => tagsTable.where({ deletedAt: null }).orderBy("name", "asc"), {
       label: "tags.list",
     }),
+
+  /** Sidebar rows: live bookmark usage per tag; zero-count tags stay visible
+   * (count(n.id) skips removed joins, trashed nodes, folders, separators). */
+  listWithCounts: () =>
+    queryDb(
+      {
+        query: `select t.id as tagId, t.name, count(n.id) as count
+from tags t
+left join bookmark_tags bt on bt.tagId = t.id and bt.removedAt is null
+left join nodes n on n.id = bt.nodeId and n.deletedAt is null and n.kind = 'bookmark'
+where t.deletedAt is null
+group by t.id
+order by t.name collate nocase asc`,
+        schema: Schema.Array(
+          Schema.Struct({
+            count: Schema.Number,
+            name: Schema.String,
+            tagId: Schema.String,
+          })
+        ),
+      },
+      { label: "tags.listWithCounts" }
+    ),
+
   usage: () =>
     queryDb(() => bookmarkTags.where({ removedAt: null }), {
       label: "tags.usage",

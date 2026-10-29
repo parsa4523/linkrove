@@ -4,35 +4,55 @@ import { tables } from "@bookmark/schema/livestore/tables";
 // of per-site cards. Keeps the folder breadcrumb + trash toggle; the add form
 // moved to AddBookmarkDialog (opened from the dock/FAB). Reads the ui_prefs
 // client document for the trash toggle; trash/restore commit LiveStore events.
+// An active tag composes with the folder: grid = folder ∩ tag.
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { useMemo } from "react";
 
 import { useAppStore } from "../../livestore/store";
 import { BookmarkCard } from "./cards/bookmark-card";
+import type { CardRow } from "./cards/bookmark-card";
 
 export interface BreadcrumbEntry {
   id: string | null;
   title: string;
 }
 
+export interface ActiveTag {
+  readonly name: string;
+  readonly tagId: string;
+}
+
 interface BookmarkGridProps {
+  readonly activeTag?: ActiveTag | null;
   readonly breadcrumb: readonly BreadcrumbEntry[];
   readonly currentFolderId: string | null;
+  readonly onClearTag?: () => void;
+  readonly onEditTags?: (nodeId: string) => void;
   readonly onNavigateFolder: (folderId: string | null) => void;
 }
 
 export const BookmarkGrid = ({
+  activeTag = null,
   breadcrumb,
   currentFolderId,
+  onClearTag,
+  onEditTags,
   onNavigateFolder,
 }: BookmarkGridProps) => {
   const store = useAppStore();
   const [prefs, setPrefs] = store.useClientDocument(tables.ui_prefs);
   const { showTrashed } = prefs;
-  const rows = store.useQuery(
-    showTrashed
-      ? bookmarkQueries.inFolderIncludingTrashed(currentFolderId)
-      : bookmarkQueries.inFolder(currentFolderId)
+  const baseRows = showTrashed
+    ? bookmarkQueries.inFolderIncludingTrashed(currentFolderId)
+    : bookmarkQueries.inFolder(currentFolderId);
+  const rows: readonly CardRow[] = store.useQuery(
+    activeTag === null
+      ? baseRows
+      : bookmarkQueries.inFolderWithTag({
+          includeTrashed: showTrashed,
+          parentId: currentFolderId,
+          tagId: activeTag.tagId,
+        })
   );
   const treeRows = store.useQuery(bookmarkQueries.tree());
   const childCounts = useMemo(() => {
@@ -75,6 +95,21 @@ export const BookmarkGrid = ({
             </button>
           </span>
         ))}
+        {activeTag === null ? null : (
+          <span className="bg-surface-muted text-ink ml-1 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs">
+            <span className="max-w-40 truncate">#{activeTag.name}</span>
+            <button
+              aria-label={`Clear tag filter: ${activeTag.name}`}
+              className="text-ink-faint hover:text-ink"
+              onClick={() => {
+                onClearTag?.();
+              }}
+              type="button"
+            >
+              ×
+            </button>
+          </span>
+        )}
         <label className="app-no-drag text-ink-soft ml-auto flex cursor-pointer items-center gap-2 text-xs">
           <input
             aria-label="Show trash"
@@ -99,6 +134,7 @@ export const BookmarkGrid = ({
                 row.kind === "folder" ? (childCounts.get(row.id) ?? 0) : null
               }
               key={row.id}
+              onEditTags={onEditTags}
               onOpenFolder={onNavigateFolder}
               onRestore={restoreNode}
               onTrash={trashNode}
@@ -108,12 +144,25 @@ export const BookmarkGrid = ({
         </div>
         {rows.length === 0 ? (
           <div className="border-line mt-6 flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">
-            <p className="text-ink-soft text-sm font-medium">
-              Nothing here yet
-            </p>
-            <p className="text-ink-faint text-xs">
-              Add a bookmark with the + button below.
-            </p>
+            {activeTag === null ? (
+              <>
+                <p className="text-ink-soft text-sm font-medium">
+                  Nothing here yet
+                </p>
+                <p className="text-ink-faint text-xs">
+                  Add a bookmark with the + button below.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-ink-soft text-sm font-medium">
+                  No bookmarks with this tag here
+                </p>
+                <p className="text-ink-faint text-xs">
+                  Try another folder, or clear the tag filter.
+                </p>
+              </>
+            )}
           </div>
         ) : null}
       </div>
