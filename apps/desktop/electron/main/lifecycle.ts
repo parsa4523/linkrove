@@ -4,7 +4,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { ActuatorBatch, SensorBatchAck } from "@bookmark/extension-protocol";
+import {
+  ActuatorBatch,
+  SensorBatchAck,
+  EMPTY_PAGE_METADATA,
+} from "@bookmark/extension-protocol";
+import type { PageMetadata } from "@bookmark/extension-protocol";
 import { Config } from "@bookmark/server-core/config";
 import { ExtensionGateway } from "@bookmark/server-core/extension-gateway";
 import type {
@@ -19,6 +24,7 @@ import type {
 } from "@bookmark/server-core/ingest-watch";
 import type { AppServices } from "@bookmark/server-core/layers";
 import { Logger } from "@bookmark/server-core/logger";
+import { SqlClient } from "@bookmark/server-core/sql";
 import { Effect, Schema } from "effect";
 import type { ManagedRuntime } from "effect";
 import {
@@ -32,9 +38,11 @@ import {
 } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
 
+import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
+
 const CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
-  fetchOgImage: "bookmark:fetchOgImage",
+  fetchPageMetadata: "bookmark:fetchPageMetadata",
   getConfig: "bookmark:getConfig",
   opAck: "bookmark:opAck",
   requestReingest: "bookmark:requestReingest",
@@ -47,116 +55,6 @@ const CHANNELS = {
 
 const WINDOW_HEIGHT = 750;
 const WINDOW_WIDTH = 1100;
-
-const isWebUrl = (url: string): boolean =>
-  url.startsWith("https:") || url.startsWith("http:");
-
-// --- OG image extraction (main process: renderer fetches are CORS-bound) ---
-const OG_FETCH_TIMEOUT_MS = 5000;
-const OG_HTML_CAP_BYTES = 512 * 1024;
-const OG_CACHE_MAX = 1000;
-
-const ogCache = new Map<string, string | null>();
-
-const META_TAG_RE = /<(?:meta|link)\s[^>]*>/giu;
-const ATTR_RE =
-  /\s(?<name>property|name|rel|content|href)\s*=\s*(?<value>"[^"]*"|'[^']*')/giu;
-
-/** Extracts og:image / twitter:image / image_src from raw HTML head markup. */
-export const extractOgImage = (html: string): string | null => {
-  for (const tag of html.match(META_TAG_RE) ?? []) {
-    const attrs = new Map<string, string>();
-    for (const attr of tag.matchAll(ATTR_RE)) {
-      const name = attr.groups?.name ?? "";
-      const value = attr.groups?.value ?? "";
-      attrs.set(name, value.slice(1, -1).trim());
-    }
-    const key = (
-      attrs.get("property") ??
-      attrs.get("name") ??
-      attrs.get("rel") ??
-      ""
-    ).toLowerCase();
-    const isImageTag =
-      key === "og:image" ||
-      key === "og:image:secure_url" ||
-      key === "twitter:image" ||
-      key === "twitter:image:src" ||
-      key === "image_src";
-    if (isImageTag) {
-      const value = attrs.get("content") ?? attrs.get("href") ?? "";
-      if (value !== "") {
-        return value;
-      }
-    }
-  }
-  return null;
-};
-
-/** Fetches a bookmark URL's HTML and resolves its social preview image. */
-const fetchOgImageFor = async (pageUrl: string): Promise<string | null> => {
-  const cached = ogCache.get(pageUrl);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, OG_FETCH_TIMEOUT_MS);
-  try {
-    const response = await fetch(pageUrl, {
-      headers: {
-        // Some sites serve bots minimal HTML; a browser UA gets full metadata.
-        "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36",
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok || response.body === null) {
-      return null;
-    }
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let html = "";
-    // Streaming reads are sequential by nature — each chunk continues the doc.
-    // oxlint-disable-next-line no-await-in-loop
-    for (;;) {
-      // oxlint-disable-next-line no-await-in-loop
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      html += decoder.decode(value, { stream: true });
-      // Meta tags live in <head>; stop early once past it or at the cap.
-      if (html.length > OG_HTML_CAP_BYTES || html.includes("</head>")) {
-        break;
-      }
-    }
-    const raw = extractOgImage(html);
-    if (raw === null) {
-      return null;
-    }
-    const resolved = new URL(raw, pageUrl);
-    if (!isWebUrl(resolved.toString())) {
-      return null;
-    }
-    return resolved.toString();
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-};
-
-const rememberOgImage = (pageUrl: string, imageUrl: string | null): void => {
-  if (ogCache.size >= OG_CACHE_MAX) {
-    const oldest = ogCache.keys().next();
-    if (oldest.done !== true) {
-      ogCache.delete(oldest.value);
-    }
-  }
-  ogCache.set(pageUrl, imageUrl);
-};
 
 const appRoot = (): string =>
   process.env.APP_ROOT ?? path.join(import.meta.dirname, "../..");
@@ -181,6 +79,7 @@ interface LifecycleDeps {
   readonly ingest: IngestWatch["Service"];
   readonly logger: Logger["Service"];
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
+  readonly sql: SqlClient["Service"];
 }
 
 interface TrayDeps {
@@ -328,7 +227,7 @@ export const createTray = (deps: TrayDeps): void => {
 };
 
 const registerIpcHandlers = (deps: LifecycleDeps): void => {
-  const { config, gateway, ingest, runtime } = deps;
+  const { config, gateway, ingest, runtime, sql } = deps;
 
   ipcMain.handle(CHANNELS.getConfig, () =>
     runtime.runPromise(
@@ -350,17 +249,51 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
     runtime.runPromise(config.rotateToken())
   );
 
-  // Social preview image for a bookmark URL; null when none found. Fetches
-  // happen in the main process (renderer fetches are CORS-bound); results
-  // cache per URL with a small LRU cap.
-  ipcMain.handle(CHANNELS.fetchOgImage, (_event, payload: unknown) => {
-    const run = async (): Promise<string | null> => {
+  // Full page metadata for a bookmark URL (title/description/image/logo),
+  // persisted in relay.db's page_metadata cache (7-day TTL); null only on
+  // invalid input. Fetches happen in the main process (renderer fetches are
+  // CORS-bound). SQLite errors degrade to fetch-without-persistence.
+  ipcMain.handle(CHANNELS.fetchPageMetadata, (_event, payload: unknown) => {
+    const run = async (): Promise<PageMetadata | null> => {
       if (typeof payload !== "string" || !isWebUrl(payload)) {
         return null;
       }
-      const image = await fetchOgImageFor(payload);
-      rememberOgImage(payload, image);
-      return image;
+      const nowMs = Date.now();
+      try {
+        const cached = await runtime.runPromise(
+          sql.pageMetadataGet(payload, nowMs)
+        );
+        if (cached !== null) {
+          return {
+            description: cached.description,
+            image: cached.image,
+            logo: cached.logo,
+            title: cached.title,
+          };
+        }
+        const html = await fetchPageHtml(payload);
+        const metadata =
+          html === null
+            ? EMPTY_PAGE_METADATA
+            : await extractPageMetadata(payload, html);
+        await runtime.runPromise(sql.pageMetadataSet(payload, metadata, nowMs));
+        return metadata;
+      } catch (error) {
+        // Cache errors must not reject the IPC promise — fetch wins over
+        // persistence; the next call retries the write.
+        void runtime.runPromise(
+          Effect.logWarning(
+            "page metadata cache failed; fetching without persistence",
+            {
+              cause: String(error),
+            }
+          )
+        );
+        const html = await fetchPageHtml(payload);
+        return html === null
+          ? EMPTY_PAGE_METADATA
+          : await extractPageMetadata(payload, html);
+      }
     };
     return run();
   });
@@ -421,6 +354,7 @@ export const bootstrap = (
     const ingest = yield* IngestWatch;
     const hostSync = yield* HostSyncServer;
     const logger = yield* Logger;
+    const sql = yield* SqlClient;
 
     const gatewayBridge: GatewayBridge = {
       onExtensionStatus: (status) => {
@@ -457,6 +391,7 @@ export const bootstrap = (
       ingest,
       logger,
       runtime,
+      sql,
     };
     registerIpcHandlers(deps);
     createWindow();

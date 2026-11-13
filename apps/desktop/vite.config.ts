@@ -36,6 +36,9 @@ export default defineConfig(({ command }) => {
       exclude: ["@livestore/wa-sqlite"],
       include: [
         // bare imports from desktop src (root-resolvable)
+        "@dnd-kit/core",
+        "@dnd-kit/sortable",
+        "@dnd-kit/utilities",
         "@livestore/react",
         "@livestore/adapter-web",
         "@livestore/adapter-web/worker",
@@ -68,8 +71,16 @@ export default defineConfig(({ command }) => {
               rolldownOptions: {
                 // Bundle workspace (@bookmark/*) sources into the main bundle —
                 // Electron's Node cannot load raw .ts entrypoints at runtime.
-                // Native/runtime-resolvable packages stay external.
-                external: ["better-sqlite3", "electron", "effect", "ws"],
+                // Native/runtime-resolvable packages stay external. metascraper
+                // (CJS tree, main-only) is external by pattern so its whole
+                // transitive tree never enters the bundle.
+                external: [
+                  "better-sqlite3",
+                  "electron",
+                  "effect",
+                  "ws",
+                  /^metascraper/u,
+                ],
               },
               sourcemap,
             },

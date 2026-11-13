@@ -1,0 +1,179 @@
+// Pure move/reorder decision math for drag & drop. No React, no store, no
+// DOM — the dnd context translates drop events into these calls and App
+// commits the resulting plan as a v1.nodeMoved event. Extracted verbatim
+// from the former inline guards in App's moveNode/reorder so the rules are
+// unit-testable. Semantics are list-order adjacency (CSS-columns masonry is
+// column-major; see bookmark-grid.tsx).
+import { appendOrderKey, orderKeyBetween } from "@bookmark/schema/order";
+
+/** Minimal row the rules need (subset of the canonical `nodes` table). */
+export interface MoveRuleRow {
+  readonly deletedAt: Date | null;
+  readonly id: string;
+  readonly orderKey: string;
+  readonly parentId: string | null;
+}
+
+/** Where a dragged node should land, ready to commit as nodeMoved. */
+export interface ReorderPlan {
+  readonly draggedId: string;
+  readonly orderKey: string;
+  readonly parentId: string | null;
+}
+
+/** Which sibling a dragged card should land relative to (pre-plan intent). */
+export interface ReorderIntent {
+  readonly draggedId: string;
+  readonly hoverId: string;
+  readonly placeBefore: boolean;
+}
+
+/** Ids of the node's whole subtree (including itself). */
+export const descendantIdsOf = (
+  rows: readonly { readonly id: string; readonly parentId: string | null }[],
+  nodeId: string
+): Set<string> => {
+  const childrenByParent = new Map<string, string[]>();
+  for (const row of rows) {
+    if (row.parentId === null) {
+      continue;
+    }
+    const children = childrenByParent.get(row.parentId) ?? [];
+    children.push(row.id);
+    childrenByParent.set(row.parentId, children);
+  }
+  const result = new Set<string>([nodeId]);
+  const stack = [nodeId];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) {
+      break;
+    }
+    for (const child of childrenByParent.get(current) ?? []) {
+      if (!result.has(child)) {
+        result.add(child);
+        stack.push(child);
+      }
+    }
+  }
+  return result;
+};
+
+/**
+ * Move `nodeId` to the end of `folderId` (null = root). Rejects unknown or
+ * trashed nodes, same-parent no-ops, and drops into the node's own subtree.
+ */
+export const planMove = (args: {
+  readonly folderId: string | null;
+  readonly nodeId: string;
+  readonly rows: readonly MoveRuleRow[];
+}): ReorderPlan | null => {
+  const { folderId, nodeId, rows } = args;
+  const node = rows.find((row) => row.id === nodeId);
+  if (node === undefined || node.deletedAt !== null) {
+    return null;
+  }
+  if (node.parentId === folderId) {
+    return null;
+  }
+  if (folderId !== null && descendantIdsOf(rows, nodeId).has(folderId)) {
+    return null;
+  }
+  const siblingKeys = rows
+    .filter((row) => row.parentId === folderId && row.id !== nodeId)
+    .map((row) => row.orderKey);
+  return {
+    draggedId: nodeId,
+    orderKey: appendOrderKey(siblingKeys),
+    parentId: folderId,
+  };
+};
+
+/**
+ * Reorder `draggedId` before/after its same-parent sibling `hoverId`.
+ * Cross-parent pairs and no-op placements (unchanged key) return null.
+ */
+export const planReorder = (args: {
+  readonly draggedId: string;
+  readonly hoverId: string;
+  readonly placeBefore: boolean;
+  readonly rows: readonly MoveRuleRow[];
+}): ReorderPlan | null => {
+  const { draggedId, hoverId, placeBefore, rows } = args;
+  const dragged = rows.find((row) => row.id === draggedId);
+  const hover = rows.find((row) => row.id === hoverId);
+  if (dragged === undefined || hover === undefined) {
+    return null;
+  }
+  if (dragged.parentId !== hover.parentId) {
+    return null;
+  }
+  const siblings = rows
+    .filter((row) => row.parentId === dragged.parentId && row.id !== draggedId)
+    .toSorted((a, b) => (a.orderKey < b.orderKey ? -1 : 1));
+  const hoverIndex = siblings.findIndex((row) => row.id === hoverId);
+  if (hoverIndex === -1) {
+    return null;
+  }
+  const afterNode = placeBefore
+    ? siblings[hoverIndex - 1]
+    : siblings[hoverIndex];
+  const beforeNode = placeBefore
+    ? siblings[hoverIndex]
+    : siblings[hoverIndex + 1];
+  const orderKey = orderKeyBetween(
+    afterNode?.orderKey ?? null,
+    beforeNode?.orderKey ?? null
+  );
+  if (orderKey === dragged.orderKey) {
+    return null;
+  }
+  return { draggedId, orderKey, parentId: dragged.parentId };
+};
+
+const FOLDER_ZONE_INTO_START = 0.3;
+const FOLDER_ZONE_INTO_END = 0.7;
+
+export type FolderCardZone = "after" | "before" | "into";
+
+/**
+ * 30/40/30 vertical split of a folder card drop zone: the outer bands
+ * reorder next to the folder, the middle band moves into it.
+ */
+export const folderCardZone = (ratioY: number): FolderCardZone => {
+  if (ratioY < FOLDER_ZONE_INTO_START) {
+    return "before";
+  }
+  if (ratioY > FOLDER_ZONE_INTO_END) {
+    return "after";
+  }
+  return "into";
+};
+
+/**
+ * Keyboard-sort translation: the dragged item moved from prevIndex to
+ * nextIndex within `ids` becomes a before/after intent against the id now
+ * occupying nextIndex (up ⇒ before, down ⇒ after). Degenerate moves
+ * (same index, out of bounds) return null.
+ */
+export const reorderIntentFromIndexes = (args: {
+  readonly ids: readonly string[];
+  readonly nextIndex: number;
+  readonly prevIndex: number;
+}): { readonly hoverId: string; readonly placeBefore: boolean } | null => {
+  const { ids, nextIndex, prevIndex } = args;
+  if (nextIndex === prevIndex) {
+    return null;
+  }
+  if (nextIndex < 0 || nextIndex >= ids.length) {
+    return null;
+  }
+  if (prevIndex < 0 || prevIndex >= ids.length) {
+    return null;
+  }
+  const hoverId = ids[nextIndex];
+  if (hoverId === undefined) {
+    return null;
+  }
+  return { hoverId, placeBefore: nextIndex < prevIndex };
+};

@@ -4,18 +4,19 @@ import { tables } from "@bookmark/schema/livestore/tables";
 // moved to AddBookmarkDialog (opened from the dock/FAB). Reads the ui_prefs
 // client document for the trash toggle; trash/restore commit LiveStore events.
 // An active tag composes with the folder: grid = folder ∩ tag. Cards are
-// drag sources (move to sidebar folder) and reorder drop targets (native
-// HTML5 DnD, vertical midpoint decides before/after; CSS-columns masonry is
-// column-major, so semantics are "before/after the hovered card in list
-// order").
+// sortable + drop targets (dnd-kit; the app-wide DndContext in dnd-context.tsx
+// owns sensors/collisions — vertical midpoint decides before/after; CSS-columns
+// masonry is column-major, so semantics stay "before/after the hovered card in
+// list order").
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
-import type { DragEvent } from "react";
-import { useMemo, useState } from "react";
+import { SortableContext } from "@dnd-kit/sortable";
+import { useMemo } from "react";
 
-import { hasDragNode, readDragNode } from "../../lib/dnd";
 import { useAppStore } from "../../livestore/store";
 import { BookmarkCard } from "./cards/bookmark-card";
 import type { CardRow } from "./cards/bookmark-card";
+
+export type { ReorderIntent } from "./move-rules";
 
 export interface BreadcrumbEntry {
   id: string | null;
@@ -27,12 +28,6 @@ export interface ActiveTag {
   readonly tagId: string;
 }
 
-export interface ReorderIntent {
-  readonly draggedId: string;
-  readonly hoverId: string;
-  readonly placeBefore: boolean;
-}
-
 interface BookmarkGridProps {
   readonly activeTag?: ActiveTag | null;
   readonly breadcrumb: readonly BreadcrumbEntry[];
@@ -42,34 +37,9 @@ interface BookmarkGridProps {
   readonly onEditTags?: (nodeId: string) => void;
   readonly onMoveTo?: (nodeId: string) => void;
   readonly onNavigateFolder: (folderId: string | null) => void;
-  readonly onReorder?: (intent: ReorderIntent) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTrash: (nodeId: string) => void;
 }
-
-interface DropEdge {
-  hoverId: string;
-  placeBefore: boolean;
-}
-
-/** Vertical midpoint of the hovered card decides the insertion edge. */
-const edgeOf = (event: DragEvent, hoverId: string): DropEdge => {
-  const rect = event.currentTarget.getBoundingClientRect();
-  return {
-    hoverId,
-    placeBefore: event.clientY < rect.top + rect.height / 2,
-  };
-};
-
-const edgeLabelFor = (
-  dropEdge: DropEdge | null,
-  rowId: string
-): "after" | "before" | null => {
-  if (dropEdge === null || dropEdge.hoverId !== rowId) {
-    return null;
-  }
-  return dropEdge.placeBefore ? "before" : "after";
-};
 
 export const BookmarkGrid = ({
   activeTag = null,
@@ -80,7 +50,6 @@ export const BookmarkGrid = ({
   onEditTags,
   onMoveTo,
   onNavigateFolder,
-  onReorder,
   onRestore,
   onTrash,
 }: BookmarkGridProps) => {
@@ -110,37 +79,6 @@ export const BookmarkGrid = ({
     }
     return counts;
   }, [treeRows]);
-
-  // Grid reorder DnD: vertical midpoint of the hovered card decides
-  // before/after; the ring marks the insertion edge.
-  const [dropEdge, setDropEdge] = useState<DropEdge | null>(null);
-
-  const handleCardDragOver = (event: DragEvent, hoverId: string): void => {
-    if (!hasDragNode(event)) {
-      return;
-    }
-    event.preventDefault();
-    const edge = edgeOf(event, hoverId);
-    setDropEdge((previous) =>
-      previous?.hoverId === edge.hoverId &&
-      previous.placeBefore === edge.placeBefore
-        ? previous
-        : edge
-    );
-  };
-
-  const handleCardDrop = (event: DragEvent, hoverId: string): void => {
-    event.preventDefault();
-    setDropEdge(null);
-    const draggedId = readDragNode(event);
-    if (draggedId !== null && draggedId !== hoverId) {
-      onReorder?.({
-        draggedId,
-        hoverId,
-        placeBefore: edgeOf(event, hoverId).placeBefore,
-      });
-    }
-  };
 
   return (
     <section className="app-no-drag flex min-w-0 flex-1 flex-col">
@@ -196,24 +134,24 @@ export const BookmarkGrid = ({
       </div>
       <div className="min-h-0 flex-1 overflow-auto px-5 pb-28">
         <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 2xl:columns-4">
-          {rows.map((row) => (
-            <BookmarkCard
-              childCount={
-                row.kind === "folder" ? (childCounts.get(row.id) ?? 0) : null
-              }
-              dropEdge={edgeLabelFor(dropEdge, row.id)}
-              key={row.id}
-              onCardDragOver={handleCardDragOver}
-              onCardDrop={handleCardDrop}
-              onEdit={onEdit}
-              onEditTags={onEditTags}
-              onMoveTo={onMoveTo}
-              onOpenFolder={onNavigateFolder}
-              onRestore={onRestore}
-              onTrash={onTrash}
-              row={row}
-            />
-          ))}
+          <SortableContext items={rows.map((r) => r.id)}>
+            {rows.map((row, index) => (
+              <BookmarkCard
+                childCount={
+                  row.kind === "folder" ? (childCounts.get(row.id) ?? 0) : null
+                }
+                index={index}
+                key={row.id}
+                onEdit={onEdit}
+                onEditTags={onEditTags}
+                onMoveTo={onMoveTo}
+                onOpenFolder={onNavigateFolder}
+                onRestore={onRestore}
+                onTrash={onTrash}
+                row={row}
+              />
+            ))}
+          </SortableContext>
         </div>
         {rows.length === 0 ? (
           <div className="border-line mt-6 flex flex-col items-center gap-2 rounded-2xl border border-dashed p-10 text-center">

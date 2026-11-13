@@ -251,3 +251,22 @@ export const remoteStateHashKey = (
   url: string | null,
   parentExternalId: string | null
 ): string => `${title} ${url ?? ""} ${parentExternalId ?? ""}`;
+
+// --- Page metadata (main-process extraction, IPC to renderer) ---
+
+/** All-nullable page metadata extracted from a bookmark URL's HTML. */
+export const PageMetadataSchema = Schema.Struct({
+  description: Schema.NullOr(Schema.String),
+  image: Schema.NullOr(Schema.String),
+  logo: Schema.NullOr(Schema.String),
+  title: Schema.NullOr(Schema.String),
+});
+export type PageMetadata = typeof PageMetadataSchema.Type;
+
+/** The all-null metadata: extraction ran but found nothing (bot walls etc.). */
+export const EMPTY_PAGE_METADATA: PageMetadata = {
+  description: null,
+  image: null,
+  logo: null,
+  title: null,
+};

@@ -144,10 +144,19 @@ export interface BookmarkConfigInfo {
   readonly relayPort: number;
 }
 
+/** Mirrors PageMetadata from @bookmark/extension-protocol (preload stays
+ * dependency-free; keep in lockstep). */
+export interface PageMetadata {
+  readonly description: string | null;
+  readonly image: string | null;
+  readonly logo: string | null;
+  readonly title: string | null;
+}
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkPreload {
-  readonly fetchOgImage: (url: string) => Promise<string | null>;
+  readonly fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   readonly getConfig: () => Promise<BookmarkConfigInfo>;
   readonly onExtensionStatus: (
     handler: (status: ExtensionStatus) => void
@@ -167,7 +176,7 @@ export interface BookmarkPreload {
 
 const CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
-  fetchOgImage: "bookmark:fetchOgImage",
+  fetchPageMetadata: "bookmark:fetchPageMetadata",
   getConfig: "bookmark:getConfig",
   opAck: "bookmark:opAck",
   requestReingest: "bookmark:requestReingest",
@@ -192,8 +201,11 @@ const subscribe = <T>(
 };
 
 const api: BookmarkPreload = {
-  fetchOgImage: (url) =>
-    ipcRenderer.invoke(CHANNELS.fetchOgImage, url) as Promise<string | null>,
+  fetchPageMetadata: (url) =>
+    ipcRenderer.invoke(
+      CHANNELS.fetchPageMetadata,
+      url
+    ) as Promise<PageMetadata | null>,
   getConfig: () =>
     ipcRenderer.invoke(CHANNELS.getConfig) as Promise<BookmarkConfigInfo>,
   onExtensionStatus: (handler) => subscribe(CHANNELS.extensionStatus, handler),

@@ -4,14 +4,15 @@
 // a text-forward fallback. Cards are anchors (window-open handler → system
 // browser) with hover-revealed edit-tags + trash; trashed cards show restore
 // instead.
-import type { ComponentType, DragEvent, ReactNode } from "react";
+import { useSortable } from "@dnd-kit/sortable";
+import type { ComponentType, ReactNode } from "react";
 import { useEffect, useState } from "react";
 
-import { setDragNode } from "../../../lib/dnd";
+import { useDndEdge } from "../dnd-context";
 import { Favicon } from "./favicon";
 import { detectSite } from "./site-detect";
 import type { SiteInfo, SiteVariant } from "./site-detect";
-import { useOgImage } from "./use-og-image";
+import { usePageMetadata } from "./use-page-metadata";
 
 export interface CardRow {
   readonly deletedAt: Date | null;
@@ -26,10 +27,8 @@ export interface CardRow {
 
 interface BookmarkCardProps {
   readonly childCount: number | null;
-  /** Insertion indicator for grid reorder: this card shows a drop ring. */
-  readonly dropEdge?: "after" | "before" | null;
-  readonly onCardDragOver?: (event: DragEvent, nodeId: string) => void;
-  readonly onCardDrop?: (event: DragEvent, nodeId: string) => void;
+  /** Position in the grid's SortableContext (keyboard intent derivation). */
+  readonly index?: number;
   readonly onEdit?: (nodeId: string) => void;
   readonly onEditTags?: (nodeId: string) => void;
   readonly onMoveTo?: (nodeId: string) => void;
@@ -492,9 +491,9 @@ const YouTubeCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  // Channel/playlist pages have no video id — fall back to their og:image.
-  const ogImage = useOgImage(site.thumbnailUrl === null ? row.url : null);
-  const thumb = site.thumbnailUrl ?? ogImage;
+  // Channel/playlist pages have no video id — fall back to the page image.
+  const pageMeta = usePageMetadata(site.thumbnailUrl === null ? row.url : null);
+  const thumb = site.thumbnailUrl ?? pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -545,8 +544,8 @@ const MusicCard = ({
   site,
 }: VariantProps) => {
   const spotifyCover = useSpotifyCover(site.oembedUrl);
-  const ogImage = useOgImage(row.url);
-  const cover = spotifyCover ?? ogImage;
+  const pageMeta = usePageMetadata(row.url);
+  const cover = spotifyCover ?? pageMeta?.image ?? null;
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
   return (
@@ -607,7 +606,8 @@ const SocialCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  const ogImage = useOgImage(row.url);
+  const pageMeta = usePageMetadata(row.url);
+  const cover = pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -624,19 +624,21 @@ const SocialCard = ({
         onTrash={onTrash}
         rowId={row.id}
       />
-      {ogImage === null ? null : <CardCover hue={site.hue} src={ogImage} />}
-      <div className={ogImage === null ? "p-4" : "p-3 pt-2.5"}>
+      {cover === null ? null : <CardCover hue={site.hue} src={cover} />}
+      <div className={cover === null ? "p-4" : "p-3 pt-2.5"}>
         <p
           className={`text-ink leading-snug font-medium ${
-            ogImage === null
-              ? "line-clamp-5 text-[15px]"
-              : "line-clamp-3 text-sm"
+            cover === null ? "line-clamp-5 text-[15px]" : "line-clamp-3 text-sm"
           }`}
         >
           {titleDisplayOf(row.title)}
         </p>
         <div className="mt-3 flex items-center gap-2">
-          <Favicon host={site.domain} title={row.title} />
+          <Favicon
+            host={site.domain}
+            logoUrl={pageMeta?.logo ?? null}
+            title={row.title}
+          />
           <span className={`${FAINT_CLASS} text-xs`}>{site.domain}</span>
           <span className="ml-auto">
             <CardPill tone={PILL_TONE.social}>{site.brand ?? "Post"}</CardPill>
@@ -659,7 +661,8 @@ const CodeCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  const ogImage = useOgImage(row.url);
+  const pageMeta = usePageMetadata(row.url);
+  const cover = pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -676,17 +679,17 @@ const CodeCard = ({
         onTrash={onTrash}
         rowId={row.id}
       />
-      {ogImage === null ? null : <CardCover hue={site.hue} src={ogImage} />}
+      {cover === null ? null : <CardCover hue={site.hue} src={cover} />}
       <div
         className={
-          ogImage === null
+          cover === null
             ? "rounded-t-2xl bg-neutral-900 px-3.5 py-3"
             : "px-3.5 pt-2.5"
         }
       >
         <p
           className={`truncate font-mono text-[13px] ${
-            ogImage === null ? "text-neutral-100" : "text-ink-soft"
+            cover === null ? "text-neutral-100" : "text-ink-soft"
           }`}
         >
           {site.repoPath ?? site.domain}
@@ -697,7 +700,11 @@ const CodeCard = ({
           {titleDisplayOf(row.title)}
         </p>
         <div className="mt-2 flex items-center gap-1.5">
-          <Favicon host={site.domain} title={row.title} />
+          <Favicon
+            host={site.domain}
+            logoUrl={pageMeta?.logo ?? null}
+            title={row.title}
+          />
           <span className={`${FAINT_CLASS} text-xs`}>{site.domain}</span>
           <span className="ml-auto">
             <CardPill tone={PILL_TONE.code}>{site.brand ?? "Code"}</CardPill>
@@ -720,7 +727,8 @@ const DocsCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  const ogImage = useOgImage(row.url);
+  const pageMeta = usePageMetadata(row.url);
+  const cover = pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -737,10 +745,14 @@ const DocsCard = ({
         onTrash={onTrash}
         rowId={row.id}
       />
-      {ogImage === null ? null : <CardCover hue={site.hue} src={ogImage} />}
-      <div className={ogImage === null ? "p-4" : "p-3 pt-2.5"}>
+      {cover === null ? null : <CardCover hue={site.hue} src={cover} />}
+      <div className={cover === null ? "p-4" : "p-3 pt-2.5"}>
         <div className="mb-2 flex items-center gap-2">
-          <Favicon host={site.domain} title={row.title} />
+          <Favicon
+            host={site.domain}
+            logoUrl={pageMeta?.logo ?? null}
+            title={row.title}
+          />
           <span className={`${FAINT_CLASS} text-xs`}>
             {site.brand ?? site.domain}
           </span>
@@ -768,7 +780,8 @@ const ShoppingCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  const ogImage = useOgImage(row.url);
+  const pageMeta = usePageMetadata(row.url);
+  const cover = pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -789,15 +802,15 @@ const ShoppingCard = ({
         className="relative aspect-[4/3] w-full overflow-hidden rounded-t-2xl"
         style={{ backgroundImage: gradientFor(site.hue) }}
       >
-        {ogImage === null ? null : (
-          <ThumbImage fallbackHue={site.hue} src={ogImage} />
+        {cover === null ? null : (
+          <ThumbImage fallbackHue={site.hue} src={cover} />
         )}
         <span className="absolute top-2 left-2 z-10">
           <CardPill tone="bg-white/85 text-neutral-800">
             {site.brand ?? site.domain}
           </CardPill>
         </span>
-        {ogImage === null ? (
+        {cover === null ? (
           <span className="absolute inset-0 flex items-center justify-center">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-white/25 backdrop-blur-sm">
               <BagGlyph className="size-5 text-white" />
@@ -827,7 +840,8 @@ const ImageCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  const ogImage = useOgImage(row.url);
+  const pageMeta = usePageMetadata(row.url);
+  const cover = pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -848,14 +862,14 @@ const ImageCard = ({
         className="relative aspect-square w-full overflow-hidden rounded-t-2xl"
         style={{ backgroundImage: gradientFor(site.hue) }}
       >
-        {ogImage === null ? (
+        {cover === null ? (
           <span className="absolute inset-0 flex items-center justify-center">
             <span className="flex size-12 items-center justify-center rounded-2xl bg-white/25 backdrop-blur-sm">
               <ImageGlyph className="size-5 text-white" />
             </span>
           </span>
         ) : (
-          <ThumbImage fallbackHue={site.hue} src={ogImage} />
+          <ThumbImage fallbackHue={site.hue} src={cover} />
         )}
       </div>
       <div className="p-3 pt-2.5">
@@ -884,7 +898,8 @@ const GenericCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  const ogImage = useOgImage(row.url);
+  const pageMeta = usePageMetadata(row.url);
+  const cover = pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -901,17 +916,21 @@ const GenericCard = ({
         onTrash={onTrash}
         rowId={row.id}
       />
-      {ogImage === null ? (
+      {cover === null ? (
         <div
           className="h-1.5 w-full rounded-t-2xl"
           style={{ backgroundImage: gradientFor(site.hue) }}
         />
       ) : (
-        <CardCover hue={site.hue} src={ogImage} />
+        <CardCover hue={site.hue} src={cover} />
       )}
       <div className="p-3.5">
         <div className="mb-2 flex items-center gap-2">
-          <Favicon host={site.domain} title={row.title} />
+          <Favicon
+            host={site.domain}
+            logoUrl={pageMeta?.logo ?? null}
+            title={row.title}
+          />
           <span className={`${FAINT_CLASS} text-xs`}>{site.domain}</span>
         </div>
         <p className={`${TITLE_CLASS} line-clamp-3`}>
@@ -1019,7 +1038,8 @@ const VideoCard = ({
 }: VariantProps) => {
   const trashed = row.deletedAt !== null;
   const showLink = trashed ? false : row.url !== null;
-  const ogImage = useOgImage(row.url);
+  const pageMeta = usePageMetadata(row.url);
+  const cover = pageMeta?.image ?? null;
   return (
     <article
       className={`${CARD_BASE_CLASS}${trashed ? " opacity-60 saturate-50" : ""}`}
@@ -1040,8 +1060,8 @@ const VideoCard = ({
         className="relative aspect-video w-full overflow-hidden rounded-t-2xl"
         style={{ backgroundImage: gradientFor(site.hue) }}
       >
-        {ogImage === null ? null : (
-          <ThumbImage fallbackHue={site.hue} src={ogImage} />
+        {cover === null ? null : (
+          <ThumbImage fallbackHue={site.hue} src={cover} />
         )}
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="flex size-9 items-center justify-center rounded-full bg-black/40 backdrop-blur-sm">
@@ -1076,11 +1096,37 @@ const VARIANT_COMPONENT: Record<SiteVariant, ComponentType<VariantProps>> = {
   youtube: YouTubeCard,
 };
 
+/** Per-surface sortable disable: trashed rows opt out entirely; separators
+ * stay droppable-but-not-draggable (parity with the HTML5 behavior). */
+const sortableDisableOf = (
+  live: boolean,
+  kind: string
+): boolean | { readonly draggable: boolean } => {
+  if (!live) {
+    return true;
+  }
+  return kind === "separator" ? { draggable: true } : false;
+};
+
+const RING_CLASS = " ring-offset-canvas ring-2 ring-teal-400 ring-offset-2";
+
+const shellClassOf = (
+  isDragging: boolean,
+  live: boolean,
+  dropEdge: "after" | "before" | "into-over" | null
+): string => {
+  if (isDragging) {
+    return "break-inside-avoid rounded-2xl opacity-40";
+  }
+  if (live && dropEdge !== null) {
+    return `break-inside-avoid rounded-2xl${RING_CLASS}`;
+  }
+  return "break-inside-avoid rounded-2xl";
+};
+
 export const BookmarkCard = ({
   childCount,
-  dropEdge = null,
-  onCardDragOver,
-  onCardDrop,
+  index,
   onEdit,
   onEditTags,
   onMoveTo,
@@ -1090,7 +1136,21 @@ export const BookmarkCard = ({
   row,
 }: BookmarkCardProps) => {
   const live = row.deletedAt === null;
-  const draggable = live && row.kind !== "separator";
+  // No transform/transition styles: CSS multi-column reflow makes translated
+  // rects wrong. Feedback = dim + DragOverlay + the insertion ring.
+  const { attributes, isDragging, listeners, setNodeRef } = useSortable({
+    data: {
+      index,
+      kind: row.kind,
+      nodeId: row.id,
+      title: row.title,
+      type: "card",
+      url: row.url,
+    },
+    disabled: sortableDisableOf(live, row.kind),
+    id: row.id,
+  });
+  const dropEdge = useDndEdge(row.id);
   let body: ReactNode;
   if (row.kind === "folder") {
     body = (
@@ -1124,37 +1184,10 @@ export const BookmarkCard = ({
   }
   return (
     <div
-      className={`break-inside-avoid rounded-2xl${
-        live && dropEdge !== null
-          ? " ring-offset-canvas ring-2 ring-teal-400 ring-offset-2"
-          : ""
-      }`}
-      draggable={draggable}
-      onDragEnd={(event) => {
-        // With no explicit drop target the drag payload dies with the event.
-        event.dataTransfer?.clearData();
-      }}
-      onDragOver={
-        onCardDragOver === undefined
-          ? undefined
-          : (event) => {
-              onCardDragOver(event, row.id);
-            }
-      }
-      onDragStart={
-        draggable
-          ? (event) => {
-              setDragNode(event, row.id);
-            }
-          : undefined
-      }
-      onDrop={
-        onCardDrop === undefined
-          ? undefined
-          : (event) => {
-              onCardDrop(event, row.id);
-            }
-      }
+      className={shellClassOf(isDragging, live, dropEdge)}
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
     >
       {body}
     </div>

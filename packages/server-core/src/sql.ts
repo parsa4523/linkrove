@@ -1,7 +1,9 @@
 /* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
 // SqlClient service: better-sqlite3 wrapper persisting the relay event log
-// (`eventlog_v1_<storeId>` rows + `meta` kv) plus a driver-compatible surface
-// for @bookmark/sync/server (see docs/implementation-notes.md relay contract).
+// (`eventlog_v1_<storeId>` rows + `meta` kv) and the page-metadata cache
+// (`page_metadata`, 7-day TTL), plus a driver-compatible surface for
+// @bookmark/sync/server (see docs/implementation-notes.md relay contract).
+import type { PageMetadata } from "@bookmark/extension-protocol";
 import BetterSqlite3 from "better-sqlite3";
 import type Database from "better-sqlite3";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -15,6 +17,14 @@ const META_TABLE_SQL =
 const META_GET_SQL = "SELECT value FROM meta WHERE key = ?";
 const META_SET_SQL =
   "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
+const PAGE_METADATA_TABLE_SQL =
+  "CREATE TABLE IF NOT EXISTS page_metadata (url TEXT PRIMARY KEY, title TEXT, description TEXT, image TEXT, logo TEXT, fetched_at INTEGER NOT NULL)";
+const PAGE_METADATA_GET_SQL =
+  "SELECT description, fetched_at, image, logo, title FROM page_metadata WHERE url = ?";
+const PAGE_METADATA_SET_SQL =
+  "INSERT INTO page_metadata (description, fetched_at, image, logo, title, url) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO UPDATE SET description = excluded.description, fetched_at = excluded.fetched_at, image = excluded.image, logo = excluded.logo, title = excluded.title";
+/** Rows older than this are cache misses (lazy expiry — upserts overwrite). */
+export const PAGE_METADATA_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const EMPTY_HEAD = -1;
 const HEAD_COLUMN = "head";
 
@@ -54,6 +64,15 @@ export interface RelayEventRow {
   readonly sessionId: string;
 }
 
+/** One cached page-metadata row keyed by bookmark URL. */
+export interface PageMetadataRow {
+  readonly description: string | null;
+  readonly fetchedAt: number;
+  readonly image: string | null;
+  readonly logo: string | null;
+  readonly title: string | null;
+}
+
 export class SqlError extends Schema.TaggedError<SqlError>()("SqlError", {
   cause: Schema.Defect(),
   message: Schema.String,
@@ -79,6 +98,10 @@ const eventlogTableSql = (table: string): string =>
 
 const insertSql = (table: string): string =>
   `INSERT OR REPLACE INTO ${table} (args, client_id, name, parent_seq_num, seq_num, session_id) VALUES (?, ?, ?, ?, ?, ?)`;
+
+/** Nullable TEXT column -> string | null. */
+const textOrNullColumn = (value: SqlValue | undefined): string | null =>
+  value === undefined || value === null ? null : String(value);
 
 const rowFromDb = (raw: SqlRow): RelayEventRow => ({
   args: JSON.parse(String(raw.args)) as unknown,
@@ -113,6 +136,15 @@ export interface SqliteCore {
   readonly insertEvents: (storeId: string, events: RelayEventRow[]) => number;
   readonly metaGet: (key: string) => string | null;
   readonly metaSet: (key: string, value: string) => void;
+  readonly pageMetadataGet: (
+    url: string,
+    nowMs: number
+  ) => PageMetadataRow | null;
+  readonly pageMetadataSet: (
+    url: string,
+    meta: PageMetadata,
+    nowMs: number
+  ) => void;
 }
 
 export const makeSqliteCore = (db: Database.Database): SqliteCore => {
@@ -161,6 +193,7 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
     init: () => {
       db.pragma("journal_mode = WAL");
       db.exec(META_TABLE_SQL);
+      db.exec(PAGE_METADATA_TABLE_SQL);
     },
     insertEvents: (storeId, events) => {
       const inserted = db.transaction(() => {
@@ -181,6 +214,36 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
     },
     metaSet: (key, value) => {
       db.prepare(META_SET_SQL).run(key, value);
+    },
+    pageMetadataGet: (url, nowMs) => {
+      const row = db.prepare(PAGE_METADATA_GET_SQL).get(url) as
+        | SqlRow
+        | undefined;
+      if (row === undefined) {
+        return null;
+      }
+      const fetchedAt = Number(row.fetched_at);
+      // Lazy TTL: a stale row is a cache miss; the upsert overwrites it.
+      if (fetchedAt <= nowMs - PAGE_METADATA_TTL_MS) {
+        return null;
+      }
+      return {
+        description: textOrNullColumn(row.description),
+        fetchedAt,
+        image: textOrNullColumn(row.image),
+        logo: textOrNullColumn(row.logo),
+        title: textOrNullColumn(row.title),
+      };
+    },
+    pageMetadataSet: (url, meta, nowMs) => {
+      db.prepare(PAGE_METADATA_SET_SQL).run(
+        meta.description,
+        nowMs,
+        meta.image,
+        meta.logo,
+        meta.title,
+        url
+      );
     },
   };
   return core;
@@ -216,6 +279,15 @@ export interface SqlClientService {
     key: string,
     value: string
   ) => Effect.Effect<void, SqlError>;
+  readonly pageMetadataGet: (
+    url: string,
+    nowMs: number
+  ) => Effect.Effect<PageMetadataRow | null, SqlError>;
+  readonly pageMetadataSet: (
+    url: string,
+    meta: PageMetadata,
+    nowMs: number
+  ) => Effect.Effect<void, SqlError>;
 }
 
 export class SqlClient extends Context.Service<SqlClient, SqlClientService>()(
@@ -247,6 +319,12 @@ export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
   metaSet: (key, value) =>
     attempt("write meta key", () => {
       core.metaSet(key, value);
+    }),
+  pageMetadataGet: (url, nowMs) =>
+    attempt("read page metadata", () => core.pageMetadataGet(url, nowMs)),
+  pageMetadataSet: (url, meta, nowMs) =>
+    attempt("write page metadata", () => {
+      core.pageMetadataSet(url, meta, nowMs);
     }),
 });
 

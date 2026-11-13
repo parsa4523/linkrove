@@ -33,17 +33,24 @@ const LetterTile = ({ host, title }: LetterTileProps) => {
 interface FaviconProps {
   readonly className?: string;
   readonly host: string;
+  /** Extracted page logo (page-metadata IPC); preferred over the DDG icon. */
+  readonly logoUrl?: string | null;
   readonly title: string;
 }
 
-export const Favicon = ({ className, host, title }: FaviconProps) => {
+export const Favicon = ({
+  className,
+  host,
+  logoUrl = null,
+  title,
+}: FaviconProps) => {
   const [attempt, setAttempt] = useState(0);
   const [hardFailed, setHardFailed] = useState(false);
 
   useEffect(() => {
     setAttempt(0);
     setHardFailed(false);
-  }, [host]);
+  }, [host, logoUrl]);
 
   if (host === "" || hardFailed) {
     return <LetterTile host={host} title={title} />;
@@ -52,7 +59,7 @@ export const Favicon = ({ className, host, title }: FaviconProps) => {
     <img
       alt=""
       className={className ?? "size-4 shrink-0 rounded-[4px] object-contain"}
-      key={`${host}#${String(attempt)}`}
+      key={`${logoUrl ?? faviconUrlFor(host)}#${String(attempt)}`}
       loading="lazy"
       onError={() => {
         if (attempt < MAX_FAVICON_ATTEMPTS) {
@@ -66,7 +73,7 @@ export const Favicon = ({ className, host, title }: FaviconProps) => {
           setHardFailed(true);
         }
       }}
-      src={faviconUrlFor(host)}
+      src={logoUrl ?? faviconUrlFor(host)}
     />
   );
 };

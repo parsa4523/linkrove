@@ -1,0 +1,289 @@
+// Drag & drop for the whole app surface (sidebar tree + masonry grid): one
+// DndContext with keyboard support (Space lifts, arrows move, Escape cancels)
+// replacing the former HTML5 DnD. Drop decision tree:
+//   - tree folder/root rows -> onMoveNode(nodeId, folderId|null)
+//   - folder-kind cards     -> 30/40/30 zone (into / before / after)
+//   - plain cards           -> before/after reorder (pointer midpoint, or
+//                              index direction when keyboard-driven)
+// Plan math lives in move-rules.ts; this shell only translates events.
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  MeasuringStrategy,
+  PointerSensor,
+  closestCenter,
+  pointerWithin,
+  useSensor,
+  useSensors,
+} from "@dnd-kit/core";
+import type {
+  CollisionDetection,
+  DragEndEvent,
+  DragOverEvent,
+  DragStartEvent,
+} from "@dnd-kit/core";
+import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { createContext, useContext, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+
+import { Favicon } from "./cards/favicon";
+import { detectSite } from "./cards/site-detect";
+import { folderCardZone } from "./move-rules";
+import type { ReorderIntent } from "./move-rules";
+
+/** Data attached to every draggable/droppable; tree ids are `folder:`-prefixed. */
+export interface DndPayload {
+  readonly kind?: string;
+  readonly index?: number;
+  readonly nodeId: string;
+  readonly title?: string;
+  readonly type: "card" | "folder" | "root";
+  readonly url?: string | null;
+}
+
+/** Droppable id for a sidebar tree folder row (avoids card-id collisions). */
+export const folderDroppableId = (folderId: string): string =>
+  `folder:${folderId}`;
+
+/** Droppable id of the tree root ("All bookmarks") row. */
+export const ROOT_DROPPABLE_ID = "folder:root";
+
+export type DndEdge = "after" | "before" | "into-over" | null;
+
+interface DndEdgeContextValue {
+  readonly edgeFor: (rowId: string) => DndEdge;
+}
+
+const DndEdgeContext = createContext<DndEdgeContextValue>({
+  edgeFor: () => null,
+});
+
+/** Insertion-ring state for the hovered card during an active drag. */
+export const useDndEdge = (rowId: string): DndEdge =>
+  useContext(DndEdgeContext).edgeFor(rowId);
+
+interface ActiveDrag {
+  readonly id: string;
+  readonly payload: DndPayload;
+}
+
+/** pointerWithin over gaps, closestCenter for keyboard / non-pointer drags. */
+const pointerOrClosest: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  return pointerCollisions.length > 0 ? pointerCollisions : closestCenter(args);
+};
+
+/** Narrows dnd-kit's Record<string, any> drag data into a DndPayload. */
+const payloadOf = (data: unknown): DndPayload | null => {
+  if (typeof data !== "object" || data === null) {
+    return null;
+  }
+  const record = data as Record<string, unknown>;
+  const { nodeId } = record;
+  if (typeof nodeId !== "string") {
+    return null;
+  }
+  const { type } = record;
+  return {
+    index: typeof record.index === "number" ? record.index : undefined,
+    kind: typeof record.kind === "string" ? record.kind : undefined,
+    nodeId,
+    title: typeof record.title === "string" ? record.title : undefined,
+    type: type === "folder" || type === "root" ? type : "card",
+    url: typeof record.url === "string" ? record.url : null,
+  };
+};
+
+/** Live pointer Y (activator + delta); null for keyboard-driven drags. */
+const pointerYOf = (event: DragOverEvent | DragEndEvent): number | null => {
+  const activator = event.activatorEvent as { clientY?: unknown };
+  const y0 = activator?.clientY;
+  if (typeof y0 !== "number") {
+    return null;
+  }
+  return y0 + event.delta.y;
+};
+
+/** Folder-card zone / plain-card edge for one drop position. */
+const dropIntentOf = (
+  activePayload: DndPayload,
+  overPayload: DndPayload,
+  overRect: { readonly height: number; readonly top: number },
+  pointerY: number | null
+): { readonly edge: "after" | "before" | "into-over" } => {
+  if (overPayload.kind === "folder") {
+    if (pointerY === null) {
+      return { edge: "into-over" };
+    }
+    const ratio = (pointerY - overRect.top) / overRect.height;
+    const zone = folderCardZone(ratio);
+    return { edge: zone === "into" ? "into-over" : zone };
+  }
+  if (pointerY !== null) {
+    return {
+      edge: pointerY < overRect.top + overRect.height / 2 ? "before" : "after",
+    };
+  }
+  // Keyboard: moving up targets before, moving down targets after.
+  return {
+    edge:
+      (overPayload.index ?? 0) < (activePayload.index ?? 0)
+        ? "before"
+        : "after",
+  };
+};
+
+interface DragCardPreviewProps {
+  readonly label: string;
+  readonly url: string | null;
+}
+
+/** Light DragOverlay chip (title + favicon) — not the full card. */
+const DragCardPreview = ({ label, url }: DragCardPreviewProps) => {
+  const site = detectSite(url ?? "");
+  return (
+    <div className="shadow-float bg-surface border-line text-ink flex max-w-60 items-center gap-2 rounded-xl border px-3 py-2 text-sm opacity-95">
+      <Favicon host={site.domain} title={label} />
+      <span className="min-w-0 truncate">
+        {label === "" ? "Untitled" : label}
+      </span>
+    </div>
+  );
+};
+
+interface BookmarkDndContextProps {
+  readonly children: ReactNode;
+  readonly onMoveNode: (nodeId: string, folderId: string | null) => void;
+  readonly onReorder: (intent: ReorderIntent) => void;
+}
+
+export const BookmarkDndContext = ({
+  children,
+  onMoveNode,
+  onReorder,
+}: BookmarkDndContextProps) => {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
+  const [active, setActive] = useState<ActiveDrag | null>(null);
+  const [edge, setEdge] = useState<{
+    readonly edge: "after" | "before" | "into-over";
+    readonly id: string;
+  } | null>(null);
+
+  const edgeFor = useMemo(
+    () =>
+      (rowId: string): DndEdge =>
+        edge?.id === rowId ? edge.edge : null,
+    [edge]
+  );
+  const edgeContext = useMemo(() => ({ edgeFor }), [edgeFor]);
+
+  const clearDrag = (): void => {
+    setActive(null);
+    setEdge(null);
+  };
+
+  const handleDragStart = (event: DragStartEvent): void => {
+    const payload = payloadOf(event.active.data.current);
+    if (payload === null) {
+      return;
+    }
+    setActive({ id: String(event.active.id), payload });
+  };
+
+  const handleDragOver = (event: DragOverEvent): void => {
+    if (active === null) {
+      return;
+    }
+    const { over } = event;
+    const overPayload = payloadOf(over?.data.current);
+    if (over === null || overPayload === null) {
+      setEdge(null);
+      return;
+    }
+    const { edge: nextEdge } = dropIntentOf(
+      active.payload,
+      overPayload,
+      over.rect,
+      pointerYOf(event)
+    );
+    setEdge((previous) =>
+      previous?.edge === nextEdge && previous.id === String(over.id)
+        ? previous
+        : { edge: nextEdge, id: String(over.id) }
+    );
+  };
+
+  const handleDragEnd = (event: DragEndEvent): void => {
+    const current = active;
+    clearDrag();
+    if (current === null) {
+      return;
+    }
+    const { over } = event;
+    const overPayload = payloadOf(over?.data.current);
+    if (over === null || overPayload === null) {
+      return;
+    }
+    const draggedId = current.payload.nodeId;
+    // Tree rows: move into the folder (null = root); dropping a folder row
+    // hover on itself is a no-op.
+    if (overPayload.type === "folder" || overPayload.type === "root") {
+      if (draggedId !== overPayload.nodeId) {
+        onMoveNode(
+          draggedId,
+          overPayload.type === "root" ? null : overPayload.nodeId
+        );
+      }
+      return;
+    }
+    // Cards: never drop on self.
+    if (overPayload.nodeId === draggedId) {
+      return;
+    }
+    const { edge: intentEdge } = dropIntentOf(
+      current.payload,
+      overPayload,
+      over.rect,
+      pointerYOf(event)
+    );
+    if (overPayload.kind === "folder" && intentEdge === "into-over") {
+      onMoveNode(draggedId, overPayload.nodeId);
+      return;
+    }
+    onReorder({
+      draggedId,
+      hoverId: overPayload.nodeId,
+      placeBefore: intentEdge === "before",
+    });
+  };
+
+  return (
+    <DndContext
+      collisionDetection={pointerOrClosest}
+      measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
+      onDragCancel={clearDrag}
+      onDragEnd={handleDragEnd}
+      onDragOver={handleDragOver}
+      onDragStart={handleDragStart}
+      sensors={sensors}
+    >
+      <DndEdgeContext.Provider value={edgeContext}>
+        {children}
+        <DragOverlay>
+          {active === null ? null : (
+            <DragCardPreview
+              label={active.payload.title ?? active.payload.nodeId}
+              url={active.payload.url ?? null}
+            />
+          )}
+        </DragOverlay>
+      </DndEdgeContext.Provider>
+    </DndContext>
+  );
+};

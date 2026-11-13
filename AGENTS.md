@@ -1,16 +1,81 @@
-# Ultracite Code Standards
+# Bookmark — Agent Guide
+
+This file guides Claude Code (claude.ai/code) and other coding agents working in this repository. `CLAUDE.md` is a symlink to this file.
+
+Bookmark is a cross-browser bookmark sync app: an Electron desktop shell, a WXT browser extension (sensor + actuator), and a relay sync server — built on Effect 4 and LiveStore 0.5. Monorepo managed with Bun workspaces + Turborepo.
+
+## Commands
+
+```bash
+bun install                # postinstall runs husky + scripts/fix-sqlite-abi.sh (better-sqlite3 ABI fix for Electron)
+bun run dev                # all apps via turbo (persistent)
+bun run build              # turbo run build
+bun run check-types        # turbo run check-types (tsc --noEmit per package)
+bun run test               # turbo run test (vitest per package)
+bun run check              # ultracite check (lint)
+bun run fix                # ultracite fix (format + autofix)
+```
+
+- **Single test file**: `cd` into the package and run `bunx vitest run path/to/file.test.ts` (Effect tests use `@effect/vitest` with `it.effect`).
+- **Desktop smoke test**: `cd apps/desktop && bun run smoke` (script: `apps/desktop/scripts/smoke.ts`).
+- **Boot forensics**: `apps/desktop/scripts/boot-forensics.ts` — runbook for diagnosing Electron boot hangs (expect `pkill -9` of Electron, sandbox off).
+- **Extension dev**: `cd apps/extension && bun run dev` — WXT opens a throwaway Chrome on port 5555; its profile persists at `.wxt/chrome-data` (stale state lives there).
+- **CDP debugging**: `REMOTE_DEBUGGING_PORT` passes through turbo `dev` to the Electron main process (see `turbo.json` `passThroughEnv`).
+- **Relay** runs Electron as plain Node (`ELECTRON_RUN_AS_NODE=1 electron src/main.ts`) so `better-sqlite3` uses the Electron ABI.
+- **Pre-commit**: husky + lint-staged run `bunx ultracite fix` on staged files.
+
+## Environment (Varlock)
+
+- Each app owns its env schema in `.env.schema`; Varlock generates `src/env.ts`. Run `bun run env:generate` in the app after changing a schema.
+- Bun's automatic env loading is disabled in `bunfig.toml`; the app bootstrap loads Varlock. Run standalone tools from the owning app directory so they pick up that app's schema.
+
+## Architecture
+
+Data flows through two ingestion paths into one LiveStore store, then back out via an actuator path:
+
+```
+Browser bookmark files ──(ingest-watch, parsers, treeDiff)──┐
+                                                            ├──> LiveStore store (renderer, OPFS)
+Extension sensor ──WS :49871──> ExtensionGateway ──IPC──────┤        │
+                                                            │        ▼ (actuator: diff store vs browser)
+Extension actuator <──────WS :49871 (ActuatorBatch/OpAck)───┘   ActuatorBatch -> extension applies ops
+
+LiveStore store <──sync──> Relay :49872 (eventlog SQLite, pairing token, tailscale-exposed)
+```
+
+- **`apps/desktop`** — Electron app. Main process: ExtensionGateway (pairing, sensor fan-out to renderer, actuator fan-out back, replay buffer), ingest file-watchers. Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, theme) hosting the LiveStore store via a web worker. IPC contract: preload exposes `window.bookmark` (`bookmark:sourceSnapshot`, `bookmark:sensorBatch`, `bookmark:opAck`, `bookmark:extensionStatus` down; `sendSensorBatchAck`, `sendActuatorBatch`, `requestReingest`, `getConfig`, `rotatePairingToken` up).
+- **`apps/extension`** — WXT extension. Sensor watches browser bookmarks → `SensorBatch` frames; actuator applies `ActuatorBatch` ops from the app. Renderer-side echo suppression (store lives in the app).
+- **`apps/relay`** — LiveStore sync backend. Persists `LiveStoreEvent.Global.Encoded` rows in `eventlog_v1{storeId}` SQLite; ascending-seqNum validation, single-transaction push (Semaphore(1) per store), LIMIT 500 pull pages, notify broadcast; pairing-token auth at WS connect.
+- **`packages/schema`** — LiveStore schema: events, tables, materializers, queries, node-id minting (`ids.ts`), tree bridge.
+- **`packages/extension-protocol`** — wire protocol v1 (Effect Schema tagged structs, JSON frames): SensorOp/ActuatorOp unions, `parseFrame`/`encodeFrame`, `contentHashKey`, ports 49871 (extension) / 49872 (relay), `SUPPRESSION_TTL_MS`.
+- **`packages/ingest`** — browser parsers (Chromium/Firefox/Safari), browser-source registry, and `treeDiff` (parsed vs canonical vs mappings vs ledger → LiveStore commits; must be idempotent — second run emits zero events).
+- **`packages/sync`** — custom LiveStore SyncBackend: protocol frames, worker-safe client, server.
+- **`packages/server-core`** — shared Effect layers/services: extension gateway, host sync server, ingest-watch, config, sql, logger.
+
+### Key invariants
+
+- **Mapping-id namespaces must converge**: sensor-path diff uses `${browserClientId}:extension:` prefixes while snapshot path mints `${browser}:${profile}:` — the gateway links `browserClientId` → `(browser, profileAlias)` so one node isn't ingested twice (echo-ledger suppression via `contentHashKey` + TTL is the only other guard).
+- **`docs/implementation-notes.md` pins cross-package contracts** (protocol schemas, diff behavior, IPC channels, sync backend interface). Read it before changing any protocol/schema/sync surface, and update it when contracts change.
+- **Dependency discipline**: `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect`); `@livestore/*` pinned at `0.5.0`; never mix 0.4-era LiveStore packages. `@livestore/peer-deps` is intentionally skipped (duplicate-effect hazard); peers installed manually at root.
+- **`postinstall` runs `scripts/fix-sqlite-abi.sh`** — keep it working when bumping Electron or better-sqlite3.
 
 ## Learning more about Effect
 
-This repository uses the Effect Typescript library.
+This repository uses the Effect TypeScript library.
 
 Before writing any Effect code, first read `node_modules/effect/AGENTS.md` **completely**, and follow the links in the file when required.
 
 If you need to learn more about particular Effect apis and concepts that the guide doesn't cover, search through the source code in `node_modules/effect/src`.
 
+Effect 4 idioms used throughout: `Effect.gen`, `Effect.fn('name')`, `Context.Service` for services, `Schema.TaggedError` for errors, `Layer.effect`/`Layer.succeed`, `Effect.catchTag`/`catchTags`.
+
 ## LiveStore
 
-This repository uses LiveStore 0.5.x (Effect 4 cohort). Vendored docs live in `docs/third-party/livestore/`; the shipped copy inside the installed package is authoritative (`node_modules/@livestore/livestore/docs`). Never mix 0.4-era packages; `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect` to verify).
+This repository uses LiveStore 0.5.x (Effect 4 cohort). Vendored docs live in `docs/third-party/livestore/`; the shipped copy inside the installed package is authoritative (`node_modules/@livestore/livestore/docs`). Canonical examples: `node_modules/@livestore/common/src/__tests__/fixture.ts`. Devtools plugin is sponsor-gated — the app must work without it.
+
+## Lint/quality rules enforced by Ultracite
+
+- **Object keys MUST be alphabetically sorted** (sort-keys); **no barrel-file index re-exports** (use package.json exports maps to concrete files); interface over type for object types; no non-null assertions; no explicit `any` (use `unknown` + narrow); arrow functions; no bitwise except hash code (needs oxlint-disable comment); regex needs `u` flag + named groups; `Effect.log` in Effect code, `console.log` only in Electron main where unavoidable; tests import from `vitest` or `@effect/vitest`.
 
 This project uses **Ultracite**, a zero-config preset that enforces strict code quality standards through automated formatting and linting.
 

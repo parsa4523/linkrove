@@ -5,7 +5,7 @@
 // ingest pipeline.
 import { newId } from "@bookmark/schema/ids";
 import { events } from "@bookmark/schema/livestore/events";
-import { appendOrderKey, orderKeyBetween } from "@bookmark/schema/order";
+import { appendOrderKey } from "@bookmark/schema/order";
 import {
   bookmarks as bookmarkQueries,
   sources as sourceQueries,
@@ -16,17 +16,17 @@ import type { ReactNode } from "react";
 
 import { AddBookmarkDialog } from "./features/bookmarks/add-bookmark-dialog";
 import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
-import type {
-  BreadcrumbEntry,
-  ReorderIntent,
-} from "./features/bookmarks/bookmark-grid";
+import type { BreadcrumbEntry } from "./features/bookmarks/bookmark-grid";
+import { BookmarkDndContext } from "./features/bookmarks/dnd-context";
 import { EditBookmarkDialog } from "./features/bookmarks/edit-bookmark-dialog";
-import {
-  buildFolderTree,
-  descendantIdsOf,
-  FolderTree,
-} from "./features/bookmarks/folder-tree";
+import { buildFolderTree, FolderTree } from "./features/bookmarks/folder-tree";
 import type { TreeNodeRow } from "./features/bookmarks/folder-tree";
+import {
+  descendantIdsOf,
+  planMove,
+  planReorder,
+} from "./features/bookmarks/move-rules";
+import type { ReorderIntent } from "./features/bookmarks/move-rules";
 import { MoveToDialog } from "./features/bookmarks/move-to-dialog";
 import { CommandPalette } from "./features/command/command-palette";
 import { SourcesPanel } from "./features/settings/sources-panel";
@@ -326,76 +326,43 @@ export default function App() {
   };
 
   // nodeMoved un-trashes, so trashed rows must never be moved; drops onto the
-  // node's own subtree are rejected too.
+  // node's own subtree are rejected too (guards live in move-rules.planMove).
   const moveNode = (nodeId: string, folderId: string | null): void => {
-    const rowsById = new Map(allRows.map((row) => [row.id, row]));
-    const node = rowsById.get(nodeId);
-    if (node === undefined || node.deletedAt !== null) {
+    const plan = planMove({ folderId, nodeId, rows: allRows });
+    if (plan === null) {
       return;
     }
-    if (node.parentId === folderId) {
-      return;
-    }
-    if (folderId !== null && descendantIdsOf(allRows, nodeId).has(folderId)) {
-      return;
-    }
-    const siblingKeys = allRows
-      .filter((row) => row.parentId === folderId && row.id !== nodeId)
-      .map((row) => row.orderKey);
     store.commit(
       events.nodeMoved({
         happenedAt: new Date(),
-        nodeId,
-        orderKey: appendOrderKey(siblingKeys),
-        parentId: folderId,
+        nodeId: plan.draggedId,
+        orderKey: plan.orderKey,
+        parentId: plan.parentId,
       })
     );
     pushToTargets([nodeId]);
   };
 
   const reorder = (intent: ReorderIntent): void => {
-    const { draggedId, hoverId, placeBefore } = intent;
-    const rowsById = new Map(allRows.map((row) => [row.id, row]));
-    const dragged = rowsById.get(draggedId);
-    const hover = rowsById.get(hoverId);
-    if (dragged === undefined || hover === undefined) {
-      return;
-    }
-    if (dragged.parentId !== hover.parentId) {
-      return;
-    }
-    const siblings = allRows
-      .filter(
-        (row) => row.parentId === dragged.parentId && row.id !== draggedId
-      )
-      .toSorted((a, b) => (a.orderKey < b.orderKey ? -1 : 1));
-    const hoverIndex = siblings.findIndex((row) => row.id === hoverId);
-    if (hoverIndex === -1) {
-      return;
-    }
-    const afterNode = placeBefore
-      ? siblings[hoverIndex - 1]
-      : siblings[hoverIndex];
-    const beforeNode = placeBefore
-      ? siblings[hoverIndex]
-      : siblings[hoverIndex + 1];
-    const orderKey = orderKeyBetween(
-      afterNode?.orderKey ?? null,
-      beforeNode?.orderKey ?? null
-    );
-    if (orderKey === dragged.orderKey) {
+    const plan = planReorder({
+      draggedId: intent.draggedId,
+      hoverId: intent.hoverId,
+      placeBefore: intent.placeBefore,
+      rows: allRows,
+    });
+    if (plan === null) {
       return;
     }
     store.commit(
       events.nodeMoved({
         happenedAt: new Date(),
-        nodeId: draggedId,
-        orderKey,
-        parentId: dragged.parentId,
+        nodeId: plan.draggedId,
+        orderKey: plan.orderKey,
+        parentId: plan.parentId,
       })
     );
     for (const target of actuatorTargets) {
-      pushFolderOrder(store, target, dragged.parentId);
+      pushFolderOrder(store, target, plan.parentId);
     }
   };
 
@@ -486,51 +453,51 @@ export default function App() {
         </div>
       </header>
       <div className="flex min-h-0 flex-1">
-        <aside className="border-line w-52 shrink-0 overflow-auto border-r px-2 py-3">
-          <FolderTree
-            activeFolderId={currentFolderId}
-            nodes={folders}
-            onCreateFolder={createFolder}
-            onDropNode={moveNode}
-            onRenameFolder={renameFolder}
-            onSelect={setCurrentFolderId}
-          />
-          <TagSection
-            activeTagId={activeTagId}
-            onDeleteTag={deleteTag}
-            onRenameTag={renameTag}
-            onSelectTag={setActiveTagId}
-            rows={tagRows}
-          />
-        </aside>
-        {mainView === "bookmarks" ? (
-          <BookmarkGrid
-            activeTag={activeTag}
-            breadcrumb={breadcrumb}
-            currentFolderId={currentFolderId}
-            onClearTag={() => {
-              setActiveTagId(null);
-            }}
-            onEdit={(nodeId) => {
-              setEditNodeId(nodeId);
-            }}
-            onEditTags={(nodeId) => {
-              setTagPickerNodeId(nodeId);
-            }}
-            onMoveTo={(nodeId) => {
-              setMoveToNodeId(nodeId);
-            }}
-            onNavigateFolder={setCurrentFolderId}
-            onReorder={reorder}
-            onRestore={restoreNode}
-            onTrash={trashNode}
-          />
-        ) : (
-          <main className="flex min-w-0 flex-1 flex-col gap-8 overflow-auto p-6">
-            <SourcesPanel />
-            <SyncPanel />
-          </main>
-        )}
+        <BookmarkDndContext onMoveNode={moveNode} onReorder={reorder}>
+          <aside className="border-line w-52 shrink-0 overflow-auto border-r px-2 py-3">
+            <FolderTree
+              activeFolderId={currentFolderId}
+              nodes={folders}
+              onCreateFolder={createFolder}
+              onRenameFolder={renameFolder}
+              onSelect={setCurrentFolderId}
+            />
+            <TagSection
+              activeTagId={activeTagId}
+              onDeleteTag={deleteTag}
+              onRenameTag={renameTag}
+              onSelectTag={setActiveTagId}
+              rows={tagRows}
+            />
+          </aside>
+          {mainView === "bookmarks" ? (
+            <BookmarkGrid
+              activeTag={activeTag}
+              breadcrumb={breadcrumb}
+              currentFolderId={currentFolderId}
+              onClearTag={() => {
+                setActiveTagId(null);
+              }}
+              onEdit={(nodeId) => {
+                setEditNodeId(nodeId);
+              }}
+              onEditTags={(nodeId) => {
+                setTagPickerNodeId(nodeId);
+              }}
+              onMoveTo={(nodeId) => {
+                setMoveToNodeId(nodeId);
+              }}
+              onNavigateFolder={setCurrentFolderId}
+              onRestore={restoreNode}
+              onTrash={trashNode}
+            />
+          ) : (
+            <main className="flex min-w-0 flex-1 flex-col gap-8 overflow-auto p-6">
+              <SourcesPanel />
+              <SyncPanel />
+            </main>
+          )}
+        </BookmarkDndContext>
       </div>
       <nav
         aria-label="Dock"

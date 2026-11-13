@@ -1,12 +1,12 @@
 // Sidebar folder tree: rows with inline create (header +) and rename (hover
-// pencil); rows and the root are drop targets for cards dragged out of the
-// grid (gated on the NODE_MIME payload + descendant filtering). Selection and
-// commits happen in App (tag-section ownership pattern); this component owns
-// only its inline-editor state.
-import type { DragEvent } from "react";
+// pencil); rows and the root are pointer-only drop targets for cards dragged
+// out of the grid (dnd-kit useDroppable; keyboard moves go through
+// MoveToDialog). Selection and commits happen in App (tag-section ownership
+// pattern); this component owns only its inline-editor state.
+import { useDroppable } from "@dnd-kit/core";
 import { useState } from "react";
 
-import { hasDragNode, readDragNode } from "../../lib/dnd";
+import { folderDroppableId, ROOT_DROPPABLE_ID } from "./dnd-context";
 
 export interface TreeNodeRow {
   id: string;
@@ -21,37 +21,6 @@ export interface FolderNode {
   id: string;
   title: string;
 }
-
-/** Ids of the node's whole subtree (including itself). */
-export const descendantIdsOf = (
-  rows: readonly TreeNodeRow[],
-  nodeId: string
-): Set<string> => {
-  const childrenByParent = new Map<string, string[]>();
-  for (const row of rows) {
-    if (row.parentId === null) {
-      continue;
-    }
-    const children = childrenByParent.get(row.parentId) ?? [];
-    children.push(row.id);
-    childrenByParent.set(row.parentId, children);
-  }
-  const result = new Set<string>([nodeId]);
-  const stack = [nodeId];
-  while (stack.length > 0) {
-    const current = stack.pop();
-    if (current === undefined) {
-      break;
-    }
-    for (const child of childrenByParent.get(current) ?? []) {
-      if (!result.has(child)) {
-        result.add(child);
-        stack.push(child);
-      }
-    }
-  }
-  return result;
-};
 
 const FolderGlyph = ({ className }: { className?: string }) => (
   <svg
@@ -118,51 +87,27 @@ const ROW_CLASS =
 const folderTitleOf = (title: string): string =>
   title === "" ? "Untitled" : title;
 
-interface DropHooks {
-  dropping: boolean;
-  props: {
-    onDragLeave: () => void;
-    onDragOver: (event: DragEvent) => void;
-    onDrop: (event: DragEvent) => void;
-  };
-}
-
-/** Shared dragover/drop behavior for the root row and folder rows. */
+/** dnd-kit drop target for one tree row (isOver drives the highlight — no
+ * more per-row dragleave flicker). */
 const useDropTarget = (
-  folderId: string | null,
-  onDrop: (nodeId: string, folderId: string | null) => void
-): DropHooks => {
-  const [dropping, setDropping] = useState(false);
-  return {
-    dropping,
-    props: {
-      onDragLeave: () => {
-        setDropping(false);
-      },
-      onDragOver: (event) => {
-        if (!hasDragNode(event)) {
-          return;
-        }
-        event.preventDefault();
-        setDropping(true);
-      },
-      onDrop: (event) => {
-        event.preventDefault();
-        setDropping(false);
-        const nodeId = readDragNode(event);
-        if (nodeId !== null) {
-          onDrop(nodeId, folderId);
-        }
-      },
+  folderId: string | null
+): {
+  readonly dropping: boolean;
+  readonly ref: (node: HTMLElement | null) => void;
+} => {
+  const { isOver, setNodeRef } = useDroppable({
+    data: {
+      nodeId: folderId ?? "",
+      type: folderId === null ? "root" : "folder",
     },
-  };
+    id: folderId === null ? ROOT_DROPPABLE_ID : folderDroppableId(folderId),
+  });
+  return { dropping: isOver, ref: setNodeRef };
 };
-
 interface FolderBranchProps {
   activeFolderId: string | null;
   depth: number;
   node: FolderNode;
-  onDropNode: (nodeId: string, folderId: string | null) => void;
   onRename: (folderId: string, title: string) => void;
   onSelect: (folderId: string | null) => void;
 }
@@ -171,12 +116,11 @@ const FolderBranch = ({
   activeFolderId,
   depth,
   node,
-  onDropNode,
   onRename,
   onSelect,
 }: FolderBranchProps) => {
   const active = activeFolderId === node.id;
-  const { dropping, props: dropProps } = useDropTarget(node.id, onDropNode);
+  const { dropping, ref } = useDropTarget(node.id);
   const [draft, setDraft] = useState("");
   const [renaming, setRenaming] = useState(false);
 
@@ -219,7 +163,7 @@ const FolderBranch = ({
     <>
       <div
         className={`group relative${dropping ? " bg-surface-muted rounded-lg ring-2 ring-teal-400" : ""}`}
-        {...dropProps}
+        ref={ref}
       >
         <button
           className={`${ROW_CLASS} ${active ? "bg-surface-muted text-ink font-medium" : "text-ink-soft hover:bg-surface-muted/60"} group-hover:pr-10`}
@@ -253,7 +197,6 @@ const FolderBranch = ({
           depth={depth + 1}
           key={child.id}
           node={child}
-          onDropNode={onDropNode}
           onRename={onRename}
           onSelect={onSelect}
         />
@@ -266,7 +209,6 @@ interface FolderTreeProps {
   activeFolderId: string | null;
   nodes: FolderNode[];
   onCreateFolder: (title: string) => void;
-  onDropNode: (nodeId: string, folderId: string | null) => void;
   onRenameFolder: (folderId: string, title: string) => void;
   onSelect: (folderId: string | null) => void;
 }
@@ -275,11 +217,10 @@ export const FolderTree = ({
   activeFolderId,
   nodes,
   onCreateFolder,
-  onDropNode,
   onRenameFolder,
   onSelect,
 }: FolderTreeProps) => {
-  const rootDrop = useDropTarget(null, onDropNode);
+  const rootDrop = useDropTarget(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
 
@@ -337,7 +278,7 @@ export const FolderTree = ({
       ) : null}
       <div
         className={`group relative${rootDrop.dropping ? " bg-surface-muted rounded-lg ring-2 ring-teal-400" : ""}`}
-        {...rootDrop.props}
+        ref={rootDrop.ref}
       >
         <button
           className={`${ROW_CLASS} px-2 ${activeFolderId === null ? "bg-surface-muted text-ink font-medium" : "text-ink-soft hover:bg-surface-muted/60"}`}
@@ -363,7 +304,6 @@ export const FolderTree = ({
           depth={1}
           key={node.id}
           node={node}
-          onDropNode={onDropNode}
           onRename={onRenameFolder}
           onSelect={onSelect}
         />

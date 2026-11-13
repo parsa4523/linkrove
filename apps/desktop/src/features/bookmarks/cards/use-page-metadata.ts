@@ -1,16 +1,18 @@
-// OG-image loader: asks the main process (via the IPC bridge) to extract a
-// bookmark URL's social preview image. Results and in-flight requests are
-// module-cached so a grid of many cards dedupes; a tiny task queue caps
-// concurrent fetches. Plain-browser dev (bridge stub) resolves null and cards
-// fall back to their gradient art.
+// Page-metadata loader: asks the main process (via the IPC bridge) to fetch
+// + extract a bookmark URL's page metadata (title/description/image/logo).
+// Results and in-flight requests are module-cached so a grid of many cards
+// dedupes; a tiny task queue caps concurrent fetches. Plain-browser dev
+// (bridge stub) resolves null and cards fall back to their gradient art.
+// SQLite persistence lives in the main process (page_metadata, 7-day TTL).
+import type { PageMetadata } from "@bookmark/extension-protocol";
 import { useEffect, useState } from "react";
 
 import { bookmarkBridge } from "../../../lib/bridge";
 
 const MAX_CONCURRENT = 6;
 
-const cache = new Map<string, string | null>();
-const inFlight = new Map<string, Promise<string | null>>();
+const cache = new Map<string, PageMetadata | null>();
+const inFlight = new Map<string, Promise<PageMetadata | null>>();
 const queue: (() => void)[] = [];
 let active = 0;
 
@@ -27,12 +29,12 @@ const startNext = (): void => {
   void next();
 };
 
-const fetchAndCache = async (url: string): Promise<string | null> => {
+const fetchAndCache = async (url: string): Promise<PageMetadata | null> => {
   active += 1;
   try {
-    const image = await bookmarkBridge().fetchOgImage(url);
-    cache.set(url, image);
-    return image;
+    const metadata = await bookmarkBridge().fetchPageMetadata(url);
+    cache.set(url, metadata);
+    return metadata;
   } catch {
     cache.set(url, null);
     return null;
@@ -43,7 +45,7 @@ const fetchAndCache = async (url: string): Promise<string | null> => {
 };
 
 /** fetchAndCache + inFlight cleanup once settled. */
-const trackFetch = async (url: string): Promise<string | null> => {
+const trackFetch = async (url: string): Promise<PageMetadata | null> => {
   try {
     return await fetchAndCache(url);
   } finally {
@@ -51,7 +53,7 @@ const trackFetch = async (url: string): Promise<string | null> => {
   }
 };
 
-const loadOgImage = (url: string): Promise<string | null> => {
+const loadPageMetadata = (url: string): Promise<PageMetadata | null> => {
   const cached = cache.get(url);
   if (cached !== undefined) {
     return Promise.resolve(cached);
@@ -63,7 +65,7 @@ const loadOgImage = (url: string): Promise<string | null> => {
   if (active >= MAX_CONCURRENT) {
     // Deferred behind the queue; the executor only schedules, never awaits.
     // oxlint-disable-next-line avoid-new
-    const deferred = new Promise<string | null>((resolve) => {
+    const deferred = new Promise<PageMetadata | null>((resolve) => {
       queue.push(async () => {
         resolve(await fetchAndCache(url));
       });
@@ -76,27 +78,27 @@ const loadOgImage = (url: string): Promise<string | null> => {
   return promise;
 };
 
-/** Resolves the URL's og:image (null while loading / none found / offline). */
-export const useOgImage = (url: string | null): string | null => {
-  const [image, setImage] = useState<string | null>(() =>
+/** Resolves the URL's page metadata (null while loading / offline / none). */
+export const usePageMetadata = (url: string | null): PageMetadata | null => {
+  const [metadata, setMetadata] = useState<PageMetadata | null>(() =>
     url === null ? null : (cache.get(url) ?? null)
   );
 
   useEffect(() => {
     if (url === null) {
-      setImage(null);
+      setMetadata(null);
       return;
     }
     const cached = cache.get(url);
     if (cached !== undefined) {
-      setImage(cached);
+      setMetadata(cached);
       return;
     }
     let cancelled = false;
     const apply = async (): Promise<void> => {
-      const resolved = await loadOgImage(url);
+      const resolved = await loadPageMetadata(url);
       if (cancelled === false) {
-        setImage(resolved);
+        setMetadata(resolved);
       }
     };
     void apply();
@@ -105,5 +107,5 @@ export const useOgImage = (url: string | null): string | null => {
     };
   }, [url]);
 
-  return image;
+  return metadata;
 };

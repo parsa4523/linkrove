@@ -1,9 +1,14 @@
-// SqliteCore tests: meta kv, eventlog insert/head/pagination, driver surface —
-// all against an in-memory better-sqlite3 database.
+// SqliteCore tests: meta kv, eventlog insert/head/pagination, page-metadata
+// cache, driver surface — all against an in-memory better-sqlite3 database.
+import type { PageMetadata } from "@bookmark/extension-protocol";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 
-import { eventlogTableName, makeSqliteCore } from "./sql.ts";
+import {
+  eventlogTableName,
+  makeSqliteCore,
+  PAGE_METADATA_TTL_MS,
+} from "./sql.ts";
 import type { RelayEventRow, SqliteCore } from "./sql.ts";
 
 const makeCore = (): SqliteCore => makeSqliteCore(new Database(":memory:"));
@@ -109,5 +114,78 @@ describe("makeSqliteCore", () => {
     expect(rows[0]?.value).toBe("v");
     const statement = driver.prepare("SELECT value FROM meta WHERE key = ?");
     expect(statement.get("k")?.value).toBe("v");
+  });
+
+  describe("page metadata cache", () => {
+    const meta: PageMetadata = {
+      description: "A spec-compliant renderer",
+      image: "https://example.com/cover.png",
+      logo: "https://example.com/icon.png",
+      title: "Example",
+    };
+    const NOW = 1_700_000_000_000;
+
+    it("roundtrips a row", () => {
+      const core = makeCore();
+      core.init();
+      expect(core.pageMetadataGet("https://example.com", NOW)).toBeNull();
+      core.pageMetadataSet("https://example.com", meta, NOW);
+      expect(core.pageMetadataGet("https://example.com", NOW)).toEqual({
+        description: "A spec-compliant renderer",
+        fetchedAt: NOW,
+        image: "https://example.com/cover.png",
+        logo: "https://example.com/icon.png",
+        title: "Example",
+      });
+    });
+
+    it("returns null for stale rows (lazy TTL expiry)", () => {
+      const core = makeCore();
+      core.init();
+      core.pageMetadataSet("https://example.com", meta, NOW);
+      expect(
+        core.pageMetadataGet("https://example.com", NOW + PAGE_METADATA_TTL_MS)
+      ).toBeNull();
+      // Just inside the TTL still hits.
+      expect(
+        core.pageMetadataGet(
+          "https://example.com",
+          NOW + PAGE_METADATA_TTL_MS - 1
+        )
+      ).not.toBeNull();
+    });
+
+    it("upserts overwrite fetchedAt and fields", () => {
+      const core = makeCore();
+      core.init();
+      core.pageMetadataSet("https://example.com", meta, NOW);
+      const fresh: PageMetadata = {
+        description: null,
+        image: null,
+        logo: null,
+        title: "Renamed",
+      };
+      core.pageMetadataSet("https://example.com", fresh, NOW + 1000);
+      expect(core.pageMetadataGet("https://example.com", NOW + 1000)).toEqual({
+        description: null,
+        fetchedAt: NOW + 1000,
+        image: null,
+        logo: null,
+        title: "Renamed",
+      });
+    });
+
+    it("caches all-null (negative) rows so bot walls stop refetching", () => {
+      const core = makeCore();
+      core.init();
+      core.pageMetadataSet(
+        "https://walled.example.com",
+        { description: null, image: null, logo: null, title: null },
+        NOW
+      );
+      expect(
+        core.pageMetadataGet("https://walled.example.com", NOW)
+      ).not.toBeNull();
+    });
   });
 });

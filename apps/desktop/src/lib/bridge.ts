@@ -5,6 +5,7 @@
 import type {
   ActuatorBatch,
   OpAck,
+  PageMetadata,
   SensorBatch,
   SensorBatchAck,
 } from "@bookmark/extension-protocol";
@@ -42,7 +43,7 @@ export interface ExtensionStatus {
 export type Unsubscribe = () => void;
 
 export interface BookmarkBridge {
-  fetchOgImage: (url: string) => Promise<string | null>;
+  fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   getConfig: () => Promise<BridgeConfig>;
   onExtensionStatus: (
     handler: (status: ExtensionStatus) => void
@@ -62,7 +63,7 @@ export interface BookmarkBridge {
 const noop: Unsubscribe = () => {};
 
 const devStub: BookmarkBridge = {
-  fetchOgImage: () => Promise.resolve(null),
+  fetchPageMetadata: () => Promise.resolve(null),
   getConfig: () =>
     Promise.resolve({
       deviceName: "browser-dev",
@@ -82,7 +83,7 @@ const devStub: BookmarkBridge = {
 };
 
 const BRIDGE_METHODS = [
-  "fetchOgImage",
+  "fetchPageMetadata",
   "getConfig",
   "onExtensionStatus",
   "onOpAck",
