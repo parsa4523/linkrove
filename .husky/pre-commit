@@ -18,9 +18,19 @@ else
   fi
 
   # Run the fixer on the staged files, capturing the exit code so we can
-  # still re-stage and report
+  # still re-stage and report. Symlinks are skipped: they have no content to
+  # fix and ultracite exits 1 ("No files found to lint") on symlink paths.
   FORMAT_EXIT_CODE=0
-  git diff --cached --name-only -z --diff-filter=ACMR | xargs -0 bunx ultracite fix || FORMAT_EXIT_CODE=$?
+  FORMAT_FILES=$(mktemp)
+  git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r file; do
+    if [ -n "$file" ] && [ -f "$file" ] && [ ! -L "$file" ]; then
+      printf '%s\0' "$file" >> "$FORMAT_FILES"
+    fi
+  done
+  if [ -s "$FORMAT_FILES" ]; then
+    xargs -0 bunx ultracite fix < "$FORMAT_FILES" || FORMAT_EXIT_CODE=$?
+  fi
+  rm -f "$FORMAT_FILES"
 
   # Re-stage the fully staged files; staging the others would add their
   # unstaged changes to the commit
