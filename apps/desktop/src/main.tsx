@@ -12,6 +12,15 @@ import "@fontsource-variable/schibsted-grotesk";
 
 import "./index.css";
 
+// macOS vibrancy (electron/main/lifecycle.ts) needs a transparent page
+// backdrop; Electron-on-mac only — plain browsers keep the opaque canvas.
+if (
+  navigator.userAgent.includes("Electron") &&
+  navigator.userAgent.includes("Mac OS X")
+) {
+  document.documentElement.classList.add("vibrancy");
+}
+
 const Root = ({ onReset }: { onReset: () => void }): ReactNode => {
   const [storeRegistry] = useState(() => new StoreRegistry());
   return (

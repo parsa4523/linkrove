@@ -172,6 +172,9 @@ export interface BookmarkPreload {
   readonly rotatePairingToken: () => Promise<string>;
   readonly sendActuatorBatch: (batch: ActuatorBatch) => Promise<void>;
   readonly sendSensorBatchAck: (ack: SensorBatchAck) => Promise<void>;
+  readonly setThemeSource: (
+    theme: "dark" | "light" | "system"
+  ) => Promise<void>;
 }
 
 const CHANNELS = {
@@ -184,6 +187,7 @@ const CHANNELS = {
   sendActuatorBatch: "bookmark:sendActuatorBatch",
   sendSensorBatchAck: "bookmark:sendSensorBatchAck",
   sensorBatch: "bookmark:sensorBatch",
+  setThemeSource: "bookmark:setThemeSource",
   sourceSnapshot: "bookmark:sourceSnapshot",
 } as const;
 
@@ -220,6 +224,8 @@ const api: BookmarkPreload = {
     ipcRenderer.invoke(CHANNELS.sendActuatorBatch, batch) as Promise<void>,
   sendSensorBatchAck: (ack) =>
     ipcRenderer.invoke(CHANNELS.sendSensorBatchAck, ack) as Promise<void>,
+  setThemeSource: (theme) =>
+    ipcRenderer.invoke(CHANNELS.setThemeSource, theme) as Promise<void>,
 };
 
 contextBridge.exposeInMainWorld("bookmark", api);

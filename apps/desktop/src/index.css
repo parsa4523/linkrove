@@ -58,6 +58,11 @@
     color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
   }
+  /* macOS vibrancy (lifecycle.ts): the native blur is the backdrop, so the
+   * page must not paint canvas over it — class set in main.tsx. */
+  html.vibrancy body {
+    background-color: transparent;
+  }
 }
 
 /*

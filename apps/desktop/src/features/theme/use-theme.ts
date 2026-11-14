@@ -5,6 +5,7 @@
 import { tables } from "@bookmark/schema/livestore/tables";
 import { useEffect } from "react";
 
+import { bookmarkBridge } from "../../lib/bridge";
 import { useAppStore } from "../../livestore/store";
 
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
@@ -36,6 +37,9 @@ export const useTheme = (): {
       root.style.colorScheme = dark ? "dark" : "light";
     };
     apply();
+    // Native vibrancy materials follow the OS appearance; forward the app
+    // theme so the main process pins nativeTheme to match (lifecycle.ts).
+    void bookmarkBridge().setThemeSource(theme);
     media.addEventListener("change", apply);
     return () => {
       media.removeEventListener("change", apply);

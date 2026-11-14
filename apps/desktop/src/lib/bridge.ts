@@ -57,6 +57,7 @@ export interface BookmarkBridge {
   rotatePairingToken: () => Promise<string>;
   sendActuatorBatch: (batch: ActuatorBatchMessage) => Promise<void>;
   sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
+  setThemeSource: (theme: "dark" | "light" | "system") => Promise<void>;
 }
 
 // oxlint-disable-next-line no-empty-function -- intentional no-op unsubscribe (dev stub)
@@ -80,6 +81,7 @@ const devStub: BookmarkBridge = {
   rotatePairingToken: () => Promise.resolve(""),
   sendActuatorBatch: () => Promise.resolve(),
   sendSensorBatchAck: () => Promise.resolve(),
+  setThemeSource: () => Promise.resolve(),
 };
 
 const BRIDGE_METHODS = [
@@ -93,6 +95,7 @@ const BRIDGE_METHODS = [
   "rotatePairingToken",
   "sendActuatorBatch",
   "sendSensorBatchAck",
+  "setThemeSource",
 ] as const;
 
 const isBookmarkBridge = (value: unknown): value is BookmarkBridge => {

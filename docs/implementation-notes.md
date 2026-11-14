@@ -78,6 +78,7 @@ Cohort: `effect@4.0.6` (single copy repo-wide), `@livestore/*@0.5.0`.
   - `requestReingest(sourceId: string)`
   - `getConfig(): { deviceName, hasPairingToken, extensionPort, relayEnabled, relayPort }`
   - `rotatePairingToken(): string`
+  - `setThemeSource(theme: 'dark' | 'light' | 'system')` — pins Electron `nativeTheme.themeSource` to the in-app theme so macOS vibrancy materials (sidebar blur) follow the app theme, not the OS. Ignored on payloads outside the union; stub resolves in plain-browser dev.
   - `fetchPageMetadata(url): Promise<PageMetadata | null>` — full page metadata `{ title, description, image, logo }` (all nullable strings; payload type `PageMetadata` in `@bookmark/extension-protocol`). Extracted in main via metascraper (`metascraper-description/image/logo-favicon({ google: false })/title` — Google favicon API disabled: bookmarked domains must not leak to google.com). Persisted in relay.db `page_metadata` (url PK; 7-day TTL, lazy expiry; negative all-null rows cached so bot-walled sites stop refetch storms). `null` only on invalid input; valid URLs always resolve a (possibly all-null) PageMetadata. SQLite errors degrade to fetch-without-persistence.
 - Preload exposes `window.bookmark` typed API. ExtensionGateway (main): pairing (token file), fan-out sensorBatch -> all renderer windows + store to replay buffer (keep last 500 batches per client), actuatorBatch -> sockets except originClientId, acks flow back.
 

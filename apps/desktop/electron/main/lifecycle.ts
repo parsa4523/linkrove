@@ -34,6 +34,7 @@ import {
   app,
   ipcMain,
   nativeImage,
+  nativeTheme,
   shell,
 } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
@@ -50,6 +51,7 @@ const CHANNELS = {
   sendActuatorBatch: "bookmark:sendActuatorBatch",
   sendSensorBatchAck: "bookmark:sendSensorBatchAck",
   sensorBatch: "bookmark:sensorBatch",
+  setThemeSource: "bookmark:setThemeSource",
   sourceSnapshot: "bookmark:sourceSnapshot",
 } as const;
 
@@ -102,7 +104,16 @@ export const createWindow = (): void => {
     // titleBarOverlay enables the Window Controls Overlay API, so the
     // renderer can read the traffic-light inset via env(titlebar-area-*).
     ...(process.platform === "darwin"
-      ? { titleBarOverlay: true, titleBarStyle: "hiddenInset" as const }
+      ? {
+          titleBarOverlay: true,
+          titleBarStyle: "hiddenInset" as const,
+          // Native frosted glass behind the page: the sidebar rail is
+          // transparent (html.vibrancy in index.css) so the material shows
+          // through it; the main panel paints opaque on top. "menu" is the
+          // popup-menu material — far more visibly frosted than "sidebar".
+          vibrancy: "menu" as const,
+          visualEffectState: "followWindow" as const,
+        }
       : {}),
     title: "Bookmark",
     webPreferences: {
@@ -343,6 +354,15 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
       })
     )
   );
+
+  // Vibrancy materials follow the native appearance, so the sidebar blur must
+  // track the in-app theme (use-theme.ts), not the OS — otherwise ink tokens
+  // land on the wrong material whenever the two diverge.
+  ipcMain.handle(CHANNELS.setThemeSource, (_event, payload: unknown) => {
+    if (payload === "dark" || payload === "light" || payload === "system") {
+      nativeTheme.themeSource = payload;
+    }
+  });
 };
 
 export const bootstrap = (
