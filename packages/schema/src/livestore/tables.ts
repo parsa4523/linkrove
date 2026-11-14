@@ -9,6 +9,7 @@ export const nodes = State.SQLite.table({
     createdAt: State.SQLite.datetime({ default: new Date(0) }),
     deletedAt: State.SQLite.datetime({ nullable: true }),
     externalId: State.SQLite.text({ nullable: true }),
+    favoritedAt: State.SQLite.datetime({ nullable: true }),
     id: State.SQLite.text({ primaryKey: true }),
     kind: State.SQLite.text({ default: "bookmark" }),
     lastSeenAt: State.SQLite.datetime({ default: new Date(0) }),
@@ -100,6 +101,9 @@ export const ui_prefs = State.SQLite.clientDocument({
     showTrashed: Schema.Boolean,
     sortMode: Schema.Literals(["manual", "title", "url", "recently-added"]),
     theme: Schema.Literals(["system", "light", "dark"]),
+    // optional in the decoder so prefs persisted before this field existed
+    // still decode; writes always include it.
+    viewMode: Schema.optional(Schema.Literals(["grid", "list"])),
   }),
 });
 

@@ -1,0 +1,49 @@
+// AppearancePanel: light / dark / system selector backed by the ui_prefs
+// theme client document (useTheme applies the class + keeps state).
+import { tables } from "@bookmark/schema/livestore/tables";
+
+import { useAppStore } from "../../livestore/store";
+import type { ThemeSetting } from "../theme/use-theme";
+
+const OPTIONS: readonly {
+  readonly label: string;
+  readonly value: ThemeSetting;
+}[] = [
+  { label: "Light", value: "light" },
+  { label: "Dark", value: "dark" },
+  { label: "System", value: "system" },
+];
+
+export const AppearancePanel = () => {
+  const store = useAppStore();
+  const [prefs, setPrefs] = store.useClientDocument(tables.ui_prefs);
+  const current = prefs.theme;
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="font-display text-ink text-sm font-semibold">
+        Appearance
+      </h2>
+      <div className="border-line bg-surface flex w-fit items-center gap-1 rounded-full border p-1">
+        {OPTIONS.map((option) => (
+          <button
+            className={`rounded-full px-3.5 py-1.5 text-xs font-medium ${
+              option.value === current
+                ? "bg-ink text-canvas"
+                : "text-ink-2 hover:bg-ink/5"
+            }`}
+            key={option.value}
+            onClick={() => {
+              setPrefs((previous) => ({
+                ...previous,
+                theme: option.value,
+              }));
+            }}
+            type="button"
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+};

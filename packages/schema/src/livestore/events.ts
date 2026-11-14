@@ -45,6 +45,14 @@ export const events = {
       removedAt: Schema.NullOr(DateArg),
     }),
   }),
+  nodeFavoriteSet: Events.synced({
+    name: "v1.nodeFavoriteSet",
+    schema: Schema.Struct({
+      favorited: Schema.Boolean,
+      happenedAt: DateArg,
+      nodeId: Schema.String,
+    }),
+  }),
   nodeMoved: Events.synced({
     name: "v1.nodeMoved",
     schema: Schema.Struct({

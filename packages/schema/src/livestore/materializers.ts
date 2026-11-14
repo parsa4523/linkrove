@@ -48,6 +48,11 @@ export const materializers = State.SQLite.materializers(events, {
       .onConflict("id", "replace"),
   ],
 
+  "v1.nodeFavoriteSet": (args) =>
+    nodes
+      .update({ favoritedAt: args.favorited ? args.happenedAt : null })
+      .where({ id: args.nodeId }),
+
   "v1.nodeMoved": (args) =>
     nodes
       .update({

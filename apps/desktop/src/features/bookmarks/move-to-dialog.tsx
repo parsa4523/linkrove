@@ -5,8 +5,8 @@ import { useMemo } from "react";
 
 import { useAppStore } from "../../livestore/store";
 import { ModalOverlay } from "../../ui/modal-overlay";
-import { buildFolderTree } from "./folder-tree";
-import type { FolderNode } from "./folder-tree";
+import { buildFolderTree } from "./folder-model";
+import type { FolderNode } from "./folder-model";
 import { descendantIdsOf } from "./move-rules";
 
 interface MoveToDialogProps {

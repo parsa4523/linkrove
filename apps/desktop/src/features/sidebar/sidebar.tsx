@@ -1,0 +1,87 @@
+// Sidebar: the design's left rail — drag strip (traffic lights), wordmark,
+// ⌘K search row, Library / Folders / Browsers / Tags sections and the sync +
+// user footer. 232px, transparent over the canvas.
+import { SearchGlyph } from "../bookmarks/glyphs";
+import type { TagRow } from "../tags/tag-cloud";
+import { TagCloud } from "../tags/tag-cloud";
+import type { BrowserSourceRow } from "./browser-section";
+import { BrowserSection } from "./browser-section";
+import type { SidebarFolder } from "./folder-section";
+import { FolderSection } from "./folder-section";
+import type { LibraryCounts, LibraryView } from "./library-section";
+import { LibrarySection } from "./library-section";
+import { SidebarFooter } from "./sidebar-footer";
+
+interface SidebarProps {
+  readonly activeFolderId: string | null;
+  readonly activeTagId: string | null;
+  readonly activeView: LibraryView;
+  readonly counts: LibraryCounts;
+  readonly deviceName: string | null;
+  readonly folders: SidebarFolder[];
+  readonly onCreateFolder: (parentId: string | null, title: string) => void;
+  readonly onDeleteTag: (tagId: string) => void;
+  readonly onOpenPalette: () => void;
+  readonly onOpenSettings: () => void;
+  readonly onRenameFolder: (folderId: string, title: string) => void;
+  readonly onRenameTag: (tagId: string, name: string) => void;
+  readonly onSelectFolder: (folderId: string | null) => void;
+  readonly onSelectTag: (tagId: string | null) => void;
+  readonly onSelectView: (view: LibraryView) => void;
+  readonly sourceRows: readonly BrowserSourceRow[];
+  readonly tagRows: readonly TagRow[];
+}
+
+export const Sidebar = (props: SidebarProps) => (
+  <aside className="flex w-58 shrink-0 flex-col overflow-auto pr-3 pb-3 pl-3">
+    <div className="app-drag h-9 shrink-0" />
+    <div className="flex items-baseline gap-1 px-2.5 pb-2.5">
+      <span className="font-display text-ink text-[17px] leading-none font-extrabold tracking-[-0.02em]">
+        Bookmark
+      </span>
+      <span
+        aria-hidden
+        className="size-2 self-center rounded-full"
+        style={{
+          background:
+            "conic-gradient(from 220deg, #F6B73C, #E5484D, #B085F5, #4CC38A, #F6B73C)",
+        }}
+      />
+    </div>
+    <button
+      className="bg-ink/5 text-ink-faint hover:bg-ink/10 app-no-drag rounded-row flex h-[34px] items-center gap-2 px-2.5 text-[13px]"
+      onClick={props.onOpenPalette}
+      type="button"
+    >
+      <SearchGlyph className="size-3.5" />
+      <span className="flex-1 text-left">Search bookmarks…</span>
+      <kbd className="bg-surface text-ink-faint rounded-md px-1.5 py-1 text-[10.5px] font-medium">
+        ⌘K
+      </kbd>
+    </button>
+    <LibrarySection
+      activeView={props.activeView}
+      counts={props.counts}
+      onSelect={props.onSelectView}
+    />
+    <FolderSection
+      activeFolderId={props.activeFolderId}
+      folders={props.folders}
+      onCreateFolder={props.onCreateFolder}
+      onRenameFolder={props.onRenameFolder}
+      onSelectFolder={props.onSelectFolder}
+    />
+    <BrowserSection rows={props.sourceRows} />
+    <TagCloud
+      activeTagId={props.activeTagId}
+      onDeleteTag={props.onDeleteTag}
+      onRenameTag={props.onRenameTag}
+      onSelectTag={props.onSelectTag}
+      rows={props.tagRows}
+    />
+    <SidebarFooter
+      deviceName={props.deviceName}
+      onOpenSettings={props.onOpenSettings}
+    />
+  </aside>
+);

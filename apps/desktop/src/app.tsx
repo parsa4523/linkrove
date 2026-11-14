@@ -1,10 +1,10 @@
-// App shell: light card-grid redesign. Header (drag region) with status dots
-// + push/theme buttons, slim folder sidebar (folder tree + tag browser),
-// masonry BookmarkGrid, floating bottom dock (bookmarks / search / settings)
-// and a + FAB opening the add-bookmark dialog. Wires the IPC bridge to the
-// ingest pipeline.
+// App shell (Doop redesign): transparent sidebar rail over the canvas —
+// wordmark, ⌘K search, Library/Folders/Browsers/Tags sections, sync footer —
+// beside a floating white panel (toolbar + masonry wall or settings). Wires
+// the IPC bridge to the ingest pipeline; dnd spans sidebar + wall.
 import { newId } from "@bookmark/schema/ids";
 import { events } from "@bookmark/schema/livestore/events";
+import { tables } from "@bookmark/schema/livestore/tables";
 import { appendOrderKey } from "@bookmark/schema/order";
 import {
   bookmarks as bookmarkQueries,
@@ -12,15 +12,13 @@ import {
   tags as tagQueries,
 } from "@bookmark/schema/queries";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
 
 import { AddBookmarkDialog } from "./features/bookmarks/add-bookmark-dialog";
 import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
-import type { BreadcrumbEntry } from "./features/bookmarks/bookmark-grid";
+import type { CardRow } from "./features/bookmarks/cards/bookmark-card";
 import { BookmarkDndContext } from "./features/bookmarks/dnd-context";
 import { EditBookmarkDialog } from "./features/bookmarks/edit-bookmark-dialog";
-import { buildFolderTree, FolderTree } from "./features/bookmarks/folder-tree";
-import type { TreeNodeRow } from "./features/bookmarks/folder-tree";
+import { ListView } from "./features/bookmarks/list-view";
 import {
   descendantIdsOf,
   planMove,
@@ -28,13 +26,19 @@ import {
 } from "./features/bookmarks/move-rules";
 import type { ReorderIntent } from "./features/bookmarks/move-rules";
 import { MoveToDialog } from "./features/bookmarks/move-to-dialog";
+import { sortRows } from "./features/bookmarks/sort-rows";
+import type { SortMode } from "./features/bookmarks/sort-rows";
+import { Toolbar } from "./features/bookmarks/toolbar";
 import { CommandPalette } from "./features/command/command-palette";
+import { AppearancePanel } from "./features/settings/appearance-panel";
 import { SourcesPanel } from "./features/settings/sources-panel";
 import { SyncPanel } from "./features/settings/sync-panel";
+import { toneColorOf } from "./features/sidebar/folder-palette";
+import type { SidebarFolder } from "./features/sidebar/folder-section";
+import type { LibraryView } from "./features/sidebar/library-section";
+import { Sidebar } from "./features/sidebar/sidebar";
 import { TagPickerDialog } from "./features/tags/tag-picker-dialog";
-import { TagSection } from "./features/tags/tag-section";
 import { useTheme } from "./features/theme/use-theme";
-import type { ThemeSetting } from "./features/theme/use-theme";
 import {
   flushUnackedBatches,
   handleOpAck,
@@ -56,67 +60,46 @@ type MainView = "bookmarks" | "settings";
 
 const COMMAND_KEY = "k";
 
-const THEME_GLYPH: Record<ThemeSetting, string> = {
-  dark: "☾",
-  light: "☀",
-  system: "◐",
+interface RowLite {
+  readonly id: string;
+  readonly kind: string;
+  readonly parentId: string | null;
+  readonly title: string;
+}
+
+/** Sidebar folder tree with subtree bookmark counts (client-side). */
+const buildFolders = (rows: readonly RowLite[]): SidebarFolder[] => {
+  const byParent = new Map<string, RowLite[]>();
+  for (const row of rows) {
+    if (row.kind !== "folder") {
+      continue;
+    }
+    const key = row.parentId ?? "";
+    const list = byParent.get(key) ?? [];
+    list.push(row);
+    byParent.set(key, list);
+  }
+  const titleById = new Map(rows.map((row) => [row.id, row]));
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (row.kind !== "bookmark") {
+      continue;
+    }
+    let cursor = row.parentId;
+    while (cursor !== null) {
+      counts.set(cursor, (counts.get(cursor) ?? 0) + 1);
+      cursor = titleById.get(cursor)?.parentId ?? null;
+    }
+  }
+  const attach = (parentId: string | null): SidebarFolder[] =>
+    (byParent.get(parentId ?? "") ?? []).map((row) => ({
+      children: attach(row.id),
+      count: counts.get(row.id) ?? 0,
+      id: row.id,
+      title: row.title,
+    }));
+  return attach(null);
 };
-
-const GridGlyph = ({ className }: { className?: string }) => (
-  <svg
-    aria-hidden
-    className={className}
-    fill="currentColor"
-    viewBox="0 0 24 24"
-  >
-    <path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" />
-  </svg>
-);
-
-const PlusGlyph = ({ className }: { className?: string }) => (
-  <svg
-    aria-hidden
-    className={className}
-    fill="none"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeWidth="2"
-    viewBox="0 0 24 24"
-  >
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-);
-
-const SearchGlyph = ({ className }: { className?: string }) => (
-  <svg
-    aria-hidden
-    className={className}
-    fill="none"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeWidth="2"
-    viewBox="0 0 24 24"
-  >
-    <circle cx="11" cy="11" r="6.5" />
-    <path d="m20 20-3.8-3.8" />
-  </svg>
-);
-
-const GearGlyph = ({ className }: { className?: string }) => (
-  <svg
-    aria-hidden
-    className={className}
-    fill="none"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    strokeWidth="1.8"
-    viewBox="0 0 24 24"
-  >
-    <circle cx="12" cy="12" r="3.2" />
-    <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z" />
-  </svg>
-);
 
 const pushTargetOf = (
   sourceId: string
@@ -131,91 +114,51 @@ const pushTargetOf = (
   };
 };
 
-const buildBreadcrumb = (
-  rows: readonly TreeNodeRow[],
-  folderId: string | null
-): BreadcrumbEntry[] => {
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const path: BreadcrumbEntry[] = [];
-  let cursor = folderId;
-  while (cursor !== null) {
-    const row = byId.get(cursor);
-    if (row === undefined) {
-      break;
-    }
-    path.unshift({ id: row.id, title: row.title });
-    cursor = row.parentId;
-  }
-  return [{ id: null, title: "All bookmarks" }, ...path];
-};
-
-interface DockButtonProps {
-  readonly active: boolean;
-  readonly children: ReactNode;
-  readonly label: string;
-  readonly onClick: () => void;
-}
-
-const DockButton = ({ active, children, label, onClick }: DockButtonProps) => (
-  <button
-    aria-label={label}
-    className={`rounded-full p-2.5 transition-colors ${
-      active
-        ? "bg-surface-muted text-ink"
-        : "text-ink-faint hover:bg-surface-muted/60 hover:text-ink"
-    }`}
-    onClick={onClick}
-    title={label}
-    type="button"
-  >
-    {children}
-  </button>
-);
-
 export default function App() {
   const store = useAppStore();
   const treeRows = store.useQuery(bookmarkQueries.tree());
   const allRows = store.useQuery(bookmarkQueries.allIncludingTrashed());
   const sourceRows = store.useQuery(sourceQueries.status());
-  const status = store.useSyncStatus();
   const tagRows = store.useQuery(tagQueries.listWithCounts());
   const usageRows = store.useQuery(tagQueries.usage());
+  const [countsRow] = store.useQuery(bookmarkQueries.libraryCounts());
+  const favoriteRows = store.useQuery(bookmarkQueries.favorites());
+  const [prefs, setPrefs] = store.useClientDocument(tables.ui_prefs);
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [deviceName, setDeviceName] = useState<string | null>(null);
   const [editNodeId, setEditNodeId] = useState<string | null>(null);
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
     connected: 0,
   });
+  const [libraryView, setLibraryView] = useState<LibraryView>("all");
   const [mainView, setMainView] = useState<MainView>("bookmarks");
   const [moveToNodeId, setMoveToNodeId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [tagPickerNodeId, setTagPickerNodeId] = useState<string | null>(null);
-  const folders = useMemo(() => buildFolderTree(treeRows), [treeRows]);
-  const breadcrumb = useMemo(
-    () => buildBreadcrumb(treeRows, currentFolderId),
-    [currentFolderId, treeRows]
+  const folderRows = store.useQuery(bookmarkQueries.inFolder(currentFolderId));
+  const tagFlatRows = store.useQuery(bookmarkQueries.inTag(activeTagId ?? ""));
+  useTheme();
+
+  const folders = useMemo(() => buildFolders(treeRows), [treeRows]);
+  const folderTitles = useMemo(
+    () => new Map(treeRows.map((row) => [row.id, row.title])),
+    [treeRows]
   );
+  const folderNameOf = (folderId: string | null): string => {
+    if (folderId === null) {
+      return "Library";
+    }
+    const title = folderTitles.get(folderId);
+    return title === undefined || title === "" ? "Untitled" : title;
+  };
   const activeTag = useMemo(
     () => tagRows.find((row) => row.tagId === activeTagId) ?? null,
     [activeTagId, tagRows]
   );
-  // Push targets: paired extension sources only — file sources are
-  // read-only mirrors and must never receive actuator batches.
-  const actuatorTargets = useMemo<ActuatorTarget[]>(() => {
-    const targets: ActuatorTarget[] = [];
-    for (const source of sourceRows) {
-      if (!source.enabled) {
-        continue;
-      }
-      const target = pushTargetOf(source.id);
-      if (target !== null && target.profile === SENSOR_PROFILE) {
-        targets.push(target);
-      }
-    }
-    return targets;
-  }, [sourceRows]);
-  const { cycleTheme, theme } = useTheme();
+  const sortMode: SortMode = prefs.sortMode;
+  const viewMode = prefs.viewMode ?? "grid";
 
   // A deleted tag must not keep filtering the grid.
   useEffect(() => {
@@ -237,6 +180,15 @@ export default function App() {
         handleSourceSnapshot(store, snapshot)
       ),
     ];
+    const loadDeviceName = async (): Promise<void> => {
+      try {
+        const config = await bridge.getConfig();
+        setDeviceName(config.deviceName);
+      } catch {
+        // Plain-browser dev: keep the placeholder name.
+      }
+    };
+    void loadDeviceName();
     return () => {
       for (const unsubscribe of unsubscribes) {
         unsubscribe();
@@ -268,6 +220,22 @@ export default function App() {
     prevConnected.current = extensionStatus.connected;
   }, [extensionStatus.connected]);
 
+  // Push targets: paired extension sources only — file sources are
+  // read-only mirrors and must never receive actuator batches.
+  const actuatorTargets = useMemo<ActuatorTarget[]>(() => {
+    const targets: ActuatorTarget[] = [];
+    for (const source of sourceRows) {
+      if (!source.enabled) {
+        continue;
+      }
+      const target = pushTargetOf(source.id);
+      if (target !== null && target.profile === SENSOR_PROFILE) {
+        targets.push(target);
+      }
+    }
+    return targets;
+  }, [sourceRows]);
+
   const pushToTargets = (nodeIds: readonly string[]): void => {
     for (const target of actuatorTargets) {
       pushNodes(store, target, nodeIds);
@@ -297,7 +265,11 @@ export default function App() {
     pushToTargets([args.nodeId]);
   };
 
-  const createFolder = (title: string): void => {
+  const renameFolder = (folderId: string, title: string): void => {
+    commitEdit({ nodeId: folderId, title, url: null });
+  };
+
+  const createFolder = (parentId: string | null, title: string): void => {
     const nodeId = newId("n");
     store.commit(
       events.nodeUpserted({
@@ -307,11 +279,11 @@ export default function App() {
         nodeId,
         orderKey: appendOrderKey(
           treeRows
-            .filter((row) => row.parentId === null)
+            .filter((row) => row.parentId === parentId)
             .map((row) => row.orderKey)
         ),
         originClientId: store.clientId,
-        parentId: null,
+        parentId,
         sourceBrowser: null,
         sourceProfile: null,
         title,
@@ -319,10 +291,6 @@ export default function App() {
       })
     );
     pushToTargets([nodeId]);
-  };
-
-  const renameFolder = (folderId: string, title: string): void => {
-    commitEdit({ nodeId: folderId, title, url: null });
   };
 
   // nodeMoved un-trashes, so trashed rows must never be moved; drops onto the
@@ -395,6 +363,16 @@ export default function App() {
     );
   };
 
+  const toggleFavorite = (nodeId: string, next: boolean): void => {
+    store.commit(
+      events.nodeFavoriteSet({
+        favorited: next,
+        happenedAt: new Date(),
+        nodeId,
+      })
+    );
+  };
+
   const renameTag = (tagId: string, name: string): void => {
     store.commit(events.tagRenamed({ happenedAt: new Date(), name, tagId }));
   };
@@ -410,146 +388,215 @@ export default function App() {
     store.commit(...untagEvents, events.tagTrashed({ happenedAt, tagId }));
   };
 
+  const selectFolder = (folderId: string | null): void => {
+    setCurrentFolderId(folderId);
+    setLibraryView("all");
+    setMainView("bookmarks");
+  };
+  const selectTag = (tagId: string | null): void => {
+    setActiveTagId(tagId);
+    setLibraryView("all");
+    setMainView("bookmarks");
+  };
+  const selectView = (view: LibraryView): void => {
+    setLibraryView(view);
+    setActiveTagId(null);
+    setCurrentFolderId(null);
+    setMainView("bookmarks");
+  };
+
+  // View row selection: archive = trashed everywhere; favorites = flat;
+  // tag = flat tag filter; folder = children; all = every live bookmark.
+  const rawRows: readonly CardRow[] = (() => {
+    if (libraryView === "archive") {
+      return allRows.filter(
+        (row) => row.deletedAt !== null && row.kind !== "folder"
+      );
+    }
+    if (libraryView === "favorites") {
+      return favoriteRows;
+    }
+    if (activeTagId !== null) {
+      return tagFlatRows;
+    }
+    if (currentFolderId !== null) {
+      return folderRows.filter((row) => row.kind !== "folder");
+    }
+    return treeRows.filter((row) => row.kind === "bookmark");
+  })();
+
+  const rows = sortRows(rawRows, sortMode);
+  const counts = {
+    favorited: countsRow?.favorited ?? 0,
+    live: countsRow?.live ?? 0,
+    trashed: countsRow?.trashed ?? 0,
+  };
+  const title = (() => {
+    if (libraryView === "archive") {
+      return "Archived";
+    }
+    if (libraryView === "favorites") {
+      return "Favorites";
+    }
+    if (currentFolderId !== null) {
+      return folderNameOf(currentFolderId);
+    }
+    return "All bookmarks";
+  })();
+
+  const emptyState = (() => {
+    if (libraryView === "archive") {
+      return {
+        hint: "Trashed bookmarks land here — restore any of them.",
+        title: "Archive is empty",
+      };
+    }
+    if (libraryView === "favorites") {
+      return {
+        hint: "Star a bookmark to pin it here.",
+        title: "No favorites yet",
+      };
+    }
+    if (activeTag !== null) {
+      return {
+        hint: "Try another tag, or clear the filter.",
+        title: "No bookmarks with this tag",
+      };
+    }
+    return {
+      hint: "Add one with the New button, or ingest from a browser.",
+      title: "Nothing here yet",
+    };
+  })();
+
+  const gridProps = {
+    emptyHint: emptyState.hint,
+    emptyTitle: emptyState.title,
+    folderNameOf,
+    onEdit: (nodeId: string) => {
+      setEditNodeId(nodeId);
+    },
+    onEditTags: (nodeId: string) => {
+      setTagPickerNodeId(nodeId);
+    },
+    onMoveTo: (nodeId: string) => {
+      setMoveToNodeId(nodeId);
+    },
+    onRestore: restoreNode,
+    onToggleFavorite: toggleFavorite,
+    onTrash: trashNode,
+    rows,
+    toneColorOf,
+  };
+  const listProps = {
+    emptyHint: emptyState.hint,
+    emptyTitle: emptyState.title,
+    folderNameOf,
+    onRestore: restoreNode,
+    onToggleFavorite: toggleFavorite,
+    onTrash: trashNode,
+    rows,
+    toneColorOf,
+  };
+
   return (
-    <div className="bg-canvas text-ink flex h-screen flex-col">
-      <header className="app-drag border-line flex items-center gap-3 border-b py-2.5 pr-4 pl-(--titlebar-inset)">
-        <h1 className="text-sm font-semibold tracking-tight">Bookmark</h1>
-        <span
-          aria-label="Sync status"
-          className={`ml-1 inline-block size-2 rounded-full ${
-            status.isSynced ? "bg-emerald-400" : "bg-amber-400"
-          }`}
-          title={
-            status.isSynced
-              ? "Synced"
-              : `${String(status.pendingCount)} pending event(s)`
-          }
-        />
-        <span
-          aria-label="Extension status"
-          className={`inline-block size-2 rounded-full ${
-            extensionStatus.connected > 0
-              ? "bg-sky-400"
-              : "bg-neutral-300 dark:bg-neutral-700"
-          }`}
-          title={`Extension sockets: ${String(extensionStatus.connected)}`}
-        />
-        <div className="app-no-drag ml-auto flex items-center gap-2">
-          <button
-            className="text-ink-soft hover:bg-surface-muted rounded-lg px-2.5 py-1 text-xs"
-            onClick={reconcileAll}
-            type="button"
-          >
-            Sync to browsers
-          </button>
-          <button
-            aria-label={`Theme: ${theme} (click to cycle)`}
-            className="text-ink-soft hover:bg-surface-muted rounded-lg px-2.5 py-1 text-xs"
-            onClick={cycleTheme}
-            type="button"
-          >
-            {THEME_GLYPH[theme]}
-          </button>
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1">
-        <BookmarkDndContext onMoveNode={moveNode} onReorder={reorder}>
-          <aside className="border-line w-52 shrink-0 overflow-auto border-r px-2 py-3">
-            <FolderTree
-              activeFolderId={currentFolderId}
-              nodes={folders}
-              onCreateFolder={createFolder}
-              onRenameFolder={renameFolder}
-              onSelect={setCurrentFolderId}
-            />
-            <TagSection
-              activeTagId={activeTagId}
-              onDeleteTag={deleteTag}
-              onRenameTag={renameTag}
-              onSelectTag={setActiveTagId}
-              rows={tagRows}
-            />
-          </aside>
-          {mainView === "bookmarks" ? (
-            <BookmarkGrid
-              activeTag={activeTag}
-              breadcrumb={breadcrumb}
-              currentFolderId={currentFolderId}
-              onClearTag={() => {
-                setActiveTagId(null);
-              }}
-              onEdit={(nodeId) => {
-                setEditNodeId(nodeId);
-              }}
-              onEditTags={(nodeId) => {
-                setTagPickerNodeId(nodeId);
-              }}
-              onMoveTo={(nodeId) => {
-                setMoveToNodeId(nodeId);
-              }}
-              onNavigateFolder={setCurrentFolderId}
-              onRestore={restoreNode}
-              onTrash={trashNode}
-            />
-          ) : (
-            <main className="flex min-w-0 flex-1 flex-col gap-8 overflow-auto p-6">
-              <SourcesPanel />
-              <SyncPanel />
-            </main>
-          )}
-        </BookmarkDndContext>
-      </div>
-      <nav
-        aria-label="Dock"
-        className="app-no-drag border-line bg-surface/90 shadow-float fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full border p-1.5 backdrop-blur"
-      >
-        <DockButton
-          active={mainView === "bookmarks"}
-          label="Bookmarks"
-          onClick={() => {
-            setMainView("bookmarks");
-          }}
-        >
-          <GridGlyph className="size-4.5" />
-        </DockButton>
-        <DockButton
-          active={false}
-          label="Add bookmark"
-          onClick={() => {
-            setAddOpen(true);
-          }}
-        >
-          <PlusGlyph className="size-4.5" />
-        </DockButton>
-        <DockButton
-          active={false}
-          label="Search (Command K)"
-          onClick={() => {
+    <div className="bg-canvas text-ink flex h-screen min-w-0">
+      <BookmarkDndContext onMoveNode={moveNode} onReorder={reorder}>
+        <Sidebar
+          activeFolderId={currentFolderId}
+          activeTagId={activeTagId}
+          activeView={libraryView}
+          counts={counts}
+          deviceName={deviceName}
+          folders={folders}
+          onCreateFolder={createFolder}
+          onDeleteTag={deleteTag}
+          onOpenPalette={() => {
             setPaletteOpen(true);
           }}
-        >
-          <SearchGlyph className="size-4.5" />
-        </DockButton>
-        <DockButton
-          active={mainView === "settings"}
-          label="Settings"
-          onClick={() => {
+          onOpenSettings={() => {
             setMainView("settings");
           }}
-        >
-          <GearGlyph className="size-4.5" />
-        </DockButton>
-      </nav>
-      <button
-        aria-label="Add bookmark FAB"
-        className="app-no-drag shadow-float fixed right-6 bottom-20 z-40 flex size-12 items-center justify-center rounded-full bg-neutral-900 text-white transition-transform hover:scale-105 dark:bg-white dark:text-neutral-900"
-        onClick={() => {
-          setAddOpen(true);
-        }}
-        type="button"
-      >
-        <PlusGlyph className="size-5" />
-      </button>
+          onRenameFolder={renameFolder}
+          onRenameTag={renameTag}
+          onSelectFolder={selectFolder}
+          onSelectTag={selectTag}
+          onSelectView={selectView}
+          sourceRows={sourceRows}
+          tagRows={tagRows}
+        />
+        <main className="flex min-w-0 flex-1 flex-col pt-2 pr-2 pb-2">
+          <div className="border-line bg-surface shadow-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
+            {mainView === "bookmarks" ? (
+              <>
+                <Toolbar
+                  countLabel={rows.length.toLocaleString()}
+                  onClearTag={
+                    activeTag === null
+                      ? undefined
+                      : () => {
+                          setActiveTagId(null);
+                        }
+                  }
+                  onCreate={() => {
+                    setAddOpen(true);
+                  }}
+                  onSortMode={(mode) => {
+                    setPrefs((previous) => ({
+                      ...previous,
+                      sortMode: mode,
+                    }));
+                  }}
+                  onViewMode={(mode) => {
+                    setPrefs((previous) => ({
+                      ...previous,
+                      viewMode: mode,
+                    }));
+                  }}
+                  sortMode={sortMode}
+                  tagName={activeTag?.name ?? null}
+                  title={title}
+                  viewMode={viewMode}
+                />
+                {viewMode === "list" ? (
+                  <ListView {...listProps} />
+                ) : (
+                  <BookmarkGrid {...gridProps} />
+                )}
+              </>
+            ) : (
+              <>
+                <div className="border-line app-drag flex h-[60px] shrink-0 items-center border-b px-4.5">
+                  <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
+                    Settings
+                  </h1>
+                </div>
+                <div className="app-no-drag flex flex-col gap-8 overflow-auto p-6">
+                  <SourcesPanel />
+                  <SyncPanel />
+                  <AppearancePanel />
+                  <section className="flex flex-col gap-2">
+                    <h2 className="font-display text-ink text-sm font-semibold">
+                      Browsers
+                    </h2>
+                    <button
+                      className="bg-accent w-fit rounded-full px-4 py-2 text-xs font-semibold text-white hover:brightness-110"
+                      onClick={reconcileAll}
+                      type="button"
+                    >
+                      Sync library to browsers
+                    </button>
+                    <p className="text-ink-faint text-[11px]">
+                      Pushes the local library into every connected extension
+                      (creates missing bookmarks, updates changed ones).
+                    </p>
+                  </section>
+                </div>
+              </>
+            )}
+          </div>
+        </main>
+      </BookmarkDndContext>
       <AddBookmarkDialog
         currentFolderId={currentFolderId}
         onClose={() => {

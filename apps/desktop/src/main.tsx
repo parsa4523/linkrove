@@ -7,6 +7,9 @@ import ReactDOM from "react-dom/client";
 import App from "./app";
 import { ErrorBoundary } from "./lib/error-boundary";
 
+import "@fontsource-variable/instrument-sans";
+import "@fontsource-variable/schibsted-grotesk";
+
 import "./index.css";
 
 const Root = ({ onReset }: { onReset: () => void }): ReactNode => {

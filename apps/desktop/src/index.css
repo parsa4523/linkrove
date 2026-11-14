@@ -1,37 +1,47 @@
 @import "tailwindcss";
 
 /*
- * Design tokens for the masonry card UI. Semantic colors live on :root via
- * @theme; a single `.dark` class on <html> (toggled by useTheme) overrides the
- * vars, and every utility that references them (bg-surface, text-ink, …)
- * flips with it — no per-element dark: variants needed.
+ * Design tokens — the Doop canvas system (canvas EC2CSitLTl). Semantic colors
+ * live on :root via @theme; a single `.dark` class on <html> (toggled by
+ * useTheme) overrides the vars, so every utility referencing them (bg-surface,
+ * text-ink, …) flips with it — no per-element dark: variants needed.
  */
 @theme {
-  --color-canvas: #f4f2ef;
-  --color-ink: #1c1917;
-  --color-ink-faint: #9c968f;
-  --color-ink-soft: #57534e;
-  --color-line: #e6e2dc;
+  --color-canvas: #e9ebef;
   --color-surface: #ffffff;
-  --color-surface-muted: #eceae5;
+  --color-surface-muted: #e9ebef;
+  --color-ink: #17191d;
+  --color-ink-faint: #949ba6;
+  --color-ink-soft: #565b66;
+  --color-line: #e3e6eb;
+  --color-accent: #0a84ff;
+  --color-accent-soft: #e5f0ff;
+  --color-fresh: #30d158;
   --font-sans:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", sans-serif;
+    "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display:
+    "Schibsted Grotesk Variable", ui-sans-serif, system-ui, -apple-system,
+    sans-serif;
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --radius-row: 10px;
   --shadow-card:
-    0 1px 2px rgb(28 25 23 / 0.05), 0 6px 18px -8px rgb(28 25 23 / 0.12);
+    0 1px 2px rgb(23 25 29 / 0.05), 0 12px 32px rgb(23 25 29 / 0.08);
   --shadow-float:
-    0 4px 12px rgb(28 25 23 / 0.1), 0 16px 40px -12px rgb(28 25 23 / 0.25);
+    0 4px 12px rgb(23 25 29 / 0.1), 0 16px 40px -12px rgb(23 25 29 / 0.25);
 }
 
 .dark {
-  --color-canvas: #121213;
-  --color-ink: #f4f4f5;
-  --color-ink-faint: #6f6f78;
-  --color-ink-soft: #a6a6af;
-  --color-line: #2c2c31;
-  --color-surface: #1d1d20;
-  --color-surface-muted: #29292e;
-  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 6px 18px -8px rgb(0 0 0 / 0.55);
+  --color-canvas: #101114;
+  --color-surface: #17191d;
+  --color-surface-muted: #26282d;
+  --color-ink: #f2f3f5;
+  --color-ink-faint: #6d737b;
+  --color-ink-soft: #a9aeb7;
+  --color-line: #2a2d33;
+  --color-accent-soft: #17293e;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);
   --shadow-float:
     0 4px 12px rgb(0 0 0 / 0.45), 0 16px 40px -12px rgb(0 0 0 / 0.7);
 }
@@ -57,10 +67,11 @@
  * design padding on platforms without an overlay (native window frames).
  */
 :root {
-  --titlebar-inset: max(1rem, env(titlebar-area-x, 0px));
+  --titlebar-inset: max(2.5rem, env(titlebar-area-x, 0px));
 }
 
-/* macOS hiddenInset title bar: the header drags the window, controls don't. */
+/* macOS hiddenInset title bar: the sidebar top strip and the panel toolbar
+ * drag the window; interactive controls opt out. */
 .app-drag {
   -webkit-app-region: drag;
 }

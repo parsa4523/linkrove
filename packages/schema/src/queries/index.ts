@@ -27,6 +27,39 @@ export const bookmarks = {
       label: "bookmarks.byId",
     }),
 
+  /** Every favorited live bookmark (flat, newest favorite first), with the
+   * sibling tag aggregate used by the card grid. */
+  favorites: () =>
+    queryDb(
+      () => ({
+        bindValues: [],
+        query: `select n.id, n.kind, n.parentId, n.title, n.url, n.deletedAt, n.orderKey,
+  n.createdAt, n.lastSeenAt, n.favoritedAt,
+  (select group_concat(t.name, char(31))
+     from bookmark_tags bt join tags t on t.id = bt.tagId
+    where bt.nodeId = n.id and bt.removedAt is null and t.deletedAt is null) as tagNames
+from nodes n
+where n.kind = 'bookmark' and n.deletedAt is null and n.favoritedAt is not null
+order by n.favoritedAt desc`,
+        schema: Schema.Array(
+          Schema.Struct({
+            createdAt: Schema.NullOr(Schema.DateFromString),
+            deletedAt: Schema.NullOr(Schema.DateFromString),
+            favoritedAt: Schema.NullOr(Schema.DateFromString),
+            id: Schema.String,
+            kind: Schema.String,
+            lastSeenAt: Schema.NullOr(Schema.DateFromString),
+            orderKey: Schema.String,
+            parentId: Schema.NullOr(Schema.String),
+            tagNames: Schema.NullOr(Schema.String),
+            title: Schema.String,
+            url: Schema.NullOr(Schema.String),
+          })
+        ),
+      }),
+      { label: "bookmarks.favorites" }
+    ),
+
   /** Flat list of children of one folder, ordered. parentId null = roots. */
   inFolder: (parentId: string | null) =>
     queryDb(
@@ -64,7 +97,7 @@ where n.kind = 'bookmark'
 order by n.orderKey asc`,
         schema: Schema.Array(
           Schema.Struct({
-            deletedAt: Schema.NullOr(Schema.DateFromMillis),
+            deletedAt: Schema.NullOr(Schema.DateFromString),
             id: Schema.String,
             kind: Schema.String,
             orderKey: Schema.String,
@@ -79,6 +112,60 @@ order by n.orderKey asc`,
         deps: [args.parentId, args.tagId, args.includeTrashed ? 1 : 0],
         label: "bookmarks.inFolderWithTag",
       }
+    ),
+
+  /** All live bookmarks carrying one tag (flat, every folder), with the
+   * sibling tag aggregate — drives the sidebar tag filter. */
+  inTag: (tagId: string) =>
+    queryDb(
+      () => ({
+        bindValues: [tagId],
+        query: `select n.id, n.kind, n.parentId, n.title, n.url, n.deletedAt, n.orderKey,
+  n.createdAt, n.lastSeenAt,
+  (select group_concat(t.name, char(31))
+     from bookmark_tags bt join tags t on t.id = bt.tagId
+    where bt.nodeId = n.id and bt.removedAt is null and t.deletedAt is null) as tagNames
+from nodes n
+where n.kind = 'bookmark' and n.deletedAt is null
+  and exists (select 1 from bookmark_tags bt
+              where bt.nodeId = n.id and bt.tagId = ? and bt.removedAt is null)
+order by n.orderKey asc`,
+        schema: Schema.Array(
+          Schema.Struct({
+            createdAt: Schema.NullOr(Schema.DateFromString),
+            deletedAt: Schema.NullOr(Schema.DateFromString),
+            id: Schema.String,
+            kind: Schema.String,
+            lastSeenAt: Schema.NullOr(Schema.DateFromString),
+            orderKey: Schema.String,
+            parentId: Schema.NullOr(Schema.String),
+            tagNames: Schema.NullOr(Schema.String),
+            title: Schema.String,
+            url: Schema.NullOr(Schema.String),
+          })
+        ),
+      }),
+      { deps: [tagId], label: "bookmarks.inTag" }
+    ),
+
+  /** One row of sidebar counts: live / favorited / trashed bookmarks. */
+  libraryCounts: () =>
+    queryDb(
+      {
+        query: `select
+  count(*) filter (where deletedAt is null) as live,
+  count(*) filter (where favoritedAt is not null and deletedAt is null) as favorited,
+  count(*) filter (where deletedAt is not null) as trashed
+from nodes where kind = 'bookmark'`,
+        schema: Schema.Array(
+          Schema.Struct({
+            favorited: Schema.Number,
+            live: Schema.Number,
+            trashed: Schema.Number,
+          })
+        ),
+      },
+      { label: "bookmarks.libraryCounts" }
     ),
 
   /** All non-trashed rows in order (flat); tree built client-side. */
@@ -109,7 +196,7 @@ export const tags = {
         query: "select id, name, deletedAt from tags",
         schema: Schema.Array(
           Schema.Struct({
-            deletedAt: Schema.NullOr(Schema.DateFromMillis),
+            deletedAt: Schema.NullOr(Schema.DateFromString),
             id: Schema.String,
             name: Schema.String,
           })
@@ -130,7 +217,7 @@ export const tags = {
           Schema.Struct({
             bookmarkTagsId: Schema.String,
             name: Schema.String,
-            removedAt: Schema.NullOr(Schema.DateFromMillis),
+            removedAt: Schema.NullOr(Schema.DateFromString),
             tagId: Schema.String,
           })
         ),
@@ -205,7 +292,7 @@ export const duplicates = {
           "select id, title, url, urlNormalized as urlNormalized, deletedAt from nodes where kind = 'bookmark' and urlNormalized is not null and deletedAt is null",
         schema: Schema.Array(
           Schema.Struct({
-            deletedAt: Schema.NullOr(Schema.DateFromMillis),
+            deletedAt: Schema.NullOr(Schema.DateFromString),
             id: Schema.String,
             title: Schema.String,
             url: Schema.NullOr(Schema.String),
