@@ -135,7 +135,7 @@ const MediaBadge = ({ children }: MediaBadgeProps) => (
 interface SaveCardProps {
   readonly badge: ReactNode;
   readonly cover: string | null;
-  readonly folderName: string;
+  readonly collectionName: string;
   readonly row: CardRow;
   readonly siteBrand: string | null;
   readonly siteDomain: string;
@@ -145,14 +145,14 @@ interface SaveCardProps {
 export const SaveCard = ({
   badge,
   cover,
-  folderName,
+  collectionName,
   row,
   siteBrand,
   siteDomain,
   toneColor,
 }: SaveCardProps) => {
   const savedLabel = savedLabelOf(row);
-  const meta = [folderName, savedLabel].filter(Boolean).join(" · ");
+  const meta = [collectionName, savedLabel].filter(Boolean).join(" · ");
   return (
     <>
       {cover === null ? (

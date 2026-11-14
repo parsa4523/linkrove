@@ -171,7 +171,7 @@ describe("extension actuator", () => {
     });
   });
 
-  it("creates a folder for a create op with url null", async () => {
+  it("creates a collection for a create op with url null", async () => {
     const harness = createHarness();
     await harness.core.applyBatch(
       batch([

@@ -2,11 +2,11 @@ import { Favicon } from "./cards/favicon";
 import { savedLabelOf } from "./cards/save-card";
 import type { CardRow } from "./cards/save-card";
 // ListRow: single-line bookmark row for the list view (favicon, title,
-// folder-tone meta, hover star/trash; trashed shows restore).
+// collection-tone meta, hover star/trash; trashed shows restore).
 import { detectSite } from "./cards/site-detect";
 
 interface ListRowProps {
-  readonly folderName: string;
+  readonly collectionName: string;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -15,7 +15,7 @@ interface ListRowProps {
 }
 
 export const ListRow = ({
-  folderName,
+  collectionName,
   onRestore,
   onToggleFavorite,
   onTrash,
@@ -24,7 +24,7 @@ export const ListRow = ({
 }: ListRowProps) => {
   const live = row.deletedAt === null;
   const site = detectSite(row.url ?? "");
-  const meta = [folderName, savedLabelOf(row)].filter(Boolean).join(" · ");
+  const meta = [collectionName, savedLabelOf(row)].filter(Boolean).join(" · ");
   const favorited = (row.favoritedAt ?? null) !== null;
   return (
     <div className="group text-ink flex items-center gap-3 px-3 py-2.5">

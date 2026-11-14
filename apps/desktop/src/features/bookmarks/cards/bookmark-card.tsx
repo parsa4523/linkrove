@@ -17,7 +17,7 @@ import { usePageMetadata } from "./use-page-metadata";
 export type { CardRow } from "./save-card";
 
 interface BookmarkCardProps {
-  readonly folderName: string;
+  readonly collectionName: string;
   /** Position in the grid's SortableContext (keyboard intent derivation). */
   readonly index?: number;
   readonly onEdit?: (nodeId: string) => void;
@@ -27,7 +27,7 @@ interface BookmarkCardProps {
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly row: CardRow;
-  /** Folder-tone dot color (design palette, hashed per folder). */
+  /** Collection-tone dot color (design palette, hashed per collection). */
   readonly toneColor: string;
 }
 
@@ -144,7 +144,7 @@ const shellClassOf = (
 };
 
 export const BookmarkCard = ({
-  folderName,
+  collectionName,
   index,
   onEdit,
   onEditTags,
@@ -219,7 +219,7 @@ export const BookmarkCard = ({
         <SaveCard
           badge={badge}
           cover={cover}
-          folderName={folderName}
+          collectionName={collectionName}
           row={row}
           siteBrand={site.brand}
           siteDomain={site.domain}

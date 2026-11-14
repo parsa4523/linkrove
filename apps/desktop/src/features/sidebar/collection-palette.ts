@@ -1,5 +1,5 @@
-// Folder-tone palette from the Doop design (SaveCard data-tone map): a
-// stable per-folder color for dots and folder glyphs.
+// Collection-tone palette from the Doop design (SaveCard data-tone map): a
+// stable per-collection color for dots and collection glyphs.
 const PALETTE = [
   "#0A84FF",
   "#64D2FF",
@@ -21,10 +21,10 @@ const hashOf = (seed: string): number => {
   return ((hash % PALETTE.length) + PALETTE.length) % PALETTE.length;
 };
 
-/** Folder tone color: hashed per folder id; roots (null) use ink-soft. */
-export const toneColorOf = (folderId: string | null): string => {
-  if (folderId === null) {
+/** Collection tone color: hashed per collection id; roots (null) use ink-soft. */
+export const toneColorOf = (collectionId: string | null): string => {
+  if (collectionId === null) {
     return "#949BA6";
   }
-  return PALETTE[hashOf(folderId)] ?? PALETTE[0] ?? "#949BA6";
+  return PALETTE[hashOf(collectionId)] ?? PALETTE[0] ?? "#949BA6";
 };

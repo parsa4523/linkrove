@@ -1,4 +1,4 @@
-// Folder tree model shared by the move-to dialog (pure, no React).
+// Collection tree model shared by the move-to dialog (pure, no React).
 export interface TreeNodeRow {
   readonly id: string;
   readonly kind: string;
@@ -6,16 +6,18 @@ export interface TreeNodeRow {
   readonly title: string;
 }
 
-export interface FolderNode {
-  readonly children: FolderNode[];
+export interface CollectionNode {
+  readonly children: CollectionNode[];
   readonly id: string;
   readonly title: string;
 }
 
-export const buildFolderTree = (rows: readonly TreeNodeRow[]): FolderNode[] => {
+export const buildCollectionTree = (
+  rows: readonly TreeNodeRow[]
+): CollectionNode[] => {
   const byParent = new Map<string, TreeNodeRow[]>();
   for (const row of rows) {
-    if (row.kind !== "folder") {
+    if (row.kind !== "collection") {
       continue;
     }
     const key = row.parentId ?? "";
@@ -23,7 +25,7 @@ export const buildFolderTree = (rows: readonly TreeNodeRow[]): FolderNode[] => {
     children.push(row);
     byParent.set(key, children);
   }
-  const attach = (parentId: string | null): FolderNode[] =>
+  const attach = (parentId: string | null): CollectionNode[] =>
     (byParent.get(parentId ?? "") ?? []).map((row) => ({
       children: attach(row.id),
       id: row.id,

@@ -1,5 +1,5 @@
 // App shell (Doop redesign): transparent sidebar rail over the canvas —
-// wordmark, ⌘K search, Library/Folders/Browsers/Tags sections, sync footer —
+// wordmark, ⌘K search, Library/Collections/Browsers/Tags sections, sync footer —
 // beside a floating white panel (toolbar + masonry wall or settings). Wires
 // the IPC bridge to the ingest pipeline; dnd spans sidebar + wall.
 import { newId } from "@bookmark/schema/ids";
@@ -33,8 +33,8 @@ import { CommandPalette } from "./features/command/command-palette";
 import { AppearancePanel } from "./features/settings/appearance-panel";
 import { SourcesPanel } from "./features/settings/sources-panel";
 import { SyncPanel } from "./features/settings/sync-panel";
-import { toneColorOf } from "./features/sidebar/folder-palette";
-import type { SidebarFolder } from "./features/sidebar/folder-section";
+import { toneColorOf } from "./features/sidebar/collection-palette";
+import type { SidebarCollection } from "./features/sidebar/collection-section";
 import type { LibraryView } from "./features/sidebar/library-section";
 import { Sidebar } from "./features/sidebar/sidebar";
 import { TagPickerDialog } from "./features/tags/tag-picker-dialog";
@@ -42,7 +42,7 @@ import { useTheme } from "./features/theme/use-theme";
 import {
   flushUnackedBatches,
   handleOpAck,
-  pushFolderOrder,
+  pushCollectionOrder,
   pushNodes,
   reconcileBrowsers,
 } from "./lib/actuator";
@@ -67,11 +67,11 @@ interface RowLite {
   readonly title: string;
 }
 
-/** Sidebar folder tree with subtree bookmark counts (client-side). */
-const buildFolders = (rows: readonly RowLite[]): SidebarFolder[] => {
+/** Sidebar collection tree with subtree bookmark counts (client-side). */
+const buildCollections = (rows: readonly RowLite[]): SidebarCollection[] => {
   const byParent = new Map<string, RowLite[]>();
   for (const row of rows) {
-    if (row.kind !== "folder") {
+    if (row.kind !== "collection") {
       continue;
     }
     const key = row.parentId ?? "";
@@ -91,7 +91,7 @@ const buildFolders = (rows: readonly RowLite[]): SidebarFolder[] => {
       cursor = titleById.get(cursor)?.parentId ?? null;
     }
   }
-  const attach = (parentId: string | null): SidebarFolder[] =>
+  const attach = (parentId: string | null): SidebarCollection[] =>
     (byParent.get(parentId ?? "") ?? []).map((row) => ({
       children: attach(row.id),
       count: counts.get(row.id) ?? 0,
@@ -125,7 +125,9 @@ export default function App() {
   const favoriteRows = store.useQuery(bookmarkQueries.favorites());
   const [prefs, setPrefs] = store.useClientDocument(tables.ui_prefs);
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
-  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [currentCollectionId, setCurrentCollectionId] = useState<string | null>(
+    null
+  );
   const [deviceName, setDeviceName] = useState<string | null>(null);
   const [editNodeId, setEditNodeId] = useState<string | null>(null);
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
@@ -137,20 +139,22 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [tagPickerNodeId, setTagPickerNodeId] = useState<string | null>(null);
-  const folderRows = store.useQuery(bookmarkQueries.inFolder(currentFolderId));
+  const collectionRows = store.useQuery(
+    bookmarkQueries.inCollection(currentCollectionId)
+  );
   const tagFlatRows = store.useQuery(bookmarkQueries.inTag(activeTagId ?? ""));
   useTheme();
 
-  const folders = useMemo(() => buildFolders(treeRows), [treeRows]);
-  const folderTitles = useMemo(
+  const collections = useMemo(() => buildCollections(treeRows), [treeRows]);
+  const collectionTitles = useMemo(
     () => new Map(treeRows.map((row) => [row.id, row.title])),
     [treeRows]
   );
-  const folderNameOf = (folderId: string | null): string => {
-    if (folderId === null) {
+  const collectionNameOf = (collectionId: string | null): string => {
+    if (collectionId === null) {
       return "Library";
     }
-    const title = folderTitles.get(folderId);
+    const title = collectionTitles.get(collectionId);
     return title === undefined || title === "" ? "Untitled" : title;
   };
   const activeTag = useMemo(
@@ -265,17 +269,17 @@ export default function App() {
     pushToTargets([args.nodeId]);
   };
 
-  const renameFolder = (folderId: string, title: string): void => {
-    commitEdit({ nodeId: folderId, title, url: null });
+  const renameCollection = (collectionId: string, title: string): void => {
+    commitEdit({ nodeId: collectionId, title, url: null });
   };
 
-  const createFolder = (parentId: string | null, title: string): void => {
+  const createCollection = (parentId: string | null, title: string): void => {
     const nodeId = newId("n");
     store.commit(
       events.nodeUpserted({
         externalId: null,
         happenedAt: new Date(),
-        kind: "folder",
+        kind: "collection",
         nodeId,
         orderKey: appendOrderKey(
           treeRows
@@ -295,8 +299,8 @@ export default function App() {
 
   // nodeMoved un-trashes, so trashed rows must never be moved; drops onto the
   // node's own subtree are rejected too (guards live in move-rules.planMove).
-  const moveNode = (nodeId: string, folderId: string | null): void => {
-    const plan = planMove({ folderId, nodeId, rows: allRows });
+  const moveNode = (nodeId: string, collectionId: string | null): void => {
+    const plan = planMove({ collectionId, nodeId, rows: allRows });
     if (plan === null) {
       return;
     }
@@ -330,11 +334,11 @@ export default function App() {
       })
     );
     for (const target of actuatorTargets) {
-      pushFolderOrder(store, target, plan.parentId);
+      pushCollectionOrder(store, target, plan.parentId);
     }
   };
 
-  // No FK cascade: a trashed folder takes every live descendant with it — one
+  // No FK cascade: a trashed collection takes every live descendant with it — one
   // atomic batch, then the whole set is pushed as remove ops.
   const trashNode = (nodeId: string): void => {
     const subtree = descendantIdsOf(allRows, nodeId);
@@ -388,8 +392,8 @@ export default function App() {
     store.commit(...untagEvents, events.tagTrashed({ happenedAt, tagId }));
   };
 
-  const selectFolder = (folderId: string | null): void => {
-    setCurrentFolderId(folderId);
+  const selectCollection = (collectionId: string | null): void => {
+    setCurrentCollectionId(collectionId);
     setLibraryView("all");
     setMainView("bookmarks");
   };
@@ -401,16 +405,16 @@ export default function App() {
   const selectView = (view: LibraryView): void => {
     setLibraryView(view);
     setActiveTagId(null);
-    setCurrentFolderId(null);
+    setCurrentCollectionId(null);
     setMainView("bookmarks");
   };
 
   // View row selection: archive = trashed everywhere; favorites = flat;
-  // tag = flat tag filter; folder = children; all = every live bookmark.
+  // tag = flat tag filter; collection = children; all = every live bookmark.
   const rawRows: readonly CardRow[] = (() => {
     if (libraryView === "archive") {
       return allRows.filter(
-        (row) => row.deletedAt !== null && row.kind !== "folder"
+        (row) => row.deletedAt !== null && row.kind !== "collection"
       );
     }
     if (libraryView === "favorites") {
@@ -419,8 +423,8 @@ export default function App() {
     if (activeTagId !== null) {
       return tagFlatRows;
     }
-    if (currentFolderId !== null) {
-      return folderRows.filter((row) => row.kind !== "folder");
+    if (currentCollectionId !== null) {
+      return collectionRows.filter((row) => row.kind !== "collection");
     }
     return treeRows.filter((row) => row.kind === "bookmark");
   })();
@@ -438,8 +442,8 @@ export default function App() {
     if (libraryView === "favorites") {
       return "Favorites";
     }
-    if (currentFolderId !== null) {
-      return folderNameOf(currentFolderId);
+    if (currentCollectionId !== null) {
+      return collectionNameOf(currentCollectionId);
     }
     return "All bookmarks";
   })();
@@ -470,9 +474,9 @@ export default function App() {
   })();
 
   const gridProps = {
+    collectionNameOf,
     emptyHint: emptyState.hint,
     emptyTitle: emptyState.title,
-    folderNameOf,
     onEdit: (nodeId: string) => {
       setEditNodeId(nodeId);
     },
@@ -489,9 +493,9 @@ export default function App() {
     toneColorOf,
   };
   const listProps = {
+    collectionNameOf,
     emptyHint: emptyState.hint,
     emptyTitle: emptyState.title,
-    folderNameOf,
     onRestore: restoreNode,
     onToggleFavorite: toggleFavorite,
     onTrash: trashNode,
@@ -503,13 +507,13 @@ export default function App() {
     <div className="text-ink flex h-screen min-w-0">
       <BookmarkDndContext onMoveNode={moveNode} onReorder={reorder}>
         <Sidebar
-          activeFolderId={currentFolderId}
+          activeCollectionId={currentCollectionId}
           activeTagId={activeTagId}
           activeView={libraryView}
           counts={counts}
           deviceName={deviceName}
-          folders={folders}
-          onCreateFolder={createFolder}
+          collections={collections}
+          onCreateCollection={createCollection}
           onDeleteTag={deleteTag}
           onOpenPalette={() => {
             setPaletteOpen(true);
@@ -517,9 +521,9 @@ export default function App() {
           onOpenSettings={() => {
             setMainView("settings");
           }}
-          onRenameFolder={renameFolder}
+          onRenameCollection={renameCollection}
           onRenameTag={renameTag}
-          onSelectFolder={selectFolder}
+          onSelectCollection={selectCollection}
           onSelectTag={selectTag}
           onSelectView={selectView}
           sourceRows={sourceRows}
@@ -598,7 +602,7 @@ export default function App() {
         </main>
       </BookmarkDndContext>
       <AddBookmarkDialog
-        currentFolderId={currentFolderId}
+        currentCollectionId={currentCollectionId}
         onClose={() => {
           setAddOpen(false);
         }}
@@ -624,9 +628,9 @@ export default function App() {
         onClose={() => {
           setMoveToNodeId(null);
         }}
-        onMove={(folderId) => {
+        onMove={(collectionId) => {
           if (moveToNodeId !== null) {
-            moveNode(moveToNodeId, folderId);
+            moveNode(moveToNodeId, collectionId);
           }
         }}
         open={moveToNodeId !== null}

@@ -1,7 +1,7 @@
 // Shared types for ingest: parsed browser trees, canonical store rows, diff I/O.
 import type { LiveStoreEvent } from "@livestore/livestore";
 
-export type NodeKind = "bookmark" | "folder" | "separator";
+export type NodeKind = "bookmark" | "collection" | "separator";
 
 /** A node parsed from a browser's bookmark store (flat, parent-linked list). */
 export interface ParsedNode {
@@ -20,7 +20,7 @@ export interface ParsedNode {
    */
   parentUnspecified?: boolean;
   title: string;
-  /** null for folders and separators. */
+  /** null for collections and separators. */
   url: string | null;
 }
 

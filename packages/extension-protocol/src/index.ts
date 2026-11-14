@@ -69,7 +69,7 @@ export const ActuatorUpdate = Schema.TaggedStruct("update", {
   opId: Schema.String,
   title: Schema.NullOr(Schema.String),
   // Required field (lockstep monorepo): null = leave the url untouched
-  // (folder renames); a string = set the bookmark's url.
+  // (collection renames); a string = set the bookmark's url.
   url: Schema.NullOr(Schema.String),
 });
 export const ActuatorMove = Schema.TaggedStruct("move", {

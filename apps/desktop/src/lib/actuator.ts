@@ -124,13 +124,13 @@ export const pushNodes = (
 };
 
 /**
- * Resequence one folder's children in the browser to the canonical order
+ * Resequence one collection's children in the browser to the canonical order
  * (after a desktop reorder).
  */
-export const pushFolderOrder = (
+export const pushCollectionOrder = (
   store: AppStore,
   target: ActuatorTarget,
-  folderId: string | null
+  collectionId: string | null
 ): PushOutcome => {
   const batchId = newId("batch");
   const plan = buildReorderOps({
@@ -138,7 +138,7 @@ export const pushFolderOrder = (
     liveRows: store.query(bookmarkQueries.tree()),
     mappings: store.query(mappingQueries.all()),
     prefix: prefixOf(target),
-    targetFolderId: folderId,
+    targetCollectionId: collectionId,
   });
   return sendBatch(target, plan, store.clientId);
 };
@@ -194,7 +194,7 @@ export const resetActuatorState = (): void => {
 
 /**
  * Schedules one deferred reconcile for the target — after a create ack
- * mapped a new folder, its children (pushed at the bookmark bar) need one
+ * mapped a new collection, its children (pushed at the bookmark bar) need one
  * follow-up pass to relocate. No-ops once hashes converge.
  */
 const scheduleReconcile = (store: AppStore, target: ActuatorTarget): void => {
@@ -249,7 +249,7 @@ export const handleOpAck = (store: AppStore, ack: OpAckMessage): void => {
     })
   );
   if (pending.kind === "create") {
-    // A newly mapped folder/node may have landed at the bookmark bar with
+    // A newly mapped collection/node may have landed at the bookmark bar with
     // children attached — one follow-up pass fixes positions.
     scheduleReconcile(store, target);
   }

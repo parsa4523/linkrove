@@ -85,7 +85,7 @@ const nodeOp = (
     readonly batchId: string;
     readonly byNode: Map<string, MappingRow>;
     readonly liveRowsById: Map<string, NodeRow>;
-    readonly mintedFolders: Map<string, string>;
+    readonly mintedCollections: Map<string, string>;
     readonly ops: ActuatorOp[];
     readonly pendings: PushPending[];
     readonly prefix: string;
@@ -107,15 +107,15 @@ const nodeOp = (
     }
     // Unmapped ancestors first, so their acks map the chain top-down.
     const { parentId } = row;
-    if (parentId !== null && !args.mintedFolders.has(parentId)) {
+    if (parentId !== null && !args.mintedCollections.has(parentId)) {
       const ancestor = args.liveRowsById.get(parentId);
-      if (ancestor !== undefined && ancestor.kind === "folder") {
+      if (ancestor !== undefined && ancestor.kind === "collection") {
         nodeOp(args, parentId);
       }
     }
     if (
       args.byNode.get(nodeId) !== undefined ||
-      args.mintedFolders.has(nodeId)
+      args.mintedCollections.has(nodeId)
     ) {
       // The recursive ancestor call already emitted an op for this node.
       return;
@@ -128,7 +128,7 @@ const nodeOp = (
       row.parentId
     );
     const hash = remoteStateHashKey(row.title, row.url, parentExternalId);
-    args.mintedFolders.set(nodeId, opId);
+    args.mintedCollections.set(nodeId, opId);
     args.ops.push({
       _tag: "create",
       index: null,
@@ -191,7 +191,7 @@ const nodeOp = (
   });
   // Position-only divergence cannot be expressed for root-parent rows (the
   // wire cannot say "move to root"); moves to a mapped parent carry no index
-  // (append into the target folder).
+  // (append into the target collection).
   if (row.parentId !== null && parentExternalId !== null) {
     const moveOpId = newId("move");
     args.ops.push({
@@ -215,7 +215,7 @@ const nodeOp = (
 /**
  * Builds the create/update/move/remove ops for pushing the given nodes
  * toward one target source. Unmapped live rows become create ops (unmapped
- * ancestor folders emitted first); mapped rows whose remote-state hash
+ * ancestor collections emitted first); mapped rows whose remote-state hash
  * diverges become update (+ move) ops; mapped rows missing from the live
  * rows become remove ops.
  */
@@ -228,7 +228,7 @@ export const buildNodePushOps = (
     batchId: input.batchId,
     byNode,
     liveRowsById,
-    mintedFolders: new Map<string, string>(),
+    mintedCollections: new Map<string, string>(),
     ops: [] as ActuatorOp[],
     pendings: [] as PushPending[],
     prefix: input.prefix,
@@ -245,27 +245,27 @@ export interface BuildReorderOpsInput {
   readonly liveRows: readonly NodeRow[];
   readonly mappings: readonly MappingRow[];
   readonly prefix: string;
-  /** Folder whose children get resequenced; null = roots. */
-  readonly targetFolderId: string | null;
+  /** Collection whose children get resequenced; null = roots. */
+  readonly targetCollectionId: string | null;
 }
 
 /**
- * Builds sequential move ops for every mapped live child of the folder at
+ * Builds sequential move ops for every mapped live child of the collection at
  * its canonical index — self-correcting against browser-side drift, since
- * the whole folder is resequenced from the canonical order.
+ * the whole collection is resequenced from the canonical order.
  */
 export const buildReorderOps = (input: BuildReorderOpsInput): NodePushPlan => {
   const byNode = mappingByNodeId(input.mappings, input.prefix);
-  const folderExternalId =
-    input.targetFolderId === null
+  const collectionExternalId =
+    input.targetCollectionId === null
       ? null
-      : externalIdOf(byNode, input.prefix, input.targetFolderId);
-  if (input.targetFolderId !== null && folderExternalId === null) {
-    // Target folder itself unmapped: nothing to resequence against yet.
+      : externalIdOf(byNode, input.prefix, input.targetCollectionId);
+  if (input.targetCollectionId !== null && collectionExternalId === null) {
+    // Target collection itself unmapped: nothing to resequence against yet.
     return { ops: [], pendings: [] };
   }
   const children = input.liveRows
-    .filter((row) => row.parentId === input.targetFolderId)
+    .filter((row) => row.parentId === input.targetCollectionId)
     .toSorted((a, b) => (a.orderKey < b.orderKey ? -1 : 1));
   const ops: ActuatorOp[] = [];
   const pendings: PushPending[] = [];
@@ -280,9 +280,9 @@ export const buildReorderOps = (input: BuildReorderOpsInput): NodePushPlan => {
       externalId: mapping.id.slice(input.prefix.length),
       index,
       opId,
-      parentExternalId: folderExternalId,
+      parentExternalId: collectionExternalId,
     });
-    const hash = remoteStateHashKey(row.title, row.url, folderExternalId);
+    const hash = remoteStateHashKey(row.title, row.url, collectionExternalId);
     pendings.push({
       batchId: input.batchId,
       echoHash: hash,

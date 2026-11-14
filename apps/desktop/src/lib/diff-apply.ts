@@ -39,7 +39,7 @@ export interface DiffOutcome {
 }
 
 const isNodeKind = (value: string): value is CanonicalNode["kind"] =>
-  value === "bookmark" || value === "folder" || value === "separator";
+  value === "bookmark" || value === "collection" || value === "separator";
 
 const toCanonical = (row: {
   deletedAt: Date | null;
@@ -172,7 +172,7 @@ const parsedFromOps = (
     parsed.push({
       externalId,
       index: node.index,
-      kind: node.url === null ? "folder" : "bookmark",
+      kind: node.url === null ? "collection" : "bookmark",
       parentExternalId: node.parentExternalId,
       ...(node.parentUnspecified ? { parentUnspecified: true } : {}),
       title: node.title,

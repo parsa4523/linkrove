@@ -1,8 +1,8 @@
 // Drag & drop for the whole app surface (sidebar tree + masonry grid): one
 // DndContext with keyboard support (Space lifts, arrows move, Escape cancels)
 // replacing the former HTML5 DnD. Drop decision tree:
-//   - tree folder/root rows -> onMoveNode(nodeId, folderId|null)
-//   - folder-kind cards     -> 30/40/30 zone (into / before / after)
+//   - tree collection/root rows -> onMoveNode(nodeId, collectionId|null)
+//   - collection-kind cards     -> 30/40/30 zone (into / before / after)
 //   - plain cards           -> before/after reorder (pointer midpoint, or
 //                              index direction when keyboard-driven)
 // Plan math lives in move-rules.ts; this shell only translates events.
@@ -29,25 +29,25 @@ import type { ReactNode } from "react";
 
 import { Favicon } from "./cards/favicon";
 import { detectSite } from "./cards/site-detect";
-import { folderCardZone } from "./move-rules";
+import { collectionCardZone } from "./move-rules";
 import type { ReorderIntent } from "./move-rules";
 
-/** Data attached to every draggable/droppable; tree ids are `folder:`-prefixed. */
+/** Data attached to every draggable/droppable; tree ids are `collection:`-prefixed. */
 export interface DndPayload {
   readonly kind?: string;
   readonly index?: number;
   readonly nodeId: string;
   readonly title?: string;
-  readonly type: "card" | "folder" | "root";
+  readonly type: "card" | "collection" | "root";
   readonly url?: string | null;
 }
 
-/** Droppable id for a sidebar tree folder row (avoids card-id collisions). */
-export const folderDroppableId = (folderId: string): string =>
-  `folder:${folderId}`;
+/** Droppable id for a sidebar tree collection row (avoids card-id collisions). */
+export const collectionDroppableId = (collectionId: string): string =>
+  `collection:${collectionId}`;
 
 /** Droppable id of the tree root ("All bookmarks") row. */
-export const ROOT_DROPPABLE_ID = "folder:root";
+export const ROOT_DROPPABLE_ID = "collection:root";
 
 export type DndEdge = "after" | "before" | "into-over" | null;
 
@@ -90,7 +90,7 @@ const payloadOf = (data: unknown): DndPayload | null => {
     kind: typeof record.kind === "string" ? record.kind : undefined,
     nodeId,
     title: typeof record.title === "string" ? record.title : undefined,
-    type: type === "folder" || type === "root" ? type : "card",
+    type: type === "collection" || type === "root" ? type : "card",
     url: typeof record.url === "string" ? record.url : null,
   };
 };
@@ -105,19 +105,19 @@ const pointerYOf = (event: DragOverEvent | DragEndEvent): number | null => {
   return y0 + event.delta.y;
 };
 
-/** Folder-card zone / plain-card edge for one drop position. */
+/** Collection-card zone / plain-card edge for one drop position. */
 const dropIntentOf = (
   activePayload: DndPayload,
   overPayload: DndPayload,
   overRect: { readonly height: number; readonly top: number },
   pointerY: number | null
 ): { readonly edge: "after" | "before" | "into-over" } => {
-  if (overPayload.kind === "folder") {
+  if (overPayload.kind === "collection") {
     if (pointerY === null) {
       return { edge: "into-over" };
     }
     const ratio = (pointerY - overRect.top) / overRect.height;
-    const zone = folderCardZone(ratio);
+    const zone = collectionCardZone(ratio);
     return { edge: zone === "into" ? "into-over" : zone };
   }
   if (pointerY !== null) {
@@ -154,7 +154,7 @@ const DragCardPreview = ({ label, url }: DragCardPreviewProps) => {
 
 interface BookmarkDndContextProps {
   readonly children: ReactNode;
-  readonly onMoveNode: (nodeId: string, folderId: string | null) => void;
+  readonly onMoveNode: (nodeId: string, collectionId: string | null) => void;
   readonly onReorder: (intent: ReorderIntent) => void;
 }
 
@@ -231,9 +231,9 @@ export const BookmarkDndContext = ({
       return;
     }
     const draggedId = current.payload.nodeId;
-    // Tree rows: move into the folder (null = root); dropping a folder row
+    // Tree rows: move into the collection (null = root); dropping a collection row
     // hover on itself is a no-op.
-    if (overPayload.type === "folder" || overPayload.type === "root") {
+    if (overPayload.type === "collection" || overPayload.type === "root") {
       if (draggedId !== overPayload.nodeId) {
         onMoveNode(
           draggedId,
@@ -252,7 +252,7 @@ export const BookmarkDndContext = ({
       over.rect,
       pointerYOf(event)
     );
-    if (overPayload.kind === "folder" && intentEdge === "into-over") {
+    if (overPayload.kind === "collection" && intentEdge === "into-over") {
       onMoveNode(draggedId, overPayload.nodeId);
       return;
     }

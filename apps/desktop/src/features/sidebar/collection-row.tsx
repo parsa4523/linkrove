@@ -1,6 +1,6 @@
-// FolderRow: the design's sidebar folder row — disclosure chevron, tone-
-// colored folder glyph, name, subtree count, hover rename/add-child actions.
-export interface FolderRowProps {
+// CollectionRow: the design's sidebar collection row — disclosure chevron, tone-
+// colored collection glyph, name, subtree count, hover rename/add-child actions.
+export interface CollectionRowProps {
   readonly active: boolean;
   readonly count: number;
   readonly depth: number;
@@ -30,7 +30,7 @@ const stateClassOf = (dropping: boolean, active: boolean): string => {
   return "text-ink-2 hover:bg-ink/5 hover:text-ink";
 };
 
-export const FolderRow = ({
+export const CollectionRow = ({
   active,
   count,
   depth,
@@ -43,7 +43,7 @@ export const FolderRow = ({
   onToggle,
   toneColor,
   title,
-}: FolderRowProps) => (
+}: CollectionRowProps) => (
   <div className="group/fr relative">
     <button
       className={`app-no-drag rounded-row flex w-full items-center py-1.5 pr-2 text-left text-[13px] font-medium ${stateClassOf(dropping, active)}`}
@@ -88,7 +88,7 @@ export const FolderRow = ({
     </button>
     <span className="absolute inset-y-0 right-1 hidden items-center gap-0.5 group-hover/fr:flex">
       <button
-        aria-label={`Rename folder ${title}`}
+        aria-label={`Rename collection ${title}`}
         className="text-ink-faint hover:text-ink rounded-md p-1"
         onClick={(event) => {
           event.stopPropagation();
@@ -110,7 +110,7 @@ export const FolderRow = ({
         </svg>
       </button>
       <button
-        aria-label={`New folder inside ${title}`}
+        aria-label={`New collection inside ${title}`}
         className="bg-accent/12 text-accent hover:bg-accent/25 flex items-center justify-center rounded-md p-1"
         onClick={(event) => {
           event.stopPropagation();

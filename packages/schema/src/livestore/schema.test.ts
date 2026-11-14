@@ -41,7 +41,7 @@ const queryRows = <T>(store: TestStore, def: unknown): T[] =>
 interface CommitNodeArgs {
   readonly deleted?: boolean;
   readonly id: string;
-  readonly kind?: "bookmark" | "folder" | "separator";
+  readonly kind?: "bookmark" | "collection" | "separator";
 }
 
 /** Upserts one node; optionally trashes it right away. */
@@ -199,10 +199,10 @@ it.effect("nodeRenamed edits title/url and leaves placement + provenance", () =>
   )
 );
 
-it.effect("renaming a folder keeps url null", () =>
+it.effect("renaming a collection keeps url null", () =>
   runWithStore((store) =>
     Effect.gen(function* testGen() {
-      commitNode(store, { id: "f1", kind: "folder" });
+      commitNode(store, { id: "f1", kind: "collection" });
       store.commit(
         events.nodeRenamed({
           happenedAt: T0,
@@ -263,10 +263,10 @@ it.effect("nodeMoved reorders and un-trashes in one event", () =>
   )
 );
 
-it.effect("recursive folder trash in one atomic batch", () =>
+it.effect("recursive collection trash in one atomic batch", () =>
   runWithStore((store) =>
     Effect.gen(function* testGen() {
-      commitNode(store, { id: "f1", kind: "folder" });
+      commitNode(store, { id: "f1", kind: "collection" });
       commitNode(store, { id: "n1", kind: "bookmark" });
       store.commit(
         events.nodeUpserted({
@@ -283,7 +283,7 @@ it.effect("recursive folder trash in one atomic batch", () =>
           url: "https://example.com/n2",
         })
       );
-      // Same batch the UI commits: the folder + every live descendant.
+      // Same batch the UI commits: the collection + every live descendant.
       store.commit(
         events.nodeTrashed({ happenedAt: T0, nodeId: "f1" }),
         events.nodeTrashed({ happenedAt: T0, nodeId: "n2" })
@@ -485,11 +485,11 @@ it.effect("deleting a tag untags all nodes and trashes it in one batch", () =>
 it.effect("listWithCounts counts only live bookmark links", () =>
   runWithStore((store) =>
     Effect.gen(function* testGen() {
-      // Only n1 (active bookmark) counts; trashed/folder/separator/removed
+      // Only n1 (active bookmark) counts; trashed/collection/separator/removed
       // joins are skipped. t2 stays unassigned → count 0.
       commitNode(store, { id: "n1" });
       commitNode(store, { deleted: true, id: "n2" });
-      commitNode(store, { id: "f1", kind: "folder" });
+      commitNode(store, { id: "f1", kind: "collection" });
       commitNode(store, { id: "s1", kind: "separator" });
       commitTagCreated(store, "t1", "read");
       commitTagCreated(store, "t2", "later");
@@ -518,7 +518,7 @@ it.effect("listWithCounts counts only live bookmark links", () =>
         tagNames: string | null;
       }>(
         store,
-        queries.bookmarks.inFolderWithTag({
+        queries.bookmarks.inCollectionWithTag({
           includeTrashed: false,
           parentId: null,
           tagId: "t1",

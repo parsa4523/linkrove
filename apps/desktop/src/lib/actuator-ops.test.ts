@@ -64,11 +64,11 @@ describe("buildNodePushOps", () => {
     });
   });
 
-  it("emits the folder create before its children", () => {
+  it("emits the collection create before its children", () => {
     const plan = buildNodePushOps({
       batchId: "batch-1",
       liveRows: [
-        row({ id: "f1", kind: "folder", title: "Work", url: null }),
+        row({ id: "f1", kind: "collection", title: "Work", url: null }),
         row({
           id: "n1",
           parentId: "f1",
@@ -81,7 +81,7 @@ describe("buildNodePushOps", () => {
       prefix: PREFIX,
     });
     // Ancestor first; the child's create cannot reference the not-yet-created
-    // folder, so it lands at the bookmark bar until a follow-up reconcile.
+    // collection, so it lands at the bookmark bar until a follow-up reconcile.
     expect(plan.ops.map((op) => op._tag)).toStrictEqual(["create", "create"]);
     expect(plan.ops[0]).toMatchObject({
       _tag: "create",
@@ -102,7 +102,7 @@ describe("buildNodePushOps", () => {
     const plan = buildNodePushOps({
       batchId: "batch-1",
       liveRows: [
-        row({ id: "f1", kind: "folder", title: "Work", url: null }),
+        row({ id: "f1", kind: "collection", title: "Work", url: null }),
         row({
           id: "n1",
           parentId: "f1",
@@ -194,7 +194,7 @@ describe("buildReorderOps", () => {
       liveRows,
       mappings,
       prefix: PREFIX,
-      targetFolderId: null,
+      targetCollectionId: null,
     });
     expect(plan.ops.map((op) => op._tag)).toStrictEqual(["move", "move"]);
     // Canonical order (a0 < a1): n1 at index 0, n2 at index 1.
@@ -202,13 +202,13 @@ describe("buildReorderOps", () => {
     expect(plan.ops[1]).toMatchObject({ externalId: "bExt", index: 1 });
   });
 
-  it("returns no ops when the target folder is unmapped", () => {
+  it("returns no ops when the target collection is unmapped", () => {
     const plan = buildReorderOps({
       batchId: "batch-1",
       liveRows: [
         row({
           id: "f1",
-          kind: "folder",
+          kind: "collection",
           orderKey: "a0",
           title: "W",
           url: null,
@@ -223,7 +223,7 @@ describe("buildReorderOps", () => {
       ],
       mappings: [mapping({ externalId: "aExt", nodeId: "n1" })],
       prefix: PREFIX,
-      targetFolderId: "f1",
+      targetCollectionId: "f1",
     });
     expect(plan.ops).toStrictEqual([]);
   });

@@ -1,5 +1,5 @@
 // Add-bookmark modal: replaces the old inline form. Commits the same
-// nodeUpserted event (fractional orderKey appended to the current folder) and
+// nodeUpserted event (fractional orderKey appended to the current collection) and
 // closes; opened from the floating + FAB / dock add slot.
 import { newId } from "@bookmark/schema/ids";
 import { events } from "@bookmark/schema/livestore/events";
@@ -11,18 +11,20 @@ import { useAppStore } from "../../livestore/store";
 import { ModalOverlay } from "../../ui/modal-overlay";
 
 interface AddBookmarkDialogProps {
-  readonly currentFolderId: string | null;
+  readonly currentCollectionId: string | null;
   readonly onClose: () => void;
   readonly open: boolean;
 }
 
 export const AddBookmarkDialog = ({
-  currentFolderId,
+  currentCollectionId,
   onClose,
   open,
 }: AddBookmarkDialogProps) => {
   const store = useAppStore();
-  const rows = store.useQuery(bookmarkQueries.inFolder(currentFolderId));
+  const rows = store.useQuery(
+    bookmarkQueries.inCollection(currentCollectionId)
+  );
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
 
@@ -51,7 +53,7 @@ export const AddBookmarkDialog = ({
         nodeId: newId("n"),
         orderKey: appendOrderKey(rows.map((row) => row.orderKey)),
         originClientId: store.clientId,
-        parentId: currentFolderId,
+        parentId: currentCollectionId,
         sourceBrowser: null,
         sourceProfile: null,
         title: trimmedTitle,

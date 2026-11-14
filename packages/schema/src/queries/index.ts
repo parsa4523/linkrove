@@ -14,7 +14,7 @@ const notTrashed = { deletedAt: null };
 
 export const bookmarks = {
   /** Every row including trashed (flat); drives recursive subtree
-   * trash/restore (descendants of a trashed folder are not in `tree`). */
+   * trash/restore (descendants of a trashed collection are not in `tree`). */
   allIncludingTrashed: () =>
     queryDb(() => nodes.orderBy("orderKey", "asc"), {
       label: "bookmarks.allIncludingTrashed",
@@ -60,23 +60,23 @@ order by n.favoritedAt desc`,
       { label: "bookmarks.favorites" }
     ),
 
-  /** Flat list of children of one folder, ordered. parentId null = roots. */
-  inFolder: (parentId: string | null) =>
+  /** Flat list of children of one collection, ordered. parentId null = roots. */
+  inCollection: (parentId: string | null) =>
     queryDb(
       () => nodes.where({ parentId, ...notTrashed }).orderBy("orderKey", "asc"),
-      { deps: [parentId], label: "bookmarks.inFolder" }
+      { deps: [parentId], label: "bookmarks.inCollection" }
     ),
 
   /** Ordered children including trashed (for trash browsing). */
-  inFolderIncludingTrashed: (parentId: string | null) =>
+  inCollectionIncludingTrashed: (parentId: string | null) =>
     queryDb(() => nodes.where({ parentId }).orderBy("orderKey", "asc"), {
       deps: [parentId],
-      label: "bookmarks.inFolderIncludingTrashed",
+      label: "bookmarks.inCollectionIncludingTrashed",
     }),
 
-  /** Tag-filtered children of one folder, with sibling tag names aggregated
+  /** Tag-filtered children of one collection, with sibling tag names aggregated
    * via unit-separator group_concat (sorted client-side). */
-  inFolderWithTag: (args: {
+  inCollectionWithTag: (args: {
     readonly includeTrashed: boolean;
     readonly parentId: string | null;
     readonly tagId: string;
@@ -110,11 +110,11 @@ order by n.orderKey asc`,
       }),
       {
         deps: [args.parentId, args.tagId, args.includeTrashed ? 1 : 0],
-        label: "bookmarks.inFolderWithTag",
+        label: "bookmarks.inCollectionWithTag",
       }
     ),
 
-  /** All live bookmarks carrying one tag (flat, every folder), with the
+  /** All live bookmarks carrying one tag (flat, every collection), with the
    * sibling tag aggregate — drives the sidebar tag filter. */
   inTag: (tagId: string) =>
     queryDb(
@@ -231,7 +231,7 @@ export const tags = {
     }),
 
   /** Sidebar rows: live bookmark usage per tag; zero-count tags stay visible
-   * (count(n.id) skips removed joins, trashed nodes, folders, separators). */
+   * (count(n.id) skips removed joins, trashed nodes, collections, separators). */
   listWithCounts: () =>
     queryDb(
       {

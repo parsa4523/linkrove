@@ -1,34 +1,34 @@
-// Move-to modal: picks a destination folder for one node (buildFolderTree +
+// Move-to modal: picks a destination collection for one node (buildCollectionTree +
 // root), filtering the node's own subtree. App commits nodeMoved on pick.
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { useMemo } from "react";
 
 import { useAppStore } from "../../livestore/store";
 import { ModalOverlay } from "../../ui/modal-overlay";
-import { buildFolderTree } from "./folder-model";
-import type { FolderNode } from "./folder-model";
+import { buildCollectionTree } from "./collection-model";
+import type { CollectionNode } from "./collection-model";
 import { descendantIdsOf } from "./move-rules";
 
 interface MoveToDialogProps {
   nodeId: string | null;
   onClose: () => void;
-  onMove: (folderId: string | null) => void;
+  onMove: (collectionId: string | null) => void;
   open: boolean;
 }
 
-interface FolderOptionProps {
+interface CollectionOptionProps {
   disabled: boolean;
   current: boolean;
-  folder: FolderNode;
-  onPick: (folderId: string) => void;
+  collection: CollectionNode;
+  onPick: (collectionId: string) => void;
 }
 
-const FolderOption = ({
+const CollectionOption = ({
   current,
   disabled,
-  folder,
+  collection,
   onPick,
-}: FolderOptionProps) => (
+}: CollectionOptionProps) => (
   <>
     <button
       className={`w-full truncate rounded-lg px-2 py-1.5 text-left text-sm ${
@@ -38,18 +38,18 @@ const FolderOption = ({
       }${current ? " text-ink font-medium" : ""}`}
       disabled={disabled}
       onClick={() => {
-        onPick(folder.id);
+        onPick(collection.id);
       }}
       type="button"
     >
-      {folder.title === "" ? "Untitled" : folder.title}
+      {collection.title === "" ? "Untitled" : collection.title}
     </button>
-    {folder.children.map((child) => (
+    {collection.children.map((child) => (
       <div key={child.id} style={{ paddingLeft: "14px" }}>
-        <FolderOption
+        <CollectionOption
           current={current}
           disabled={disabled}
-          folder={child}
+          collection={child}
           onPick={onPick}
         />
       </div>
@@ -67,7 +67,7 @@ export const MoveToDialog = ({
   const treeRows = store.useQuery(bookmarkQueries.tree());
   const nodeRows = store.useQuery(bookmarkQueries.byId(nodeId ?? ""));
   const [row] = nodeRows;
-  const folders = useMemo(() => buildFolderTree(treeRows), [treeRows]);
+  const collections = useMemo(() => buildCollectionTree(treeRows), [treeRows]);
 
   if (!open || nodeId === null || row === undefined) {
     return null;
@@ -96,14 +96,14 @@ export const MoveToDialog = ({
         >
           All bookmarks (top level)
         </button>
-        {folders.map((folder) => (
-          <FolderOption
-            current={row.parentId === folder.id}
-            disabled={excluded.has(folder.id)}
-            folder={folder}
-            key={folder.id}
-            onPick={(folderId) => {
-              onMove(folderId);
+        {collections.map((collection) => (
+          <CollectionOption
+            current={row.parentId === collection.id}
+            disabled={excluded.has(collection.id)}
+            collection={collection}
+            key={collection.id}
+            onPick={(collectionId) => {
+              onMove(collectionId);
               onClose();
             }}
           />

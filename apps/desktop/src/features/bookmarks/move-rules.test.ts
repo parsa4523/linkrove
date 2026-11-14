@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   descendantIdsOf,
-  folderCardZone,
+  collectionCardZone,
   planMove,
   planReorder,
   reorderIntentFromIndexes,
@@ -38,20 +38,22 @@ describe("planMove", () => {
   const rows = [
     row("a", null, "a0"),
     row("b", null, "a1"),
-    row("folder", null, "a2"),
-    row("child", "folder", "a2V"),
+    row("collection", null, "a2"),
+    row("child", "collection", "a2V"),
   ];
 
-  it("appends the node to the target folder", () => {
-    expect(planMove({ folderId: "folder", nodeId: "a", rows })).toEqual({
-      draggedId: "a",
-      orderKey: "a3",
-      parentId: "folder",
-    });
+  it("appends the node to the target collection", () => {
+    expect(planMove({ collectionId: "collection", nodeId: "a", rows })).toEqual(
+      {
+        draggedId: "a",
+        orderKey: "a3",
+        parentId: "collection",
+      }
+    );
   });
 
-  it("appends to root when folderId is null", () => {
-    expect(planMove({ folderId: null, nodeId: "child", rows })).toEqual({
+  it("appends to root when collectionId is null", () => {
+    expect(planMove({ collectionId: null, nodeId: "child", rows })).toEqual({
       draggedId: "child",
       orderKey: "a3",
       parentId: null,
@@ -59,7 +61,9 @@ describe("planMove", () => {
   });
 
   it("rejects unknown ids", () => {
-    expect(planMove({ folderId: "folder", nodeId: "ghost", rows })).toBeNull();
+    expect(
+      planMove({ collectionId: "collection", nodeId: "ghost", rows })
+    ).toBeNull();
   });
 
   it("rejects trashed nodes", () => {
@@ -68,16 +72,18 @@ describe("planMove", () => {
       row("t", null, "a1", new Date(0)),
     ];
     expect(
-      planMove({ folderId: null, nodeId: "t", rows: trashedRows })
+      planMove({ collectionId: null, nodeId: "t", rows: trashedRows })
     ).toBeNull();
   });
 
   it("rejects same-parent no-ops", () => {
-    expect(planMove({ folderId: null, nodeId: "a", rows })).toBeNull();
+    expect(planMove({ collectionId: null, nodeId: "a", rows })).toBeNull();
   });
 
   it("rejects drops into the node's own subtree", () => {
-    expect(planMove({ folderId: "folder", nodeId: "folder", rows })).toBeNull();
+    expect(
+      planMove({ collectionId: "collection", nodeId: "collection", rows })
+    ).toBeNull();
   });
 });
 
@@ -107,7 +113,7 @@ describe("planReorder", () => {
   });
 
   it("rejects cross-parent pairs", () => {
-    const rows2 = [...rows, row("x", "folder", "b0")];
+    const rows2 = [...rows, row("x", "collection", "b0")];
     expect(
       planReorder({
         draggedId: "a",
@@ -141,15 +147,15 @@ describe("planReorder", () => {
   });
 });
 
-describe("folderCardZone", () => {
+describe("collectionCardZone", () => {
   it("splits the card 30/40/30", () => {
-    expect(folderCardZone(0)).toBe("before");
-    expect(folderCardZone(0.29)).toBe("before");
-    expect(folderCardZone(0.3)).toBe("into");
-    expect(folderCardZone(0.5)).toBe("into");
-    expect(folderCardZone(0.7)).toBe("into");
-    expect(folderCardZone(0.71)).toBe("after");
-    expect(folderCardZone(1)).toBe("after");
+    expect(collectionCardZone(0)).toBe("before");
+    expect(collectionCardZone(0.29)).toBe("before");
+    expect(collectionCardZone(0.3)).toBe("into");
+    expect(collectionCardZone(0.5)).toBe("into");
+    expect(collectionCardZone(0.7)).toBe("into");
+    expect(collectionCardZone(0.71)).toBe("after");
+    expect(collectionCardZone(1)).toBe("after");
   });
 });
 

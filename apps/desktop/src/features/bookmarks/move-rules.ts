@@ -60,32 +60,35 @@ export const descendantIdsOf = (
 };
 
 /**
- * Move `nodeId` to the end of `folderId` (null = root). Rejects unknown or
+ * Move `nodeId` to the end of `collectionId` (null = root). Rejects unknown or
  * trashed nodes, same-parent no-ops, and drops into the node's own subtree.
  */
 export const planMove = (args: {
-  readonly folderId: string | null;
+  readonly collectionId: string | null;
   readonly nodeId: string;
   readonly rows: readonly MoveRuleRow[];
 }): ReorderPlan | null => {
-  const { folderId, nodeId, rows } = args;
+  const { collectionId, nodeId, rows } = args;
   const node = rows.find((row) => row.id === nodeId);
   if (node === undefined || node.deletedAt !== null) {
     return null;
   }
-  if (node.parentId === folderId) {
+  if (node.parentId === collectionId) {
     return null;
   }
-  if (folderId !== null && descendantIdsOf(rows, nodeId).has(folderId)) {
+  if (
+    collectionId !== null &&
+    descendantIdsOf(rows, nodeId).has(collectionId)
+  ) {
     return null;
   }
   const siblingKeys = rows
-    .filter((row) => row.parentId === folderId && row.id !== nodeId)
+    .filter((row) => row.parentId === collectionId && row.id !== nodeId)
     .map((row) => row.orderKey);
   return {
     draggedId: nodeId,
     orderKey: appendOrderKey(siblingKeys),
-    parentId: folderId,
+    parentId: collectionId,
   };
 };
 
@@ -131,20 +134,20 @@ export const planReorder = (args: {
   return { draggedId, orderKey, parentId: dragged.parentId };
 };
 
-const FOLDER_ZONE_INTO_START = 0.3;
-const FOLDER_ZONE_INTO_END = 0.7;
+const COLLECTION_ZONE_INTO_START = 0.3;
+const COLLECTION_ZONE_INTO_END = 0.7;
 
-export type FolderCardZone = "after" | "before" | "into";
+export type CollectionCardZone = "after" | "before" | "into";
 
 /**
- * 30/40/30 vertical split of a folder card drop zone: the outer bands
- * reorder next to the folder, the middle band moves into it.
+ * 30/40/30 vertical split of a collection card drop zone: the outer bands
+ * reorder next to the collection, the middle band moves into it.
  */
-export const folderCardZone = (ratioY: number): FolderCardZone => {
-  if (ratioY < FOLDER_ZONE_INTO_START) {
+export const collectionCardZone = (ratioY: number): CollectionCardZone => {
+  if (ratioY < COLLECTION_ZONE_INTO_START) {
     return "before";
   }
-  if (ratioY > FOLDER_ZONE_INTO_END) {
+  if (ratioY > COLLECTION_ZONE_INTO_END) {
     return "after";
   }
   return "into";

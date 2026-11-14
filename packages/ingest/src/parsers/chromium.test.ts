@@ -22,14 +22,14 @@ describe("parseChromium", () => {
   it("walks roots recursively with guids, parents, indexes and dates", async () => {
     const nodes = await parseChromium(fixturePath);
 
-    // 3 roots + 1 bar bookmark + 1 folder + 1 nested bookmark.
+    // 3 roots + 1 bar collection + 1 collection + 1 nested bookmark.
     expect(nodes.length).toBe(6);
 
     const bar = nodes.at(0);
     expect(bar).toMatchObject({
       externalId: "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
       index: 0,
-      kind: "folder",
+      kind: "collection",
       parentExternalId: null,
       title: "Bookmarks bar",
       url: null,
@@ -51,7 +51,7 @@ describe("parseChromium", () => {
     expect(work).toMatchObject({
       externalId: "bbbb2222-0000-4000-8000-000000000001",
       index: 1,
-      kind: "folder",
+      kind: "collection",
       parentExternalId: "0bc5d13f-2cba-5d74-951f-3f233fe6c908",
       title: "Work",
     });

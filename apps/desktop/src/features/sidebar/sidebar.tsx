@@ -1,31 +1,31 @@
 // Sidebar: the design's left rail — drag strip (traffic lights), wordmark,
-// ⌘K search row, Library / Folders / Browsers / Tags sections and the sync +
+// ⌘K search row, Library / Collections / Browsers / Tags sections and the sync +
 // user footer. 232px, transparent over the canvas.
 import { SearchGlyph } from "../bookmarks/glyphs";
 import type { TagRow } from "../tags/tag-cloud";
 import { TagCloud } from "../tags/tag-cloud";
 import type { BrowserSourceRow } from "./browser-section";
 import { BrowserSection } from "./browser-section";
-import type { SidebarFolder } from "./folder-section";
-import { FolderSection } from "./folder-section";
+import type { SidebarCollection } from "./collection-section";
+import { CollectionSection } from "./collection-section";
 import type { LibraryCounts, LibraryView } from "./library-section";
 import { LibrarySection } from "./library-section";
 import { SidebarFooter } from "./sidebar-footer";
 
 interface SidebarProps {
-  readonly activeFolderId: string | null;
+  readonly activeCollectionId: string | null;
   readonly activeTagId: string | null;
   readonly activeView: LibraryView;
   readonly counts: LibraryCounts;
   readonly deviceName: string | null;
-  readonly folders: SidebarFolder[];
-  readonly onCreateFolder: (parentId: string | null, title: string) => void;
+  readonly collections: SidebarCollection[];
+  readonly onCreateCollection: (parentId: string | null, title: string) => void;
   readonly onDeleteTag: (tagId: string) => void;
   readonly onOpenPalette: () => void;
   readonly onOpenSettings: () => void;
-  readonly onRenameFolder: (folderId: string, title: string) => void;
+  readonly onRenameCollection: (collectionId: string, title: string) => void;
   readonly onRenameTag: (tagId: string, name: string) => void;
-  readonly onSelectFolder: (folderId: string | null) => void;
+  readonly onSelectCollection: (collectionId: string | null) => void;
   readonly onSelectTag: (tagId: string | null) => void;
   readonly onSelectView: (view: LibraryView) => void;
   readonly sourceRows: readonly BrowserSourceRow[];
@@ -64,12 +64,12 @@ export const Sidebar = (props: SidebarProps) => (
       counts={props.counts}
       onSelect={props.onSelectView}
     />
-    <FolderSection
-      activeFolderId={props.activeFolderId}
-      folders={props.folders}
-      onCreateFolder={props.onCreateFolder}
-      onRenameFolder={props.onRenameFolder}
-      onSelectFolder={props.onSelectFolder}
+    <CollectionSection
+      activeCollectionId={props.activeCollectionId}
+      collections={props.collections}
+      onCreateCollection={props.onCreateCollection}
+      onRenameCollection={props.onRenameCollection}
+      onSelectCollection={props.onSelectCollection}
     />
     <BrowserSection rows={props.sourceRows} />
     <TagCloud

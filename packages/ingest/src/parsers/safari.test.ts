@@ -98,7 +98,7 @@ describe("parseSafari", () => {
       expect(bar).toMatchObject({
         externalId: "BAR-GUID-0001",
         index: 0,
-        kind: "folder",
+        kind: "collection",
         parentExternalId: null,
         title: "BookmarksBar",
         url: null,
@@ -119,7 +119,7 @@ describe("parseSafari", () => {
       expect(menu).toMatchObject({
         externalId: "MENU-GUID-0004",
         index: 1,
-        kind: "folder",
+        kind: "collection",
         parentExternalId: null,
         title: "BookmarksMenu",
       });

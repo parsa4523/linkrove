@@ -118,7 +118,7 @@ export interface ParsedNode {
   readonly dateAdded?: number;
   readonly externalId: string;
   readonly index: number;
-  readonly kind: "bookmark" | "folder" | "separator";
+  readonly kind: "bookmark" | "collection" | "separator";
   readonly parentExternalId: string | null;
   readonly title: string;
   readonly url: string | null;

@@ -1,4 +1,4 @@
-// ListView: single-column rows (favicon, title, folder-tone meta, hover
+// ListView: single-column rows (favicon, title, collection-tone meta, hover
 // star/trash) for the toolbar's list view mode.
 import type { CardRow } from "./cards/bookmark-card";
 import { EmptyState } from "./empty-state";
@@ -7,18 +7,18 @@ import { ListRow } from "./list-row";
 interface ListViewProps {
   readonly emptyHint: string;
   readonly emptyTitle: string;
-  readonly folderNameOf: (folderId: string | null) => string;
+  readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   onTrash: (nodeId: string) => void;
   readonly rows: readonly CardRow[];
-  readonly toneColorOf: (folderId: string | null) => string;
+  readonly toneColorOf: (collectionId: string | null) => string;
 }
 
 export const ListView = ({
   emptyHint,
   emptyTitle,
-  folderNameOf,
+  collectionNameOf,
   onRestore,
   onToggleFavorite,
   onTrash,
@@ -33,7 +33,7 @@ export const ListView = ({
       <div className="divide-line/70 divide-y">
         {rows.map((row) => (
           <ListRow
-            folderName={folderNameOf(row.parentId)}
+            collectionName={collectionNameOf(row.parentId)}
             key={row.id}
             onRestore={onRestore}
             onToggleFavorite={onToggleFavorite}

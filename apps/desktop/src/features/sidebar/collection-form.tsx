@@ -1,7 +1,7 @@
-// FolderForm: the folder section's inline create/rename input row.
+// CollectionForm: the collection section's inline create/rename input row.
 import { useState } from "react";
 
-interface FolderFormProps {
+interface CollectionFormProps {
   readonly autoFocus?: boolean;
   readonly depth: number;
   readonly initial?: string;
@@ -10,13 +10,13 @@ interface FolderFormProps {
   readonly onCommit: (title: string) => void;
 }
 
-export const FolderForm = ({
+export const CollectionForm = ({
   depth,
   initial = "",
   label,
   onCancel,
   onCommit,
-}: FolderFormProps) => {
+}: CollectionFormProps) => {
   const [draft, setDraft] = useState(initial);
   const commit = (): void => {
     const trimmed = draft.trim();
@@ -48,7 +48,7 @@ export const FolderForm = ({
             onCancel();
           }
         }}
-        placeholder="Folder name"
+        placeholder="Collection name"
         value={draft}
       />
     </form>

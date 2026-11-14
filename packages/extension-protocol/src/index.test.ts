@@ -55,7 +55,7 @@ describe("wire codec", () => {
           _tag: "update" as const,
           externalId: "6",
           opId: "op-2",
-          title: "Folder rename",
+          title: "Collection rename",
           url: null,
         },
       ],

@@ -14,7 +14,7 @@ export type { ReorderIntent } from "./move-rules";
 interface BookmarkGridProps {
   readonly emptyHint: string;
   readonly emptyTitle: string;
-  readonly folderNameOf: (folderId: string | null) => string;
+  readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onEdit?: (nodeId: string) => void;
   readonly onEditTags?: (nodeId: string) => void;
   readonly onMoveTo?: (nodeId: string) => void;
@@ -22,13 +22,13 @@ interface BookmarkGridProps {
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly rows: readonly CardRow[];
-  readonly toneColorOf: (folderId: string | null) => string;
+  readonly toneColorOf: (collectionId: string | null) => string;
 }
 
 export const BookmarkGrid = ({
   emptyHint,
   emptyTitle,
-  folderNameOf,
+  collectionNameOf,
   onEdit,
   onEditTags,
   onMoveTo,
@@ -43,7 +43,7 @@ export const BookmarkGrid = ({
     [rows]
   );
   const shared = (row: CardRow, index: number) => ({
-    folderName: folderNameOf(row.parentId),
+    collectionName: collectionNameOf(row.parentId),
     index,
     onEdit,
     onEditTags,

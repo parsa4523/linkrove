@@ -1,6 +1,6 @@
 // Edit-bookmark modal: renames/re-urls one row via the narrow nodeRenamed
 // event (committed by App so pushes fire from one place). Bookmarks get a
-// URL field; folders rename only — they always commit url: null.
+// URL field; collections rename only — they always commit url: null.
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { useEffect, useState } from "react";
 
@@ -43,9 +43,9 @@ export const EditBookmarkDialog = ({
   if (!open || nodeId === null || row === undefined) {
     return null;
   }
-  const isFolder = row.kind === "folder";
+  const isCollection = row.kind === "collection";
   const trimmedTitle = title.trim();
-  const trimmedUrl = isFolder ? null : url.trim();
+  const trimmedUrl = isCollection ? null : url.trim();
 
   const save = (): void => {
     if (trimmedTitle === "") {
@@ -58,7 +58,7 @@ export const EditBookmarkDialog = ({
   return (
     <ModalOverlay onClose={onClose}>
       <h2 className="text-ink text-sm font-semibold">
-        {isFolder ? "Rename folder" : "Edit bookmark"}
+        {isCollection ? "Rename collection" : "Edit bookmark"}
       </h2>
       <form
         className="mt-4 flex flex-col gap-3"
@@ -77,7 +77,7 @@ export const EditBookmarkDialog = ({
           placeholder="Title"
           value={title}
         />
-        {isFolder ? null : (
+        {isCollection ? null : (
           <input
             aria-label="URL"
             className={INPUT_CLASS}

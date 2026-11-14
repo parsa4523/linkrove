@@ -243,7 +243,7 @@ export const createActuator = (deps: ActuatorDeps): Actuator => {
     try {
       await deps.api.remove(id);
     } catch {
-      // remove() rejects on non-empty folders; fall back to the recursive form.
+      // remove() rejects on non-empty collections; fall back to the recursive form.
       await deps.api.removeTree(id);
     }
     invalidate();

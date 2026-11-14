@@ -124,15 +124,15 @@ describe("parseFirefox", () => {
     try {
       const nodes = await parseFirefox(profileDir);
 
-      // Root row excluded; toolbar folder + bookmark + separator + nested
-      // folder + nested bookmark.
+      // Root row excluded; toolbar collection + bookmark + separator + nested
+      // collection + nested bookmark.
       expect(nodes.length).toBe(5);
 
       const toolbar = nodes.at(0);
       expect(toolbar).toMatchObject({
         externalId: "toolbar_____",
         index: 0,
-        kind: "folder",
+        kind: "collection",
         parentExternalId: null,
         title: "Bookmarks Toolbar",
         url: null,
@@ -161,7 +161,7 @@ describe("parseFirefox", () => {
       expect(nodes[3]).toMatchObject({
         externalId: "fld11111-0000-4000-8000-000000000001",
         index: 2,
-        kind: "folder",
+        kind: "collection",
         parentExternalId: "toolbar_____",
         title: "Mozilla",
       });

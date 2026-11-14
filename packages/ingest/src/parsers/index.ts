@@ -172,7 +172,7 @@ const walkChromiumNode = (
   out.push({
     externalId,
     index,
-    kind: "folder",
+    kind: "collection",
     parentExternalId,
     title: optionalString(raw.name) ?? "",
     url: null,
@@ -303,7 +303,7 @@ const pushFirefoxNode = (
     out.push({
       externalId: row.guid,
       index,
-      kind: "folder",
+      kind: "collection",
       parentExternalId,
       title: row.title ?? "",
       url: null,
@@ -462,7 +462,7 @@ const walkSafariNode = (
   out.push({
     externalId,
     index,
-    kind: "folder",
+    kind: "collection",
     parentExternalId,
     title: optionalString(raw.Title) ?? "",
     url: null,

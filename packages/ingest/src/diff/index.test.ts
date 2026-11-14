@@ -1,5 +1,5 @@
 // treeDiff contract tests: mint+mapping, content change, move, trash,
-// ledger suppression TTL, twice-idempotency, folder recursion.
+// ledger suppression TTL, twice-idempotency, collection recursion.
 import {
   SUPPRESSION_TTL_MS,
   contentHashKey,
@@ -53,10 +53,10 @@ const canonicalNode = (args: {
   url: args.url ?? null,
 });
 
-const folderNode = (id: string): CanonicalNode => ({
+const collectionNode = (id: string): CanonicalNode => ({
   deletedAt: null,
   id,
-  kind: "folder",
+  kind: "collection",
   orderKey: "a0",
   parentId: null,
   title: "Work",
@@ -331,14 +331,14 @@ describe("treeDiff", () => {
   });
 
   it("emits nodeMoved when the parent changes", () => {
-    const folderMapping = mappingFor("fld-1", "n_folder");
+    const collectionMapping = mappingFor("fld-1", "n_folder");
     const result = treeDiff(
       baseInput({
         canonical: [
           {
             deletedAt: null,
             id: "n_folder",
-            kind: "folder",
+            kind: "collection",
             orderKey: "a0",
             parentId: null,
             title: "Work",
@@ -351,12 +351,12 @@ describe("treeDiff", () => {
             url: "https://a.example",
           }),
         ],
-        mappings: [folderMapping, mappingFor("bm-1", "n_1")],
+        mappings: [collectionMapping, mappingFor("bm-1", "n_1")],
         parsed: [
           {
             externalId: "fld-1",
             index: 0,
-            kind: "folder",
+            kind: "collection",
             parentExternalId: null,
             title: "Work",
             url: null,
@@ -572,14 +572,14 @@ describe("treeDiff", () => {
     });
   });
 
-  it("recurses into folders and mints parents before children", () => {
+  it("recurses into collections and mints parents before children", () => {
     const result = treeDiff(
       baseInput({
         parsed: [
           {
             externalId: "fld-1",
             index: 0,
-            kind: "folder",
+            kind: "collection",
             parentExternalId: null,
             title: "Work",
             url: null,
@@ -594,7 +594,9 @@ describe("treeDiff", () => {
       })
     );
 
-    const folderNodeId = mintNodeId(makeMappingId(BROWSER, PROFILE, "fld-1"));
+    const collectionNodeId = mintNodeId(
+      makeMappingId(BROWSER, PROFILE, "fld-1")
+    );
     expect(namesOf(result.commits)).toStrictEqual([
       "v1.mappingUpserted",
       "v1.nodeUpserted",
@@ -602,14 +604,14 @@ describe("treeDiff", () => {
       "v1.nodeUpserted",
     ]);
     expect(result.commits[1]?.args).toMatchObject({
-      nodeId: folderNodeId,
+      nodeId: collectionNodeId,
       orderKey: "a0",
       parentId: null,
     });
     expect(result.commits[3]?.args).toMatchObject({
       nodeId: mintNodeId(makeMappingId(BROWSER, PROFILE, "bm-1")),
       orderKey: "a0",
-      parentId: folderNodeId,
+      parentId: collectionNodeId,
     });
   });
 
@@ -627,7 +629,7 @@ describe("treeDiff", () => {
     const result = treeDiff(
       baseInput({
         canonical: [
-          folderNode("n_folder"),
+          collectionNode("n_folder"),
           canonicalNode({
             id: "n_1",
             orderKey: "a0",
@@ -641,7 +643,7 @@ describe("treeDiff", () => {
           {
             externalId: "fld-1",
             index: 0,
-            kind: "folder",
+            kind: "collection",
             parentExternalId: null,
             title: "Work",
             url: null,
@@ -661,7 +663,7 @@ describe("treeDiff", () => {
   });
 
   it("suppresses a stale parent re-report after a desktop move", () => {
-    // Desktop moved n_1 into folder fld-1 but the move push has not landed,
+    // Desktop moved n_1 into collection fld-1 but the move push has not landed,
     // so the stored hash still carries the browser's real parent (root). A
     // scan re-reports that root parent: suppressed, the move survives.
     const mapping1: MappingRow = {
@@ -672,7 +674,7 @@ describe("treeDiff", () => {
     const result = treeDiff(
       baseInput({
         canonical: [
-          folderNode("n_folder"),
+          collectionNode("n_folder"),
           canonicalNode({
             id: "n_1",
             orderKey: "a0",
@@ -686,7 +688,7 @@ describe("treeDiff", () => {
           {
             externalId: "fld-1",
             index: 0,
-            kind: "folder",
+            kind: "collection",
             parentExternalId: null,
             title: "Work",
             url: null,
@@ -761,7 +763,7 @@ describe("treeDiff", () => {
     const result = treeDiff({
       ...baseInput({
         canonical: [
-          folderNode("n_folder"),
+          collectionNode("n_folder"),
           canonicalNode({
             id: "n_1",
             orderKey: "a1",
@@ -831,7 +833,7 @@ describe("treeDiff", () => {
       {
         externalId: "fld-1",
         index: 0,
-        kind: "folder",
+        kind: "collection",
         parentExternalId: null,
         title: "Work",
         url: null,

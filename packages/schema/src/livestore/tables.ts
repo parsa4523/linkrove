@@ -1,7 +1,11 @@
-// LiveStore tables: unified node model for folders + bookmarks + separators.
+// LiveStore tables: unified node model for collections + bookmarks + separators.
 import { Schema, State } from "@livestore/livestore";
 
-export const NodeKind = Schema.Literals(["bookmark", "folder", "separator"]);
+export const NodeKind = Schema.Literals([
+  "bookmark",
+  "collection",
+  "separator",
+]);
 export type NodeKindValue = typeof NodeKind.Type;
 
 export const nodes = State.SQLite.table({
