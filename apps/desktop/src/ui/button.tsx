@@ -9,6 +9,7 @@ export type ButtonSize = "sm" | "md" | "lg" | "xl";
 
 interface ButtonProps {
   readonly children: ReactNode;
+  readonly className?: string;
   readonly disabled?: boolean;
   readonly icon?: ReactNode;
   readonly onClick?: () => void;
@@ -21,6 +22,7 @@ interface ButtonProps {
 
 export const Button = ({
   children,
+  className,
   disabled = false,
   icon,
   onClick,
@@ -31,7 +33,11 @@ export const Button = ({
   variant = "accent",
 }: ButtonProps) => (
   <button
-    className="btn app-no-drag"
+    className={
+      className === undefined
+        ? "btn app-no-drag"
+        : `btn app-no-drag ${className}`
+    }
     data-shape={shape}
     data-size={size}
     data-variant={variant}

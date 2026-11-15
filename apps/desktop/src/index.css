@@ -674,3 +674,62 @@
 .etile .eact:hover {
   filter: brightness(1.06);
 }
+
+/* StatusRow (ce6xvgk8y9) — settings row-card with dot, name, status, path,
+ * timestamp and pill action. */
+.strow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--color-sunk);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font: 400 var(--text-xs) / 1.4 var(--font-sans);
+}
+.strow .stdot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--color-fresh);
+}
+.strow[data-dot="idle"] .stdot {
+  background: var(--color-ink-3);
+}
+.strow[data-dot="none"] .stdot {
+  display: none;
+}
+.strow .stid {
+  font-weight: 600;
+  color: var(--color-ink);
+  white-space: nowrap;
+  flex: none;
+}
+.strow .stst {
+  color: var(--color-ink-2);
+}
+.strow .stpath {
+  color: var(--color-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.strow .stwhen {
+  margin-left: auto;
+  flex: none;
+  color: var(--color-ink-3);
+}
+.strow .stpill {
+  flex: none;
+  border: 0;
+  background: var(--color-surface);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+  color: var(--color-ink);
+  box-shadow: 0 1px 2px rgb(23 25 29 / 0.08);
+  cursor: pointer;
+}
+.strow .stpill:hover {
+  background: var(--color-accent-soft);
+}

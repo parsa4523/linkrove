@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { bookmarkBridge } from "../../lib/bridge";
 import type { BridgeConfig, ExtensionStatus } from "../../lib/bridge";
 import { useAppStore } from "../../livestore/store";
+import { Button } from "../../ui/button";
+import { StatusRow } from "../../ui/status-row";
 
 const REQUEST_REINGEST_LABEL = "Reingest";
 
@@ -69,15 +71,17 @@ export const SourcesPanel = () => {
             {config.relayEnabled ? `on :${String(config.relayPort)}` : "off"}
           </p>
         )}
-        <button
-          className="bg-surface-muted text-ink hover:bg-line w-fit rounded-xl px-3 py-1.5 text-xs font-medium"
+        <Button
+          className="w-fit"
           onClick={() => {
             void rotateToken();
           }}
-          type="button"
+          shape="pill"
+          size="sm"
+          variant="soft"
         >
           Rotate pairing token
-        </button>
+        </Button>
         {pairingToken === null || pairingToken === "" ? null : (
           <p className="bg-surface-muted rounded-xl px-2 py-1 font-mono text-xs text-emerald-500">
             New token (shown once): {pairingToken}
@@ -86,33 +90,24 @@ export const SourcesPanel = () => {
       </header>
       <ul className="flex flex-col gap-2">
         {rows.map((row) => (
-          <li
-            className="bg-surface-muted flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs"
-            key={row.id}
-          >
-            <span className="text-ink font-mono">{row.id}</span>
-            <span className="text-ink-soft">{row.status}</span>
-            <span
-              className={row.enabled ? "text-emerald-500" : "text-ink-faint"}
-            >
-              {row.enabled ? "enabled" : "disabled"}
-            </span>
-            <span className="text-ink-faint truncate">{row.path}</span>
-            {row.error === null ? null : (
-              <span className="truncate text-red-500">{row.error}</span>
-            )}
-            <span className="text-ink-faint ml-auto">
-              {row.lastIngestAt === null
-                ? "never"
-                : `ingested ${row.lastIngestAt.toLocaleTimeString()}`}
-            </span>
-            <button
-              className="bg-surface text-ink shadow-card hover:bg-canvas rounded-lg px-2 py-1"
-              onClick={() => reingest(row.id)}
-              type="button"
-            >
-              {REQUEST_REINGEST_LABEL}
-            </button>
+          <li key={row.id}>
+            <StatusRow
+              action={{
+                label: REQUEST_REINGEST_LABEL,
+                onClick: () => {
+                  reingest(row.id);
+                },
+              }}
+              dot={row.enabled ? "ok" : "idle"}
+              name={row.id}
+              path={row.path}
+              status={row.error === null ? row.status : `error — ${row.error}`}
+              when={
+                row.lastIngestAt === null
+                  ? "never"
+                  : `ingested ${row.lastIngestAt.toLocaleTimeString()}`
+              }
+            />
           </li>
         ))}
         {rows.length === 0 ? (

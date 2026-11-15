@@ -53,6 +53,7 @@ import {
   handleSourceSnapshot,
 } from "./lib/diff-apply";
 import { useAppStore } from "./livestore/store";
+import { Button } from "./ui/button";
 import { EmptyState } from "./ui/empty-state";
 import { ArchiveGlyph, FolderGlyph, InboxGlyph, StarGlyph } from "./ui/glyphs";
 import { TagChip } from "./ui/tag-chip";
@@ -649,13 +650,15 @@ export default function App() {
                     <h2 className="font-display text-ink text-sm font-semibold">
                       Browsers
                     </h2>
-                    <button
-                      className="bg-accent w-fit rounded-full px-4 py-2 text-xs font-semibold text-white hover:brightness-110"
+                    <Button
+                      className="w-fit"
                       onClick={reconcileAll}
-                      type="button"
+                      shape="pill"
+                      size="sm"
+                      variant="accent"
                     >
                       Sync library to browsers
-                    </button>
+                    </Button>
                     <p className="text-ink-faint text-[11px]">
                       Pushes the local library into every connected extension
                       (creates missing bookmarks, updates changed ones).
