@@ -1,12 +1,12 @@
+import type { ReactNode } from "react";
+
 // ListView: single-column rows (favicon, title, collection-tone meta, hover
 // star/trash) for the toolbar's list view mode.
 import type { CardRow } from "./cards/bookmark-card";
-import { EmptyState } from "./empty-state";
 import { ListRow } from "./list-row";
 
 interface ListViewProps {
-  readonly emptyHint: string;
-  readonly emptyTitle: string;
+  readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
@@ -16,8 +16,7 @@ interface ListViewProps {
 }
 
 export const ListView = ({
-  emptyHint,
-  emptyTitle,
+  empty,
   collectionNameOf,
   onRestore,
   onToggleFavorite,
@@ -26,9 +25,7 @@ export const ListView = ({
   toneColorOf,
 }: ListViewProps) => (
   <div className="app-no-drag min-h-0 flex-1 overflow-auto">
-    {rows.length === 0 ? (
-      <EmptyState hint={emptyHint} title={emptyTitle} />
-    ) : null}
+    {rows.length === 0 ? empty : null}
     <div className="px-2 pb-6">
       <div className="divide-line/70 divide-y">
         {rows.map((row) => (

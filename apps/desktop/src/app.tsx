@@ -53,6 +53,9 @@ import {
   handleSourceSnapshot,
 } from "./lib/diff-apply";
 import { useAppStore } from "./livestore/store";
+import { EmptyState } from "./ui/empty-state";
+import { ArchiveGlyph, FolderGlyph, InboxGlyph, StarGlyph } from "./ui/glyphs";
+import { TagChip } from "./ui/tag-chip";
 
 type MainView = "bookmarks" | "settings";
 
@@ -264,6 +267,20 @@ export default function App() {
           return;
         }
         setSheet({ mode: "add" });
+        return;
+      }
+      // ⌘G toggles grid/list; ⌘, opens settings (⌘K Commands section too).
+      if (commandHeld && event.key.toLowerCase() === "g") {
+        event.preventDefault();
+        setPrefs((previous) => ({
+          ...previous,
+          viewMode: (previous.viewMode ?? "grid") === "grid" ? "list" : "grid",
+        }));
+        return;
+      }
+      if (commandHeld && event.key === ",") {
+        event.preventDefault();
+        setMainView("settings");
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -472,35 +489,61 @@ export default function App() {
     return "All bookmarks";
   })();
 
-  const emptyState = (() => {
+  const emptyNode = (() => {
     if (libraryView === "archive") {
-      return {
-        hint: "Trashed bookmarks land here — restore any of them.",
-        title: "Archive is empty",
-      };
+      return (
+        <EmptyState
+          glyph={<ArchiveGlyph />}
+          hint="Archived items rest here until you restore them."
+          title="Archive is empty"
+        />
+      );
     }
     if (libraryView === "favorites") {
-      return {
-        hint: "Star a bookmark to pin it here.",
-        title: "No favorites yet",
-      };
+      return (
+        <EmptyState
+          glyph={<StarGlyph />}
+          hint="Star a bookmark to pin it here."
+          title="No favorites yet"
+        />
+      );
     }
     if (activeTag !== null) {
-      return {
-        hint: "Try another tag, or clear the filter.",
-        title: "No bookmarks with this tag",
-      };
+      return (
+        <EmptyState
+          hint="Add the tag from any bookmark's sheet."
+          media={<TagChip label={activeTag.name} variant="rest" />}
+          title={`Nothing tagged ${activeTag.name} yet`}
+        />
+      );
     }
-    return {
-      hint: "Add one with the New button, or ingest from a browser.",
-      title: "Nothing here yet",
-    };
+    if (currentCollectionId !== null) {
+      return (
+        <EmptyState
+          glyph={<FolderGlyph />}
+          hint="Bookmarks you file here will appear. Drag cards in, or move them from the sheet."
+          title={`Nothing in ${collectionNameOf(currentCollectionId)} yet`}
+        />
+      );
+    }
+    return (
+      <EmptyState
+        action={{
+          label: "Add bookmark",
+          onClick: () => {
+            setSheet({ mode: "add" });
+          },
+        }}
+        glyph={<InboxGlyph />}
+        hint="Save your first link — paste a URL or press ⌘N."
+        title="No bookmarks yet"
+      />
+    );
   })();
 
   const gridProps = {
     collectionNameOf,
-    emptyHint: emptyState.hint,
-    emptyTitle: emptyState.title,
+    empty: emptyNode,
     onEdit: (nodeId: string) => {
       setSheet({ mode: "edit", nodeId });
     },
@@ -518,8 +561,7 @@ export default function App() {
   };
   const listProps = {
     collectionNameOf,
-    emptyHint: emptyState.hint,
-    emptyTitle: emptyState.title,
+    empty: emptyNode,
     onRestore: restoreNode,
     onToggleFavorite: toggleFavorite,
     onTrash: trashNode,
@@ -635,7 +677,26 @@ export default function App() {
         onTrash={trashNode}
         request={sheet}
       />
-      <CommandPalette onOpenChange={setPaletteOpen} open={paletteOpen} />
+      <CommandPalette
+        onCreateBookmark={() => {
+          setSheet({ mode: "add" });
+        }}
+        onCreateCollection={() => {
+          createCollection(null, "New collection");
+        }}
+        onOpenChange={setPaletteOpen}
+        onOpenSettings={() => {
+          setMainView("settings");
+        }}
+        onToggleView={() => {
+          setPrefs((previous) => ({
+            ...previous,
+            viewMode:
+              (previous.viewMode ?? "grid") === "grid" ? "list" : "grid",
+          }));
+        }}
+        open={paletteOpen}
+      />
     </div>
   );
 }

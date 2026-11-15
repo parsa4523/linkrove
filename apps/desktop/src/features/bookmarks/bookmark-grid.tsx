@@ -4,16 +4,15 @@
 // before/after, which keeps semantics "before/after in list order".
 import { SortableContext } from "@dnd-kit/sortable";
 import { useMemo } from "react";
+import type { ReactNode } from "react";
 
 import type { CardRow } from "./cards/bookmark-card";
 import { BookmarkCard } from "./cards/bookmark-card";
-import { EmptyState } from "./empty-state";
 
 export type { ReorderIntent } from "./move-rules";
 
 interface BookmarkGridProps {
-  readonly emptyHint: string;
-  readonly emptyTitle: string;
+  readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onEdit?: (nodeId: string) => void;
   readonly onEditTags?: (nodeId: string) => void;
@@ -26,8 +25,7 @@ interface BookmarkGridProps {
 }
 
 export const BookmarkGrid = ({
-  emptyHint,
-  emptyTitle,
+  empty,
   collectionNameOf,
   onEdit,
   onEditTags,
@@ -56,9 +54,7 @@ export const BookmarkGrid = ({
   });
   return (
     <div className="app-no-drag min-h-0 flex-1 overflow-auto px-4 pt-3.5 pb-6">
-      {rows.length === 0 ? (
-        <EmptyState hint={emptyHint} title={emptyTitle} />
-      ) : null}
+      {rows.length === 0 ? empty : null}
       <div className="columns-1 gap-3.5 sm:columns-2 lg:columns-3 2xl:columns-4">
         <SortableContext items={sortableIds}>
           {rows.map((row, index) => (
