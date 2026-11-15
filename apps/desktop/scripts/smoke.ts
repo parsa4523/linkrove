@@ -152,38 +152,29 @@ const PAGE_HELPERS = `
 window.__smoke = {
   text: () => document.body.innerText,
   openAdd: async () => {
-    const btn = document.querySelector('button[aria-label="Add bookmark"]');
-    if (!btn) return { found: false };
-    btn.click();
-    await new Promise((r) => setTimeout(r, 200));
-    return { found: true };
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    return { found: document.querySelector(".bshell") !== null };
   },
-  addDisabled: () => [...document.querySelectorAll("button")]
-    .find((b) => b.textContent.trim() === "Add")?.disabled ?? null,
+  addDisabled: () => [...document.querySelectorAll(".bfoot button")]
+    .find((b) => b.textContent.includes("Add bookmark"))?.disabled ?? null,
   clickAdd: () => {
-    const btn = [...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Add");
+    const btn = [...document.querySelectorAll(".bfoot button")].find((b) => b.textContent.includes("Add bookmark"));
     if (btn && !btn.disabled) { btn.click(); return true; }
     return false;
   },
   fillForm: (title, url) => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-    const inputs = [...document.querySelectorAll("input")].filter((i) => i.type !== "checkbox");
-    const titleInput = inputs.find((i) => (i.placeholder ?? "").toLowerCase().includes("title")) ?? inputs[0];
-    const urlInput = inputs.find((i) => i !== titleInput) ?? inputs[1];
-    for (const [el, value] of [[titleInput, title], [urlInput, url]]) {
+    const inputs = [...document.querySelectorAll(".bshell .tfield")];
+    const urlInput = inputs[0];
+    const titleInput = inputs[1];
+    for (const [el, value] of [[urlInput, url], [titleInput, title]]) {
       setter.call(el, value);
       el.dispatchEvent(new Event("input", { bubbles: true }));
     }
     return { found: titleInput !== undefined && urlInput !== undefined };
   },
-  toggleTrash: async () => {
-    const cb = document.querySelector('input[aria-label="Show trash"]');
-    if (!cb) return { found: false };
-    const before = cb.checked;
-    cb.click();
-    await new Promise((r) => setTimeout(r, 600));
-    return { found: true, flipped: cb.checked !== before, now: cb.checked };
-  },
+  sheetOpen: () => document.querySelector(".bshell") !== null,
 };`;
 
 interface CheckResult {
@@ -257,7 +248,7 @@ const main = async (): Promise<number> => {
     });
     if (response.result?.exceptionDetails !== undefined) {
       throw new Error(
-        `page eval failed: ${response.result.exceptionDetails.text ?? "?"}`
+        `page eval failed: ${response.result.exceptionDetails.text ?? "?"} :: ${response.result.exceptionDetails.exception?.description ?? "?"}`
       );
     }
     return response.result?.result?.value;
@@ -302,13 +293,10 @@ const main = async (): Promise<number> => {
     "added bookmark never appeared in the list"
   );
 
-  const toggle = (await pageEval("window.__smoke.toggleTrash()")) as
-    | { found: boolean; flipped: boolean }
-    | undefined;
   check(
-    "trash toggle updates prefs",
-    toggle?.found === true && toggle.flipped === true,
-    "checkbox state did not flip — prefs commit failed"
+    "add sheet closed after write",
+    (await pageEval("window.__smoke.sheetOpen()")) === false,
+    "sheet should close after Add commits"
   );
 
   const writeIssues = issues.filter(
