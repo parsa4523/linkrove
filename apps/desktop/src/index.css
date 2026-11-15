@@ -379,6 +379,26 @@
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+.meta {
+  margin-top: var(--spacing-4);
+  font: 400 var(--text-xs) / 1 var(--font-sans);
+  color: var(--color-ink-3);
+}
+.fetched {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: var(--spacing-2);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  border-radius: var(--radius-pill);
+  padding: 4px 10px;
+  font: 500 var(--text-xs) / 1 var(--font-sans);
+}
+.fetched svg {
+  width: 12px;
+  height: 12px;
+}
 
 /* UrlPreview (cvgf71m7bz) */
 @keyframes ushine {
