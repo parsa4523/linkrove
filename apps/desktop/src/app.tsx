@@ -13,11 +13,11 @@ import {
 } from "@bookmark/schema/queries";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { AddBookmarkDialog } from "./features/bookmarks/add-bookmark-dialog";
 import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
+import { BookmarkSheet } from "./features/bookmarks/bookmark-sheet";
+import type { SheetRequest } from "./features/bookmarks/bookmark-sheet";
 import type { CardRow } from "./features/bookmarks/cards/bookmark-card";
 import { BookmarkDndContext } from "./features/bookmarks/dnd-context";
-import { EditBookmarkDialog } from "./features/bookmarks/edit-bookmark-dialog";
 import { ListView } from "./features/bookmarks/list-view";
 import {
   descendantIdsOf,
@@ -25,7 +25,6 @@ import {
   planReorder,
 } from "./features/bookmarks/move-rules";
 import type { ReorderIntent } from "./features/bookmarks/move-rules";
-import { MoveToDialog } from "./features/bookmarks/move-to-dialog";
 import { sortRows } from "./features/bookmarks/sort-rows";
 import type { SortMode } from "./features/bookmarks/sort-rows";
 import { Toolbar } from "./features/bookmarks/toolbar";
@@ -37,7 +36,6 @@ import { toneColorOf } from "./features/sidebar/collection-palette";
 import type { SidebarCollection } from "./features/sidebar/collection-section";
 import type { LibraryView } from "./features/sidebar/library-section";
 import { Sidebar } from "./features/sidebar/sidebar";
-import { TagPickerDialog } from "./features/tags/tag-picker-dialog";
 import { useTheme } from "./features/theme/use-theme";
 import {
   flushUnackedBatches,
@@ -129,16 +127,13 @@ export default function App() {
     null
   );
   const [deviceName, setDeviceName] = useState<string | null>(null);
-  const [editNodeId, setEditNodeId] = useState<string | null>(null);
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
     connected: 0,
   });
   const [libraryView, setLibraryView] = useState<LibraryView>("all");
   const [mainView, setMainView] = useState<MainView>("bookmarks");
-  const [moveToNodeId, setMoveToNodeId] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
-  const [tagPickerNodeId, setTagPickerNodeId] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const collectionRows = store.useQuery(
     bookmarkQueries.inCollection(currentCollectionId)
   );
@@ -200,20 +195,6 @@ export default function App() {
     };
   }, [store]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        (event.metaKey || event.ctrlKey) &&
-        event.key.toLowerCase() === COMMAND_KEY
-      ) {
-        event.preventDefault();
-        setPaletteOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   // Reconnect retry: an extension socket appearing after a dry spell re-sends
   // every batch whose ops were never acked (offline pushes survive).
   const prevConnected = useRef(0);
@@ -245,6 +226,49 @@ export default function App() {
       pushNodes(store, target, nodeIds);
     }
   };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const commandHeld = event.metaKey || event.ctrlKey;
+      if (commandHeld && event.key.toLowerCase() === COMMAND_KEY) {
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+      // ⌘N opens the add sheet; ⇧⌘N creates a collection (also in the ⌘K
+      // Commands section).
+      if (commandHeld && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          const nodeId = newId("n");
+          store.commit(
+            events.nodeUpserted({
+              externalId: null,
+              happenedAt: new Date(),
+              kind: "collection",
+              nodeId,
+              orderKey: appendOrderKey(
+                treeRows
+                  .filter((row) => row.parentId === null)
+                  .map((row) => row.orderKey)
+              ),
+              originClientId: store.clientId,
+              parentId: null,
+              sourceBrowser: null,
+              sourceProfile: null,
+              title: "New collection",
+              url: null,
+            })
+          );
+          pushToTargets([nodeId]);
+          return;
+        }
+        setSheet({ mode: "add" });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   /** Full push pass: creates for unmapped, updates/moves for divergence. */
   const reconcileAll = (): void => {
@@ -478,13 +502,13 @@ export default function App() {
     emptyHint: emptyState.hint,
     emptyTitle: emptyState.title,
     onEdit: (nodeId: string) => {
-      setEditNodeId(nodeId);
+      setSheet({ mode: "edit", nodeId });
     },
     onEditTags: (nodeId: string) => {
-      setTagPickerNodeId(nodeId);
+      setSheet({ mode: "edit", nodeId });
     },
     onMoveTo: (nodeId: string) => {
-      setMoveToNodeId(nodeId);
+      setSheet({ mode: "edit", nodeId });
     },
     onRestore: restoreNode,
     onToggleFavorite: toggleFavorite,
@@ -543,7 +567,7 @@ export default function App() {
                         }
                   }
                   onCreate={() => {
-                    setAddOpen(true);
+                    setSheet({ mode: "add" });
                   }}
                   onSortMode={(mode) => {
                     setPrefs((previous) => ({
@@ -601,39 +625,15 @@ export default function App() {
           </div>
         </main>
       </BookmarkDndContext>
-      <AddBookmarkDialog
+      <BookmarkSheet
         currentCollectionId={currentCollectionId}
         onClose={() => {
-          setAddOpen(false);
+          setSheet(null);
         }}
-        open={addOpen}
-      />
-      <TagPickerDialog
-        nodeId={tagPickerNodeId}
-        onClose={() => {
-          setTagPickerNodeId(null);
-        }}
-        open={tagPickerNodeId !== null}
-      />
-      <EditBookmarkDialog
-        nodeId={editNodeId}
-        onClose={() => {
-          setEditNodeId(null);
-        }}
-        onCommit={commitEdit}
-        open={editNodeId !== null}
-      />
-      <MoveToDialog
-        nodeId={moveToNodeId}
-        onClose={() => {
-          setMoveToNodeId(null);
-        }}
-        onMove={(collectionId) => {
-          if (moveToNodeId !== null) {
-            moveNode(moveToNodeId, collectionId);
-          }
-        }}
-        open={moveToNodeId !== null}
+        onCommitEdit={commitEdit}
+        onMove={moveNode}
+        onTrash={trashNode}
+        request={sheet}
       />
       <CommandPalette onOpenChange={setPaletteOpen} open={paletteOpen} />
     </div>
