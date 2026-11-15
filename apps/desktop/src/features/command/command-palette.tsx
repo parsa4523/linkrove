@@ -1,9 +1,10 @@
-// ⌘K palette: fuzzy jump to a bookmark (cmdk filtering over the local tree),
-// Enter opens the URL in the system browser. Rendered as a fixed overlay with
-// plain Command (cmdk's Dialog wrapper would escape Tailwind scoping).
+// ⌘K palette — results (PaletteRow) + Commands section (PaletteCmd) over the
+// dimmed wall, per the approved Command-palette frame. cmdk drives filtering +
+// keyboard selection (data-selected drives the row styles in index.css).
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { Command } from "cmdk";
 import { useMemo } from "react";
+import type { ReactElement } from "react";
 
 import { useAppStore } from "../../livestore/store";
 
@@ -14,11 +15,72 @@ interface PaletteEntry {
 }
 
 interface CommandPaletteProps {
-  onOpenChange: (open: boolean) => void;
-  open: boolean;
+  readonly onCreateBookmark: () => void;
+  readonly onCreateCollection: () => void;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onOpenSettings: () => void;
+  readonly onToggleView: () => void;
+  readonly open: boolean;
 }
 
-export const CommandPalette = ({ onOpenChange, open }: CommandPaletteProps) => {
+const noopSelect = (): void => {
+  // Disabled row: no selection model exists yet (future multi-select).
+};
+
+const glyphProps = {
+  "aria-hidden": true,
+  fill: "none",
+  stroke: "currentColor",
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  strokeWidth: 1.8,
+  viewBox: "0 0 24 24",
+};
+
+const NewBookmarkGlyph = (): ReactElement => (
+  <svg {...glyphProps}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+);
+
+const NewCollectionGlyph = (): ReactElement => (
+  <svg {...glyphProps}>
+    <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.6a1.5 1.5 0 0 1 1.06.44l1.4 1.4a.5.5 0 0 0 .35.16H19A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z" />
+    <path d="M12 10.5v5M9.5 13h5" />
+  </svg>
+);
+
+const GridGlyph = (): ReactElement => (
+  <svg {...glyphProps}>
+    <rect height="7" rx="1.5" width="7" x="4" y="4" />
+    <rect height="7" rx="1.5" width="7" x="13" y="4" />
+    <rect height="7" rx="1.5" width="7" x="4" y="13" />
+    <rect height="7" rx="1.5" width="7" x="13" y="13" />
+  </svg>
+);
+
+const ArchiveGlyph = (): ReactElement => (
+  <svg {...glyphProps}>
+    <rect height="4" rx="1" width="18" x="3" y="3" />
+    <path d="M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M10 12h4" />
+  </svg>
+);
+
+const SettingsGlyph = (): ReactElement => (
+  <svg {...glyphProps}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.66.28 1.1.92 1.03 1.63" />
+  </svg>
+);
+
+export const CommandPalette = ({
+  onCreateBookmark,
+  onCreateCollection,
+  onOpenChange,
+  onOpenSettings,
+  onToggleView,
+  open,
+}: CommandPaletteProps) => {
   const store = useAppStore();
   const rows = store.useQuery(bookmarkQueries.tree());
   const entries = useMemo<PaletteEntry[]>(() => {
@@ -44,7 +106,7 @@ export const CommandPalette = ({ onOpenChange, open }: CommandPaletteProps) => {
         onClick={() => onOpenChange(false)}
       />
       <Command
-        className="border-line bg-surface shadow-float absolute top-24 left-1/2 w-[min(560px,90vw)] -translate-x-1/2 overflow-hidden rounded-2xl border"
+        className="palette"
         loop
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -52,17 +114,12 @@ export const CommandPalette = ({ onOpenChange, open }: CommandPaletteProps) => {
           }
         }}
       >
-        <Command.Input
-          className="border-line text-ink placeholder-ink-faint w-full border-b bg-transparent p-3.5 text-sm outline-none"
-          placeholder="Jump to bookmark…"
-        />
-        <Command.List className="max-h-72 overflow-auto p-1.5">
-          <Command.Empty className="text-ink-faint p-3 text-sm">
-            No matching bookmarks.
-          </Command.Empty>
+        <Command.Input placeholder="Search or run a command…" />
+        <Command.List className="p-list max-h-96 overflow-auto">
+          <Command.Empty>No matching bookmarks.</Command.Empty>
           {entries.map((entry) => (
             <Command.Item
-              className="text-ink-soft data-[selected=true]:bg-surface-muted data-[selected=true]:text-ink cursor-pointer rounded-xl px-3 py-2 text-sm"
+              className="p-row"
               key={entry.id}
               onSelect={() => {
                 onOpenChange(false);
@@ -70,14 +127,41 @@ export const CommandPalette = ({ onOpenChange, open }: CommandPaletteProps) => {
               }}
               value={`${entry.title} ${entry.url}`}
             >
-              <span className="truncate">{entry.title}</span>
-              <span className="text-ink-faint ml-auto truncate pl-4 text-xs">
-                {entry.url}
-              </span>
+              <span className="p-t">{entry.title}</span>
+              <span className="p-u">{entry.url}</span>
             </Command.Item>
           ))}
+          <Command.Group heading="Commands">
+            <Command.Item className="pcmd" onSelect={onCreateBookmark}>
+              <NewBookmarkGlyph />
+              <span>New bookmark</span>
+              <span className="pck">⌘ N</span>
+            </Command.Item>
+            <Command.Item className="pcmd" onSelect={onCreateCollection}>
+              <NewCollectionGlyph />
+              <span>New collection</span>
+              <span className="pck">⇧ ⌘ N</span>
+            </Command.Item>
+            <Command.Item className="pcmd" onSelect={onToggleView}>
+              <GridGlyph />
+              <span>Toggle grid / list</span>
+              <span className="pck">⌘ G</span>
+            </Command.Item>
+            <Command.Item className="pcmd" disabled onSelect={noopSelect}>
+              <ArchiveGlyph />
+              <span>Archive selection</span>
+              <span className="pck">⌘ ⌫</span>
+            </Command.Item>
+            <Command.Item className="pcmd" onSelect={onOpenSettings}>
+              <SettingsGlyph />
+              <span>Open settings</span>
+              <span className="pck">⌘ ,</span>
+            </Command.Item>
+          </Command.Group>
         </Command.List>
       </Command>
     </div>
   );
 };
+
+CommandPalette.displayName = "CommandPalette";
