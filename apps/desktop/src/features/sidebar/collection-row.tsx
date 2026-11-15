@@ -76,7 +76,7 @@ export const CollectionRow = ({
       <svg
         aria-hidden
         className="mx-1 size-[18px] shrink-0"
-        fill={toneColor}
+        style={{ fill: toneColor }}
         viewBox="0 0 24 24"
       >
         <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.6a1.5 1.5 0 0 1 1.06.44l1.4 1.4a.5.5 0 0 0 .35.16H19A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z" />

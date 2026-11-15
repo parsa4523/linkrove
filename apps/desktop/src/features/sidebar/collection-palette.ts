@@ -1,14 +1,7 @@
-// Collection-tone palette from the Doop design (SaveCard data-tone map): a
-// stable per-collection color for dots and collection glyphs.
-const PALETTE = [
-  "#0A84FF",
-  "#64D2FF",
-  "#FFD60A",
-  "#34C759",
-  "#FF2D55",
-  "#FF9500",
-  "#BF5AF2",
-] as const;
+// Collection-tone palette from the Doop canvas (--color-tone-1…7): a stable
+// per-collection color for dots and collection glyphs. Values are CSS var
+// references so the canvas token file stays the single source of truth.
+const TONE_COUNT = 7;
 
 const HASH_SEED = 5381;
 const HASH_MULTIPLIER = 33;
@@ -18,13 +11,13 @@ const hashOf = (seed: string): number => {
   for (const char of seed) {
     hash = Math.imul(hash, HASH_MULTIPLIER) + (char.codePointAt(0) ?? 0);
   }
-  return ((hash % PALETTE.length) + PALETTE.length) % PALETTE.length;
+  return ((hash % TONE_COUNT) + TONE_COUNT) % TONE_COUNT;
 };
 
-/** Collection tone color: hashed per collection id; roots (null) use ink-soft. */
+/** Collection tone color: hashed per collection id; roots (null) use tone-root. */
 export const toneColorOf = (collectionId: string | null): string => {
   if (collectionId === null) {
-    return "#949BA6";
+    return "var(--color-tone-root)";
   }
-  return PALETTE[hashOf(collectionId)] ?? PALETTE[0] ?? "#949BA6";
+  return `var(--color-tone-${String(hashOf(collectionId) + 1)})`;
 };
