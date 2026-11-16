@@ -70,3 +70,6 @@ apps/relay/relay-data/
 
 # Throwaway probe scripts
 *.scratch.ts
+
+# Desktop verification evidence (verify-desktop skill)
+apps/desktop/artifacts/
