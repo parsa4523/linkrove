@@ -105,6 +105,13 @@
   --titlebar-inset: max(2.5rem, env(titlebar-area-x, 0px));
 }
 
+/* Vibrancy: the panel card floats on the native material, so its 8px gutter
+ * must not paint canvas. Unlayered on purpose — Tailwind's utilities layer
+ * would beat any @layer base override of the bg-canvas utility on <main>. */
+html.vibrancy main {
+  background-color: transparent;
+}
+
 /* macOS hiddenInset title bar: the sidebar top strip and the panel toolbar
  * drag the window; interactive controls opt out. */
 .app-drag {
