@@ -105,13 +105,22 @@ export const createWindow = (): void => {
     // renderer can read the traffic-light inset via env(titlebar-area-*).
     ...(process.platform === "darwin"
       ? {
+          // Transparent window background is REQUIRED for vibrancy: Electron
+          // defaults backgroundColor to opaque white, which fills the NSWindow
+          // layer — the NSVisualEffectView then blurs that white fill instead
+          // of the desktop, so the material reads as a flat surface (proven by
+          // the full-transparency probe: whole window renders flat white).
+          // "#" + 8-digit hex keeps native shadow/rounding (vs transparent).
+          backgroundColor: "#00000000",
           titleBarOverlay: true,
           titleBarStyle: "hiddenInset" as const,
           // Native frosted glass behind the page: the sidebar rail is
           // transparent (html.vibrancy in index.css) so the material shows
-          // through it; the main panel paints opaque on top. "menu" is the
-          // popup-menu material — far more visibly frosted than "sidebar".
-          vibrancy: "menu" as const,
+          // through it; the main panel paints opaque on top. "under-window"
+          // is one of the most translucent NSVisualEffect materials — heavy
+          // frosts ("menu", "sidebar") read as opaque over dark backdrops,
+          // which made the vibrancy indistinguishable from a flat canvas.
+          vibrancy: "under-window" as const,
           visualEffectState: "followWindow" as const,
         }
       : {}),
