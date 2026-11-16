@@ -11,7 +11,8 @@
   },
   "scripts": {
     "test": "vitest run --passWithNoTests",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit",
+    "verify:treediff": "bun scripts/verify-treediff-idempotence.ts"
   },
   "dependencies": {
     "@bookmark/extension-protocol": "workspace:*",
