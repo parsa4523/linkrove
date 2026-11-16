@@ -151,6 +151,10 @@ const openSession = async (page: CdpTarget): Promise<WebSocket> => {
 const PAGE_HELPERS = `
 window.__smoke = {
   text: () => document.body.innerText,
+  // textContent, not innerText: cards use content-visibility:auto, so
+  // off-screen cards' text is skipped from innerText and a bottom-of-wall
+  // write would never match. textContent sees the whole DOM.
+  plainText: () => document.body.textContent,
   openAdd: async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, cancelable: true }));
     await new Promise((r) => setTimeout(r, 300));
@@ -280,7 +284,7 @@ const main = async (): Promise<number> => {
   let writeLanded = false;
   while (Date.now() < writeDeadline && !writeLanded) {
     // oxlint-disable-next-line no-await-in-loop
-    const text = String(await pageEval("window.__smoke.text()"));
+    const text = String(await pageEval("window.__smoke.plainText()"));
     writeLanded = text.includes(uniqueTitle);
     if (!writeLanded) {
       // oxlint-disable-next-line no-await-in-loop
