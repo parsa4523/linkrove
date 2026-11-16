@@ -139,8 +139,11 @@ export const createWindow = (): void => {
     void window.loadFile(path.join(rendererDist(), "index.html"));
   } else {
     void window.loadURL(devUrl);
-    // Open devTools when the app runs against the dev server.
-    window.webContents.openDevTools();
+    // Open devTools when the app runs against the dev server. Detached, not
+    // docked: an open DevTools disables window transparency (vibrancy dies —
+    // Electron docs, transparent-window limitations), and docked devtools sit
+    // inside the very window that must stay transparent.
+    window.webContents.openDevTools({ mode: "detach" });
   }
   window.on("closed", () => {
     win = null;

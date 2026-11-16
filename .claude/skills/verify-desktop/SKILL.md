@@ -75,7 +75,7 @@ CDP clients in sandboxed shells cannot reach 127.0.0.1:9222 (egress is proxied/b
 Capture to `apps/desktop/artifacts/<feature>/` (gitignored; survives teardown):
 
 - Screenshot: `bun scripts/drive.ts --screenshot artifacts/<feature>/<step>.png`.
-- Native window appearance (macOS vibrancy): CDP screenshots capture the renderer layer only and can never prove it — use `bun scripts/window-shot.ts` (see [features/native-window.md](features/native-window.md)).
+- Native window appearance (macOS vibrancy): CDP screenshots capture the renderer layer only and can never prove it, and neither can `window-shot.ts` (`screencapture -l` flattens behind-window materials) — capture the full screen with the window frontmost and compare pixels across backdrops, per [features/native-window.md](features/native-window.md).
 - DOM state: `bun scripts/drive.ts "document.body.innerText" > artifacts/<feature>/state.txt`.
 - A `proof.md` logging every action (the exact JS/keys sent), the observed result, and links to the artifacts.
 
@@ -94,7 +94,7 @@ All live in `apps/desktop/scripts/`, run from `apps/desktop`:
 
 - `smoke.ts` — 6-check core flow (render, sheet opens via ⌘N, disabled-until-valid, write lands, sheet closes, no exceptions). `bun run smoke` boots + tears down; `bun run smoke --keep` leaves the app up for further drives.
 - `drive.ts` — CDP one-shot: `bun scripts/drive.ts --doctor`; `bun scripts/drive.ts "<js expression>"` (awaited, prints JSON); `bun scripts/drive.ts --screenshot <path>`.
-- `window-shot.ts` — native-window capture (`bun scripts/window-shot.ts <out.png>`): composites the REAL window including macOS vibrancy, which CDP screenshots cannot see (they grab the renderer layer only). Locates the window via `window-discover.swift` (CGWindowList, exact title match), activates it first (occluded windows are paint-throttled → stale frames), then `screencapture -l`. Needs Screen Recording + Accessibility permissions for the calling terminal; first use pops TCC prompts.
+- `window-shot.ts` — native-window capture (`bun scripts/window-shot.ts <out.png>`): locates the window via `window-discover.swift` (CGWindowList, exact title match), activates it first (occluded windows are paint-throttled → stale frames), then `screencapture -l`. Needs Screen Recording + Accessibility permissions for the calling terminal; first use pops TCC prompts. **Cannot judge macOS vibrancy**: `screencapture -l` composites the window's own surface and flattens behind-window materials to a static fill (proven 2026-11-16: identical pixels across white vs black backdrops in `-l` captures, live differential in full-screen captures of the same state). For vibrancy, capture the full screen (`screencapture -x`) with the window frontmost and sample patches — see [features/native-window.md](features/native-window.md).
 - `window-discover.swift` — CGWindowList window lookup printing `{"num", "pid"}`; never run System Events for this (shared "Electron" process names + stale unix-id matching grabbed the wrong window once).
 - `boot-forensics.ts` — boot-hang forensics runbook (realm census, wire capture). Only for diagnosing boot failures, not for feature proofs.
 
