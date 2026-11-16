@@ -2,6 +2,8 @@
 // column-major). Rows come pre-query-filtered + sorted from App; the
 // app-wide DndContext owns sensors/collisions — vertical midpoint decides
 // before/after, which keeps semantics "before/after in list order".
+// Vertical spacing is a child margin (not gap): multicol honors only the
+// column gap, so gap-* alone leaves stacked cards flush.
 import { SortableContext } from "@dnd-kit/sortable";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
@@ -55,7 +57,7 @@ export const BookmarkGrid = ({
   return (
     <div className="app-no-drag min-h-0 flex-1 overflow-auto px-4 pt-3.5 pb-6">
       {rows.length === 0 ? empty : null}
-      <div className="columns-1 gap-3.5 sm:columns-2 lg:columns-3 2xl:columns-4">
+      <div className="columns-1 gap-3.5 sm:columns-2 lg:columns-3 2xl:columns-4 [&>*]:mb-3.5">
         <SortableContext items={sortableIds}>
           {rows.map((row, index) => (
             <BookmarkCard key={row.id} {...shared(row, index)} />
