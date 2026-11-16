@@ -1,10 +1,10 @@
-// Drag & drop for the whole app surface (sidebar tree + masonry grid): one
-// DndContext with keyboard support (Space lifts, arrows move, Escape cancels)
-// replacing the former HTML5 DnD. Drop decision tree:
+// Drag & drop for the whole app surface (sidebar tree + masonry wall). Drop
+// decision tree:
 //   - tree collection/root rows -> onMoveNode(nodeId, collectionId|null)
 //   - collection-kind cards     -> 30/40/30 zone (into / before / after)
-//   - plain cards           -> before/after reorder (pointer midpoint, or
-//                              index direction when keyboard-driven)
+//   - plain cards               -> live swap: the grid splices its preview
+//                                  order on dragOver, and the drop commits
+//                                  once through move-rules.reorderIntentFromIndexes
 // Plan math lives in move-rules.ts; this shell only translates events.
 import {
   DndContext,
@@ -24,13 +24,13 @@ import type {
   DragStartEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { Favicon } from "./cards/favicon";
-import { detectSite } from "./cards/site-detect";
-import { collectionCardZone } from "./move-rules";
+import { DragCardClone, WallRegistrationProvider } from "./dnd-wall";
+import type { DragCardData, WallRegistration, WallSwap } from "./dnd-wall";
 import type { ReorderIntent } from "./move-rules";
+import { collectionCardZone, reorderIntentFromIndexes } from "./move-rules";
 
 /** Data attached to every draggable/droppable; tree ids are `collection:`-prefixed. */
 export interface DndPayload {
@@ -134,28 +134,17 @@ const dropIntentOf = (
   };
 };
 
-interface DragCardPreviewProps {
-  readonly label: string;
-  readonly url: string | null;
-}
-
-/** Light DragOverlay chip (title + favicon) — not the full card. */
-const DragCardPreview = ({ label, url }: DragCardPreviewProps) => {
-  const site = detectSite(url ?? "");
-  return (
-    <div className="shadow-float bg-surface border-line text-ink flex max-w-60 items-center gap-2 rounded-xl border px-3 py-2 text-sm opacity-95">
-      <Favicon host={site.domain} title={label} />
-      <span className="min-w-0 truncate">
-        {label === "" ? "Untitled" : label}
-      </span>
-    </div>
-  );
-};
-
 interface BookmarkDndContextProps {
   readonly children: ReactNode;
   readonly onMoveNode: (nodeId: string, collectionId: string | null) => void;
   readonly onReorder: (intent: ReorderIntent) => void;
+}
+
+/** Wall facts the drag events need; written by the grid via registration. */
+interface WallState {
+  cardDataOf: ((nodeId: string) => DragCardData | null) | null;
+  columnWidth: number | null;
+  swap: WallSwap | null;
 }
 
 export const BookmarkDndContext = ({
@@ -174,6 +163,29 @@ export const BookmarkDndContext = ({
     readonly edge: "after" | "before" | "into-over";
     readonly id: string;
   } | null>(null);
+  const wallRef = useRef<WallState>({
+    cardDataOf: null,
+    columnWidth: null,
+    swap: null,
+  });
+  const dragStartIndexRef = useRef<number | null>(null);
+
+  const registration = useMemo<WallRegistration>(
+    () => ({
+      registerCardDataOf: (
+        fn: ((nodeId: string) => DragCardData | null) | null
+      ): void => {
+        wallRef.current.cardDataOf = fn;
+      },
+      registerColumnWidth: (width: number | null): void => {
+        wallRef.current.columnWidth = width;
+      },
+      registerSwap: (swap: WallSwap | null): void => {
+        wallRef.current.swap = swap;
+      },
+    }),
+    []
+  );
 
   const edgeFor = useMemo(
     () =>
@@ -186,6 +198,7 @@ export const BookmarkDndContext = ({
   const clearDrag = (): void => {
     setActive(null);
     setEdge(null);
+    dragStartIndexRef.current = null;
   };
 
   const handleDragStart = (event: DragStartEvent): void => {
@@ -194,6 +207,9 @@ export const BookmarkDndContext = ({
       return;
     }
     setActive({ id: String(event.active.id), payload });
+    const { swap } = wallRef.current;
+    dragStartIndexRef.current =
+      swap === null ? null : swap.orderOf().indexOf(payload.nodeId);
   };
 
   const handleDragOver = (event: DragOverEvent): void => {
@@ -203,6 +219,19 @@ export const BookmarkDndContext = ({
     const { over } = event;
     const overPayload = payloadOf(over?.data.current);
     if (over === null || overPayload === null) {
+      setEdge(null);
+      return;
+    }
+    // Plain-card pairs: the moving gap replaces the insertion ring.
+    const { swap } = wallRef.current;
+    const draggedId = active.payload.nodeId;
+    if (
+      swap !== null &&
+      active.payload.type === "card" &&
+      overPayload.type === "card" &&
+      overPayload.nodeId !== draggedId
+    ) {
+      swap.moveTo(draggedId, overPayload.nodeId);
       setEdge(null);
       return;
     }
@@ -221,6 +250,8 @@ export const BookmarkDndContext = ({
 
   const handleDragEnd = (event: DragEndEvent): void => {
     const current = active;
+    const { swap } = wallRef.current;
+    const startIndex = dragStartIndexRef.current;
     clearDrag();
     if (current === null) {
       return;
@@ -228,12 +259,14 @@ export const BookmarkDndContext = ({
     const { over } = event;
     const overPayload = payloadOf(over?.data.current);
     if (over === null || overPayload === null) {
+      swap?.discard();
       return;
     }
     const draggedId = current.payload.nodeId;
     // Tree rows: move into the collection (null = root); dropping a collection row
     // hover on itself is a no-op.
     if (overPayload.type === "collection" || overPayload.type === "root") {
+      swap?.discard();
       if (draggedId !== overPayload.nodeId) {
         onMoveNode(
           draggedId,
@@ -244,6 +277,7 @@ export const BookmarkDndContext = ({
     }
     // Cards: never drop on self.
     if (overPayload.nodeId === draggedId) {
+      swap?.discard();
       return;
     }
     const { edge: intentEdge } = dropIntentOf(
@@ -253,33 +287,67 @@ export const BookmarkDndContext = ({
       pointerYOf(event)
     );
     if (overPayload.kind === "collection" && intentEdge === "into-over") {
+      swap?.discard();
       onMoveNode(draggedId, overPayload.nodeId);
+      return;
+    }
+    if (swap === null || startIndex === null) {
+      // No wall registered (wall not mounted): fall back to edge intent.
+      onReorder({
+        draggedId,
+        hoverId: overPayload.nodeId,
+        placeBefore: intentEdge === "before",
+      });
+      return;
+    }
+    // Plain cards: commit the live preview's final arrangement once.
+    const order = swap.orderOf();
+    const nextIndex = order.indexOf(draggedId);
+    const intent = reorderIntentFromIndexes({
+      ids: [...order],
+      nextIndex,
+      prevIndex: startIndex,
+    });
+    if (intent === null) {
+      swap.discard();
       return;
     }
     onReorder({
       draggedId,
-      hoverId: overPayload.nodeId,
-      placeBefore: intentEdge === "before",
+      hoverId: intent.hoverId,
+      placeBefore: intent.placeBefore,
     });
   };
+
+  const handleDragCancel = (): void => {
+    wallRef.current.swap?.discard();
+    clearDrag();
+  };
+
+  const activeData =
+    active === null || wallRef.current.cardDataOf === null
+      ? null
+      : wallRef.current.cardDataOf(active.payload.nodeId);
 
   return (
     <DndContext
       collisionDetection={pointerOrClosest}
       measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
-      onDragCancel={clearDrag}
+      onDragCancel={handleDragCancel}
       onDragEnd={handleDragEnd}
       onDragOver={handleDragOver}
       onDragStart={handleDragStart}
       sensors={sensors}
     >
       <DndEdgeContext.Provider value={edgeContext}>
-        {children}
-        <DragOverlay>
-          {active === null ? null : (
-            <DragCardPreview
-              label={active.payload.title ?? active.payload.nodeId}
-              url={active.payload.url ?? null}
+        <WallRegistrationProvider value={registration}>
+          {children}
+        </WallRegistrationProvider>
+        <DragOverlay dropAnimation={null}>
+          {active === null || activeData === null ? null : (
+            <DragCardClone
+              cardData={activeData}
+              width={wallRef.current.columnWidth ?? 280}
             />
           )}
         </DragOverlay>
