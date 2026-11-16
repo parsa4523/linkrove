@@ -214,8 +214,8 @@ Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `
 
 ### Domain docs
 
-Single-context: root `GLOSSARY.md` + `docs/adr/`. See `docs/agents/domain.md`.
+Single-context: root `GLOSSARY.md` + `docs/adr/`.
 
 ### Design source of truth
 
-UI design lives in the Doop design canvas — design there first, then implement. See `docs/agents/design.md`.
+UI design lives in the Doop design canvas — design there first, component-first. See `docs/agents/design.md`.
