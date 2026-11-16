@@ -121,6 +121,19 @@ html.vibrancy main {
   -webkit-app-region: no-drag;
 }
 
+/*
+ * Wall slot — the springboard drag plane. Opacity is CSS-owned on purpose:
+ * motion must never manage it (motion pins opacity after dnd-kit drags);
+ * the dragged card fades out here while its overlay clone flies with the
+ * pointer, and fades back in when the drag settles.
+ */
+.wall-slot {
+  transition: opacity 150ms ease;
+}
+.wall-slot.slot-hidden {
+  opacity: 0;
+}
+
 /* Slim, theme-aware scrollbars for the scrollable panes. */
 * {
   scrollbar-width: thin;
