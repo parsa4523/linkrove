@@ -2,3 +2,6 @@ dist
 dist-electron
 release
 !build/
+
+# Agent scratch workspace (issues, throwaway prototypes)
+.scratch/
