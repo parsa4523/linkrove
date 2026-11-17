@@ -556,6 +556,11 @@ export const SqlClientLive: Layer.Layer<SqlClient, never, Config> =
             opened.close();
           })
       );
-      return SqlClient.of(makeSqlClient(makeSqliteCore(db)));
+      const core = makeSqliteCore(db);
+      // Schema exists as soon as the database opens — consumers beyond the
+      // relay server (page-metadata cache, capture tables) depend on it, and
+      // with the relay disabled nothing else would ever call init.
+      core.init();
+      return SqlClient.of(makeSqlClient(core));
     })
   );

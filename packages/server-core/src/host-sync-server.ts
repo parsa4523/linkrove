@@ -122,7 +122,6 @@ export const HostSyncServerLive: Layer.Layer<
       if (running) {
         return;
       }
-      yield* sql.init();
       yield* sql.ensureEventlogTable(DEFAULT_STORE_ID);
       const makeServer = yield* Effect.gen(function* loadSyncServer() {
         const loaded = yield* Effect.promise(() => loadSyncServerFactory());
