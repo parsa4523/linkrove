@@ -24,8 +24,6 @@ interface BookmarkCardProps {
   /** Position in the grid's SortableContext (keyboard intent derivation). */
   readonly index?: number;
   readonly onEdit?: (nodeId: string) => void;
-  readonly onEditTags?: (nodeId: string) => void;
-  readonly onMoveTo?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -66,8 +64,6 @@ export const BookmarkCard = ({
   collectionName,
   index,
   onEdit,
-  onEditTags,
-  onMoveTo,
   onRestore,
   onToggleFavorite,
   onTrash,
@@ -121,8 +117,6 @@ export const BookmarkCard = ({
       <CardFace
         collectionName={collectionName}
         onEdit={onEdit}
-        onEditTags={onEditTags}
-        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onToggleFavorite={onToggleFavorite}
         onTrash={onTrash}

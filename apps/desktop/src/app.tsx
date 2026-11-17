@@ -549,12 +549,6 @@ export default function App() {
     onEdit: (nodeId: string) => {
       setSheet({ mode: "edit", nodeId });
     },
-    onEditTags: (nodeId: string) => {
-      setSheet({ mode: "edit", nodeId });
-    },
-    onMoveTo: (nodeId: string) => {
-      setSheet({ mode: "edit", nodeId });
-    },
     onRestore: restoreNode,
     onToggleFavorite: toggleFavorite,
     onTrash: trashNode,

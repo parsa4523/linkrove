@@ -1,10 +1,11 @@
 // SaveCard: the Doop card design for the masonry wall (canvas EC2CSitLTl).
 // One shell, two layouts: photo (cover + bottom-gradient overlay body, blur
-// source pill, optional media badge) and plain (text-only, ink on surface).
-import type { ReactNode } from "react";
+// source pill; failed covers fall back to a hue monogram placeholder) and
+// plain (text-only, ink on surface). Identity lives in the bottom pill only.
 import { useEffect, useState } from "react";
 
 import { Favicon } from "./favicon";
+import { hueOf } from "./site-detect";
 
 export interface CardRow {
   readonly createdAt: Date | null;
@@ -66,25 +67,67 @@ export const titleDisplayOf = (title: string): string =>
 const MAX_IMAGE_ATTEMPTS = 2;
 const IMAGE_RETRY_DELAY_MS = 1500;
 
-/** Lazy <img> that silently gives up after a few retries. */
-const ThumbImage = ({ src }: { readonly src: string }) => {
+/** Hue-tinted monogram shown when a cover image hard-fails; keeps the wall
+ * slot's height stable instead of leaving a dark void. */
+const CoverPlaceholder = ({
+  domain,
+  title,
+}: {
+  readonly domain: string;
+  readonly title: string;
+}) => {
+  const hue = hueOf(domain === "" ? title : domain);
+  const letter = (domain[0] ?? title.trim()[0] ?? "?").toUpperCase();
+  return (
+    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
+      <span
+        className="flex size-14 items-center justify-center rounded-2xl text-2xl font-bold text-white"
+        style={{
+          backgroundImage: `linear-gradient(135deg, hsl(${String(hue)} 70% 55%), hsl(${String((hue + 40) % 360)} 70% 42%))`,
+        }}
+      >
+        {letter}
+      </span>
+      <span className="text-[11px] text-white/60">{domain}</span>
+    </div>
+  );
+};
+
+/** Lazy <img> that silently gives up after a few retries. Hidden until its
+ * first load so the browser's broken-image glyph never flashes mid-retry. */
+const ThumbImage = ({
+  domain,
+  src,
+  title,
+}: {
+  readonly domain: string;
+  readonly src: string;
+  readonly title: string;
+}) => {
   const [attempt, setAttempt] = useState(0);
   const [hardFailed, setHardFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setAttempt(0);
     setHardFailed(false);
+    setLoaded(false);
   }, [src]);
 
   if (hardFailed) {
-    return null;
+    return <CoverPlaceholder domain={domain} title={title} />;
   }
   return (
     <img
       alt=""
-      className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
+      className={`size-full object-cover transition-[opacity,transform] duration-500 ease-out group-hover:scale-105 ${
+        loaded ? "opacity-100" : "opacity-0"
+      }`}
       key={`${src}#${String(attempt)}`}
       loading="lazy"
+      onLoad={() => {
+        setLoaded(true);
+      }}
       onError={() => {
         // Image CDNs occasionally 429 on boot bursts — retry a couple of
         // times (key change remounts the img → fresh load) before giving up.
@@ -121,19 +164,7 @@ const CardMeta = ({
   </p>
 );
 
-interface MediaBadgeProps {
-  readonly children: ReactNode;
-}
-
-/** Blur pill pinned top-left on the media (design's sc-badge). */
-const MediaBadge = ({ children }: MediaBadgeProps) => (
-  <span className="absolute top-3 left-3 z-[3] inline-flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1.5 text-[11px] font-medium text-white backdrop-blur-md">
-    {children}
-  </span>
-);
-
 interface SaveCardProps {
-  readonly badge: ReactNode;
   readonly cover: string | null;
   readonly collectionName: string;
   readonly row: CardRow;
@@ -143,7 +174,6 @@ interface SaveCardProps {
 }
 
 export const SaveCard = ({
-  badge,
   cover,
   collectionName,
   row,
@@ -173,9 +203,8 @@ export const SaveCard = ({
         // Photo card: cover + overlay body on the design's bottom gradient.
         <div className="relative">
           <div className="bg-surface-muted aspect-[4/4.8] w-full overflow-hidden">
-            <ThumbImage src={cover} />
+            <ThumbImage domain={siteDomain} src={cover} title={row.title} />
           </div>
-          {badge === null ? null : <MediaBadge>{badge}</MediaBadge>}
           <div className="absolute inset-x-0 bottom-0 px-3.5 pt-12 pb-3">
             <span
               aria-hidden

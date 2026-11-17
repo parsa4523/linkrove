@@ -27,8 +27,6 @@ interface BookmarkGridProps {
   readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onEdit?: (nodeId: string) => void;
-  readonly onEditTags?: (nodeId: string) => void;
-  readonly onMoveTo?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -40,8 +38,6 @@ export const BookmarkGrid = ({
   empty,
   collectionNameOf,
   onEdit,
-  onEditTags,
-  onMoveTo,
   onRestore,
   onToggleFavorite,
   onTrash,
@@ -167,8 +163,6 @@ export const BookmarkGrid = ({
     collectionName: collectionNameOf(row.parentId),
     index,
     onEdit,
-    onEditTags,
-    onMoveTo,
     onRestore,
     onToggleFavorite,
     onTrash,

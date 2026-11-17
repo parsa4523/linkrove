@@ -3,11 +3,10 @@
 // thumbs, Spotify oEmbed art, otherwise page-metadata og:image; no cover ⇒
 // plain card layout. Handlers are optional — the drag clone renders it inert.
 import { motion } from "motion/react";
-import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 import { HOVER_SPRING } from "../../../ui/motion";
-import { CardActions, MediaBadge, PlayBadge } from "./card-actions";
+import { CardActions } from "./card-actions";
 import { SaveCard, isFresh } from "./save-card";
 import type { CardRow } from "./save-card";
 import { detectSite } from "./site-detect";
@@ -97,22 +96,9 @@ const coverOf = (input: CoverInput): string | null => {
   return fallback;
 };
 
-/** Media badge pill for covers (play glyph + brand for video sources). */
-const badgeOf = (cover: string | null, site: SiteInfo): ReactNode => {
-  if (cover === null) {
-    return null;
-  }
-  if (site.variant === "youtube" || site.variant === "video") {
-    return <PlayBadge brand={site.brand ?? "Video"} />;
-  }
-  return <MediaBadge>{site.brand ?? site.domain}</MediaBadge>;
-};
-
 interface CardFaceProps {
   readonly collectionName: string;
   readonly onEdit?: (nodeId: string) => void;
-  readonly onEditTags?: (nodeId: string) => void;
-  readonly onMoveTo?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -124,8 +110,6 @@ interface CardFaceProps {
 export const CardFace = ({
   collectionName,
   onEdit,
-  onEditTags,
-  onMoveTo,
   onRestore,
   onToggleFavorite,
   onTrash,
@@ -145,7 +129,6 @@ export const CardFace = ({
     spotify: spotifyCover,
     ytThumb,
   });
-  const badge = badgeOf(cover, site);
   const fresh = live && isFresh(row);
   return (
     <motion.article
@@ -168,8 +151,6 @@ export const CardFace = ({
       <CardActions
         favorited={(row.favoritedAt ?? null) !== null}
         onEdit={onEdit}
-        onEditTags={onEditTags}
-        onMoveTo={onMoveTo}
         onRestore={onRestore}
         onToggleFavorite={onToggleFavorite}
         onTrash={onTrash}
@@ -177,7 +158,6 @@ export const CardFace = ({
         trashed={!live}
       />
       <SaveCard
-        badge={badge}
         cover={cover}
         collectionName={collectionName}
         row={row}

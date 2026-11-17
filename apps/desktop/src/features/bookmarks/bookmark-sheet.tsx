@@ -174,7 +174,7 @@ export const SheetBody = ({
     <>
       <motion.div
         animate={{ opacity: 1 }}
-        className="app-no-drag fixed inset-0 bg-black/25 backdrop-blur-[2px]"
+        className="app-no-drag fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]"
         exit={{ opacity: 0 }}
         initial={{ opacity: 0 }}
         onClick={onClose}
