@@ -82,7 +82,7 @@ const ThumbImage = ({ src }: { readonly src: string }) => {
   return (
     <img
       alt=""
-      className="size-full object-cover"
+      className="size-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
       key={`${src}#${String(attempt)}`}
       loading="lazy"
       onError={() => {
@@ -176,21 +176,32 @@ export const SaveCard = ({
             <ThumbImage src={cover} />
           </div>
           {badge === null ? null : <MediaBadge>{badge}</MediaBadge>}
-          <div
-            className="absolute inset-x-0 bottom-0 px-3.5 pt-12 pb-3"
-            style={{
-              background:
-                "linear-gradient(180deg, rgba(13,15,19,0) 0%, rgba(13,15,19,.32) 32%, rgba(13,15,19,.82) 100%)",
-            }}
-          >
-            <span className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
+          <div className="absolute inset-x-0 bottom-0 px-3.5 pt-12 pb-3">
+            <span
+              aria-hidden
+              className="absolute inset-0"
+              style={{
+                background:
+                  "linear-gradient(180deg, rgba(13,15,19,0) 0%, rgba(13,15,19,.32) 32%, rgba(13,15,19,.82) 100%)",
+              }}
+            />
+            {/* Hover deepens the scrim additively over the base: ≈ .43 at the 32% stop, ≈ .87 at the bottom. */}
+            <span
+              aria-hidden
+              className="absolute inset-0 opacity-0 transition-opacity duration-300 ease-out group-hover:opacity-100"
+              style={{
+                background:
+                  "linear-gradient(180deg, rgba(13,15,19,0) 0%, rgba(13,15,19,.16) 32%, rgba(13,15,19,.3) 100%)",
+              }}
+            />
+            <span className="relative mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
               <Favicon host={siteDomain} title={row.title} />
               <span className="truncate">{siteBrand ?? siteDomain}</span>
             </span>
-            <p className="font-display text-[13px]/1.35 line-clamp-2 font-semibold tracking-[-0.01em] text-white">
+            <p className="font-display text-[13px]/1.35 relative line-clamp-2 font-semibold tracking-[-0.01em] text-white">
               {titleDisplayOf(row.title)}
             </p>
-            <p className="mt-2 flex items-center gap-1.5 text-[11px] leading-none text-white/75">
+            <p className="relative mt-2 flex items-center gap-1.5 text-[11px] leading-none text-white/75">
               <span
                 className="inline-block size-[7px] shrink-0 rounded-full"
                 style={{ backgroundColor: toneColor }}

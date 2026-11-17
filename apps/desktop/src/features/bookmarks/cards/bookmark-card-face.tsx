@@ -14,7 +14,7 @@ import { detectSite } from "./site-detect";
 import type { SiteInfo } from "./site-detect";
 import { usePageMetadata } from "./use-page-metadata";
 
-// Motion owns the transform (spring lift on hover); CSS keeps only the shadow.
+// Motion owns the transform (spring scale on hover); CSS keeps only the shadow.
 const CARD_CLASS =
   "group relative block overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow] duration-200 hover:shadow-float";
 
@@ -150,9 +150,10 @@ export const CardFace = ({
   return (
     <motion.article
       className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}`}
+      // Hover reads as grow-into-shadow (user rejected vertical lift), shadow deepens via hover:shadow-float CSS.
       transition={HOVER_SPRING}
-      whileHover={live ? { y: -3 } : undefined}
-      whileTap={live ? { scale: 0.985 } : undefined}
+      whileHover={live ? { scale: 1.02 } : undefined}
+      whileTap={live ? { scale: 0.99 } : undefined}
     >
       {live && row.url !== null ? (
         <a
