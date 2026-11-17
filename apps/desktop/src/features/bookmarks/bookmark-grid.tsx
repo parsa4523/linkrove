@@ -1,16 +1,18 @@
 // The card wall: flow masonry over one ordered id array. layoutWall places
 // every id (trashed rows included — dimmed, non-draggable, still occupying
 // a slot) in the currently-shortest column. Drags splice the wall order
-// live (preview) via the wall swap controller, and the drop commits once
-// through the existing ReorderIntent flow (dnd-context derives the intent
-// from the final arrangement with move-rules.reorderIntentFromFinalOrder).
-import { arrayMove, SortableContext } from "@dnd-kit/sortable";
+// live through the wall drag host (the wall-session state machine), and
+// the drop commits once through the existing ReorderIntent flow (the host's
+// commitIntent derives the intent from the session's final arrangement).
+import { SortableContext } from "@dnd-kit/sortable";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import type { CardRow } from "./cards/bookmark-card";
 import { BookmarkCard } from "./cards/bookmark-card";
+import type { WallDragHost } from "./dnd-wall";
 import { useDndWall } from "./dnd-wall";
+import { reorderIntentFromFinalOrder } from "./move-rules";
 import { useCardHeights, useContainerWidth } from "./use-card-heights";
 import {
   WALL_GAP,
@@ -18,8 +20,8 @@ import {
   columnWidthOf,
   layoutWall,
 } from "./wall-layout";
-
-export type { ReorderIntent } from "./move-rules";
+import { beginDrag, moveTo, previewOpen, rebase } from "./wall-session";
+import type { WallDragSession } from "./wall-session";
 
 interface BookmarkGridProps {
   readonly empty: ReactNode;
@@ -33,9 +35,6 @@ interface BookmarkGridProps {
   readonly rows: readonly CardRow[];
   readonly toneColorOf: (collectionId: string | null) => string;
 }
-
-const sequenceEqual = (a: readonly string[], b: readonly string[]): boolean =>
-  a.length === b.length && a.every((id, index) => id === b[index]);
 
 export const BookmarkGrid = ({
   empty,
@@ -51,23 +50,26 @@ export const BookmarkGrid = ({
 }: BookmarkGridProps) => {
   const { ref: wallRef, width: containerWidth } = useContainerWidth();
   const { heights, observe } = useCardHeights();
-  const [preview, setPreview] = useState<readonly string[] | null>(null);
-  const previewRef = useRef<readonly string[] | null>(null);
-  const sourceIdsRef = useRef<readonly string[] | null>(null);
+  const [session, setSession] = useState<WallDragSession | null>(null);
+  const sessionRef = useRef<WallDragSession | null>(null);
+  const apply = useCallback((next: WallDragSession | null): void => {
+    sessionRef.current = next;
+    setSession(next);
+  }, []);
 
   const rowById = useMemo(
     () => new Map(rows.map((row) => [row.id, row])),
     [rows]
   );
   const rowsIds = useMemo(() => rows.map((row) => row.id), [rows]);
-  // Swap callbacks read the latest rows through a ref so they stay stable
+  // Host callbacks read the latest rows through a ref so they stay stable
   // (identity never changes; dnd events always see current data).
   const latest = useRef({ rowById, rowsIds });
   useEffect(() => {
     latest.current = { rowById, rowsIds };
   }, [rowById, rowsIds]);
 
-  const order = preview ?? rowsIds;
+  const order = session?.order ?? rowsIds;
   const columnCount = columnCountOf(containerWidth);
   const columnWidth = columnWidthOf(containerWidth, columnCount, WALL_GAP);
   const layout = useMemo(
@@ -79,76 +81,67 @@ export const BookmarkGrid = ({
     [rows]
   );
 
-  // Adopt committed rows: any rows change while a preview is out either
-  // matches the preview (the commit landed — drop it) or moved underneath
-  // us (sync, sort mode — drop it). Unrelated re-renders keep the same id
-  // sequence, so the preview survives those.
+  // Rows changed under an open drag: the commit landed or rows moved
+  // underneath; both rebases. Untouched (same ref) keeps the preview.
   useEffect(() => {
-    const sourceIds = sourceIdsRef.current;
-    if (preview === null || sourceIds === null) {
-      return;
+    const next = rebase(sessionRef.current, rowsIds);
+    if (next !== sessionRef.current) {
+      apply(next);
     }
-    if (sequenceEqual(rowsIds, preview) || !sequenceEqual(rowsIds, sourceIds)) {
-      previewRef.current = null;
-      sourceIdsRef.current = null;
-      setPreview(null);
-    }
-  }, [preview, rowsIds]);
+  }, [apply, rowsIds]);
 
-  const { registerCardDataOf, registerColumnWidth, registerSwap } =
+  const { registerCardDataOf, registerColumnWidth, registerHost } =
     useDndWall();
 
-  const moveTo = useCallback((activeId: string, overId: string): void => {
-    const { rowById: currentById, rowsIds: currentIds } = latest.current;
-    const from = currentIds.indexOf(activeId);
-    const to = currentIds.indexOf(overId);
-    const active = currentById.get(activeId);
-    const target = currentById.get(overId);
-    // Same-parent guard: cross-collection splices can never commit, so they
-    // must never open a preview gap either.
-    if (
-      active === undefined ||
-      target === undefined ||
-      active.parentId !== target.parentId ||
-      from === -1 ||
-      to === -1 ||
-      from === to
-    ) {
-      return;
-    }
-    const next = arrayMove([...currentIds], from, to);
-    if (sequenceEqual(next, currentIds)) {
-      return;
-    }
-    if (previewRef.current === null) {
-      sourceIdsRef.current = currentIds;
-    }
-    previewRef.current = next;
-    setPreview(next);
-  }, []);
-
-  const discard = useCallback((): void => {
-    previewRef.current = null;
-    sourceIdsRef.current = null;
-    setPreview(null);
-  }, []);
-
-  const orderOf = useCallback(
-    (): readonly string[] => previewRef.current ?? latest.current.rowsIds,
-    []
-  );
-
-  const swapController = useMemo(
-    () => ({ discard, moveTo, orderOf }),
-    [discard, moveTo, orderOf]
+  const host = useMemo<WallDragHost>(
+    () => ({
+      begin: (activeId) => {
+        apply(beginDrag({ activeId, canonical: latest.current.rowsIds }));
+      },
+      commitIntent: (draggedId) => {
+        const { current } = sessionRef;
+        // A pristine session has no preview gap, so nothing to commit — the
+        // springboard self-drop path relies on this returning null.
+        if (current === null || !previewOpen(current)) {
+          return null;
+        }
+        const intent = reorderIntentFromFinalOrder({
+          draggedId,
+          order: current.order,
+        });
+        // reorderIntentFromFinalOrder omits draggedId; the host contract
+        // returns the full intent.
+        return intent === null
+          ? null
+          : {
+              draggedId,
+              hoverId: intent.hoverId,
+              placeBefore: intent.placeBefore,
+            };
+      },
+      discard: () => {
+        apply(null);
+      },
+      moveTo: (overId) => {
+        const { rowById: currentById } = latest.current;
+        apply(
+          moveTo(
+            sessionRef.current,
+            overId,
+            (id) => currentById.get(id)?.parentId
+          )
+        );
+      },
+    }),
+    [apply]
   );
 
   useEffect(() => {
-    registerSwap(swapController);
+    registerHost(host);
     return () => {
-      registerSwap(null);
+      registerHost(null);
     };
-  }, [registerSwap, swapController]);
+  }, [host, registerHost]);
 
   useEffect(() => {
     registerColumnWidth(columnWidth > 0 ? columnWidth : null);
@@ -191,24 +184,31 @@ export const BookmarkGrid = ({
         className="relative w-full"
         style={{ height: layout.wallHeight }}
       >
-        <SortableContext items={sortableIds}>
-          {order.map((id, index) => {
-            const row = rowById.get(id);
-            const slot = layout.positions.get(id);
-            if (row === undefined || slot === undefined) {
-              return null;
-            }
-            return (
-              <BookmarkCard
-                key={id}
-                ref={observe(id)}
-                slot={slot}
-                width={columnWidth}
-                {...shared(row, index)}
-              />
-            );
-          })}
-        </SortableContext>
+        {/* dnd-kit measures droppable rects at registration and only refreshes
+          them on scroll; cards registered against the pre-measurement frame
+          keep width-0 rects forever, which silently reroutes wall drops to
+          sidebar droppables via the closestCenter fallback. Mount cards only
+          once the container width is known. */}
+        {columnWidth > 0 ? (
+          <SortableContext items={sortableIds}>
+            {order.map((id, index) => {
+              const row = rowById.get(id);
+              const slot = layout.positions.get(id);
+              if (row === undefined || slot === undefined) {
+                return null;
+              }
+              return (
+                <BookmarkCard
+                  key={id}
+                  ref={observe(id)}
+                  slot={slot}
+                  width={columnWidth}
+                  {...shared(row, index)}
+                />
+              );
+            })}
+          </SortableContext>
+        ) : null}
       </div>
     </div>
   );

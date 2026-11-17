@@ -2,9 +2,9 @@
 // decision tree:
 //   - tree collection/root rows -> onMoveNode(nodeId, collectionId|null)
 //   - collection-kind cards     -> 30/40/30 zone (into / before / after)
-//   - plain cards               -> live swap: the grid splices its preview
-//                                  order on dragOver, and the drop commits
-//                                  once through move-rules.reorderIntentFromFinalOrder
+//   - plain cards               -> live preview: the wall host splices the
+//                                  session order on dragOver, and the drop
+//                                  commits once through commitIntent
 // Plan math lives in move-rules.ts; this shell only translates events.
 import {
   DndContext,
@@ -28,9 +28,9 @@ import { createContext, useContext, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { DragCardClone, WallRegistrationProvider } from "./dnd-wall";
-import type { DragCardData, WallRegistration, WallSwap } from "./dnd-wall";
+import type { DragCardData, WallDragHost, WallRegistration } from "./dnd-wall";
 import type { ReorderIntent } from "./move-rules";
-import { collectionCardZone, reorderIntentFromFinalOrder } from "./move-rules";
+import { collectionCardZone } from "./move-rules";
 
 /** Data attached to every draggable/droppable; tree ids are `collection:`-prefixed. */
 export interface DndPayload {
@@ -144,7 +144,7 @@ interface BookmarkDndContextProps {
 interface WallState {
   cardDataOf: ((nodeId: string) => DragCardData | null) | null;
   columnWidth: number | null;
-  swap: WallSwap | null;
+  host: WallDragHost | null;
 }
 
 export const BookmarkDndContext = ({
@@ -166,8 +166,11 @@ export const BookmarkDndContext = ({
   const wallRef = useRef<WallState>({
     cardDataOf: null,
     columnWidth: null,
-    swap: null,
+    host: null,
   });
+  // Whether a wall host existed when this drag started; the dragEnd
+  // edge-intent fallback fires only for drags that never saw one (list view).
+  const hostWasAttachedRef = useRef<boolean>(false);
 
   const registration = useMemo<WallRegistration>(
     () => ({
@@ -179,8 +182,8 @@ export const BookmarkDndContext = ({
       registerColumnWidth: (width: number | null): void => {
         wallRef.current.columnWidth = width;
       },
-      registerSwap: (swap: WallSwap | null): void => {
-        wallRef.current.swap = swap;
+      registerHost: (host: WallDragHost | null): void => {
+        wallRef.current.host = host;
       },
     }),
     []
@@ -205,6 +208,10 @@ export const BookmarkDndContext = ({
       return;
     }
     setActive({ id: String(event.active.id), payload });
+    if (payload.type === "card") {
+      wallRef.current.host?.begin(payload.nodeId);
+      hostWasAttachedRef.current = wallRef.current.host !== null;
+    }
   };
 
   const handleDragOver = (event: DragOverEvent): void => {
@@ -218,15 +225,15 @@ export const BookmarkDndContext = ({
       return;
     }
     // Plain-card pairs: the moving gap replaces the insertion ring.
-    const { swap } = wallRef.current;
+    const { host } = wallRef.current;
     const draggedId = active.payload.nodeId;
     if (
-      swap !== null &&
+      host !== null &&
       active.payload.type === "card" &&
       overPayload.type === "card" &&
       overPayload.nodeId !== draggedId
     ) {
-      swap.moveTo(draggedId, overPayload.nodeId);
+      host.moveTo(overPayload.nodeId);
       setEdge(null);
       return;
     }
@@ -245,73 +252,82 @@ export const BookmarkDndContext = ({
 
   const handleDragEnd = (event: DragEndEvent): void => {
     const current = active;
-    const { swap } = wallRef.current;
-    clearDrag();
-    if (current === null) {
-      return;
-    }
-    const { over } = event;
-    const overPayload = payloadOf(over?.data.current);
-    if (over === null || overPayload === null) {
-      swap?.discard();
-      return;
-    }
-    const draggedId = current.payload.nodeId;
-    // Tree rows: move into the collection (null = root); dropping a collection row
-    // hover on itself is a no-op.
-    if (overPayload.type === "collection" || overPayload.type === "root") {
-      swap?.discard();
-      if (draggedId !== overPayload.nodeId) {
-        onMoveNode(
-          draggedId,
-          overPayload.type === "root" ? null : overPayload.nodeId
-        );
+    const { host } = wallRef.current;
+    let committed = false;
+    // One commit site: the intent is read from the host's final arrangement
+    // and dispatched once; committed flips only after the callback returns.
+    const dispatchCommit = (draggedId: string): void => {
+      const intent = host?.commitIntent(draggedId) ?? null;
+      if (intent !== null) {
+        onReorder({
+          draggedId: intent.draggedId,
+          hoverId: intent.hoverId,
+          placeBefore: intent.placeBefore,
+        });
+        // Flag set only after onReorder returns: a throwing callback reverts
+        // the wall instead of stranding a preview.
+        committed = true;
       }
-      return;
+    };
+    try {
+      if (current === null) {
+        return;
+      }
+      const { over } = event;
+      const overPayload = payloadOf(over?.data.current);
+      if (over === null || overPayload === null) {
+        return;
+      }
+      const draggedId = current.payload.nodeId;
+      // Tree rows: move into the collection (null = root); dropping a collection row
+      // hover on itself is a no-op.
+      if (overPayload.type === "collection" || overPayload.type === "root") {
+        if (draggedId !== overPayload.nodeId) {
+          onMoveNode(
+            draggedId,
+            overPayload.type === "root" ? null : overPayload.nodeId
+          );
+        }
+        return;
+      }
+      if (overPayload.nodeId === draggedId) {
+        // Release inside the moving gap: the pointer sits on the dragged
+        // card's own reflowed slot, and an open preview IS the drop intent
+        // (springboard semantics). A pristine session yields null and the
+        // finally discards, so pickup-plus-putback still reverts.
+        dispatchCommit(draggedId);
+        return;
+      }
+      const { edge: intentEdge } = dropIntentOf(
+        current.payload,
+        overPayload,
+        over.rect,
+        pointerYOf(event)
+      );
+      if (overPayload.kind === "collection" && intentEdge === "into-over") {
+        onMoveNode(draggedId, overPayload.nodeId);
+        return;
+      }
+      if (!hostWasAttachedRef.current) {
+        // No wall host ever attached (list-view drags): fall back to edge intent.
+        onReorder({
+          draggedId,
+          hoverId: overPayload.nodeId,
+          placeBefore: intentEdge === "before",
+        });
+        return;
+      }
+      dispatchCommit(draggedId);
+    } finally {
+      clearDrag();
+      if (!committed) {
+        wallRef.current.host?.discard();
+      }
     }
-    // Cards: never drop on self.
-    if (overPayload.nodeId === draggedId) {
-      swap?.discard();
-      return;
-    }
-    const { edge: intentEdge } = dropIntentOf(
-      current.payload,
-      overPayload,
-      over.rect,
-      pointerYOf(event)
-    );
-    if (overPayload.kind === "collection" && intentEdge === "into-over") {
-      swap?.discard();
-      onMoveNode(draggedId, overPayload.nodeId);
-      return;
-    }
-    if (swap === null) {
-      // No wall registered (wall not mounted): fall back to edge intent.
-      onReorder({
-        draggedId,
-        hoverId: overPayload.nodeId,
-        placeBefore: intentEdge === "before",
-      });
-      return;
-    }
-    // Plain cards: commit the live preview's final arrangement once.
-    const intent = reorderIntentFromFinalOrder({
-      draggedId,
-      order: swap.orderOf(),
-    });
-    if (intent === null) {
-      swap.discard();
-      return;
-    }
-    onReorder({
-      draggedId,
-      hoverId: intent.hoverId,
-      placeBefore: intent.placeBefore,
-    });
   };
 
   const handleDragCancel = (): void => {
-    wallRef.current.swap?.discard();
+    wallRef.current.host?.discard();
     clearDrag();
   };
 

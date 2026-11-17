@@ -112,12 +112,40 @@ describe("planReorder", () => {
     ).toEqual({ draggedId: "a", orderKey: "a3", parentId: null });
   });
 
-  it("rejects cross-parent pairs", () => {
-    const rows2 = [...rows, row("x", "collection", "b0")];
+  it("relocates a cross-parent pair into the hover's parent", () => {
+    const rows2 = [...rows, row("x", "collection", "a5")];
     expect(
       planReorder({
         draggedId: "a",
         hoverId: "x",
+        placeBefore: true,
+        rows: rows2,
+      })
+    ).toEqual({ draggedId: "a", orderKey: "a4", parentId: "collection" });
+  });
+
+  it("relocates after the hover's parent's last child", () => {
+    const rows2 = [
+      ...rows,
+      row("x", "collection", "a5"),
+      row("y", "collection", "a6"),
+    ];
+    expect(
+      planReorder({
+        draggedId: "a",
+        hoverId: "y",
+        placeBefore: false,
+        rows: rows2,
+      })
+    ).toEqual({ draggedId: "a", orderKey: "a7", parentId: "collection" });
+  });
+
+  it("rejects a relocate into the dragged node's own subtree", () => {
+    const rows2 = [...rows, row("coll", null, "a5"), row("kid", "coll", "a6")];
+    expect(
+      planReorder({
+        draggedId: "coll",
+        hoverId: "kid",
         placeBefore: true,
         rows: rows2,
       })
@@ -160,13 +188,22 @@ describe("collectionCardZone", () => {
 });
 
 describe("reorderIntentFromFinalOrder", () => {
-  it("anchors on the successor when one exists", () => {
+  it("anchors on the predecessor (the card it lands after)", () => {
     expect(
       reorderIntentFromFinalOrder({
         draggedId: "c",
         order: ["a", "b", "c", "d"],
       })
-    ).toEqual({ hoverId: "d", placeBefore: true });
+    ).toEqual({ hoverId: "b", placeBefore: false });
+  });
+
+  it("anchors on the successor at the wall head", () => {
+    expect(
+      reorderIntentFromFinalOrder({
+        draggedId: "a",
+        order: ["a", "b", "c", "d"],
+      })
+    ).toEqual({ hoverId: "b", placeBefore: true });
   });
 
   it("anchors on the predecessor when the card landed last", () => {

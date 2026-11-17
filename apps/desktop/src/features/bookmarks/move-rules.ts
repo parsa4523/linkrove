@@ -93,8 +93,11 @@ export const planMove = (args: {
 };
 
 /**
- * Reorder `draggedId` before/after its same-parent sibling `hoverId`.
- * Cross-parent pairs and no-op placements (unchanged key) return null.
+ * Reorder `draggedId` before/after its same-parent sibling `hoverId`. A
+ * cross-parent pair relocates instead: the plan carries the hover's parent
+ * (never inside the dragged node's own subtree — a collection must not move
+ * into its own descendant) and the key slots the card next to the hover.
+ * No-op placements (unchanged key) return null.
  */
 export const planReorder = (args: {
   readonly draggedId: string;
@@ -108,11 +111,15 @@ export const planReorder = (args: {
   if (dragged === undefined || hover === undefined) {
     return null;
   }
-  if (dragged.parentId !== hover.parentId) {
+  if (
+    dragged.parentId !== hover.parentId &&
+    hover.parentId !== null &&
+    descendantIdsOf(rows, draggedId).has(hover.parentId)
+  ) {
     return null;
   }
   const siblings = rows
-    .filter((row) => row.parentId === dragged.parentId && row.id !== draggedId)
+    .filter((row) => row.parentId === hover.parentId && row.id !== draggedId)
     .toSorted((a, b) => (a.orderKey < b.orderKey ? -1 : 1));
   const hoverIndex = siblings.findIndex((row) => row.id === hoverId);
   if (hoverIndex === -1) {
@@ -131,7 +138,7 @@ export const planReorder = (args: {
   if (orderKey === dragged.orderKey) {
     return null;
   }
-  return { draggedId, orderKey, parentId: dragged.parentId };
+  return { draggedId, orderKey, parentId: hover.parentId };
 };
 
 const COLLECTION_ZONE_INTO_START = 0.3;
@@ -155,10 +162,13 @@ export const collectionCardZone = (ratioY: number): CollectionCardZone => {
 
 /**
  * Commit translation for the live-swapped wall: the dragged card's final
- * arrangement is already spliced into `order`, so the intent anchors on its
- * neighbor — the successor (place before it), or when it landed last, the
- * predecessor (place after it). A single-card wall (no neighbor at all)
- * returns null.
+ * arrangement is already spliced into `order`, so the intent anchors on the
+ * card it lands AFTER (the predecessor, place after it); at the wall head,
+ * the successor (place before it). For same-parent gaps both anchors yield
+ * the identical insertion key; for cross-parent boundaries the predecessor
+ * wins, so the card adopts the collection it visually sits inside — the
+ * commit matches what the preview showed. A single-card wall (no neighbor
+ * at all) returns null.
  */
 export const reorderIntentFromFinalOrder = (args: {
   readonly draggedId: string;
@@ -169,13 +179,13 @@ export const reorderIntentFromFinalOrder = (args: {
   if (index === -1) {
     return null;
   }
-  const afterId = order[index + 1];
-  if (afterId !== undefined) {
-    return { hoverId: afterId, placeBefore: true };
-  }
   const beforeId = order[index - 1];
   if (beforeId !== undefined) {
     return { hoverId: beforeId, placeBefore: false };
+  }
+  const afterId = order[index + 1];
+  if (afterId !== undefined) {
+    return { hoverId: afterId, placeBefore: true };
   }
   return null;
 };

@@ -57,7 +57,7 @@ const slotClassNameOf = (
   slotted: boolean
 ): string => {
   if (slotted) {
-    return `wall-slot absolute top-0 left-0 rounded-2xl${slotSuffixOf(isDragging, ringEdge)}`;
+    return `wall-slot absolute rounded-2xl${slotSuffixOf(isDragging, ringEdge)}`;
   }
   return `wall-slot block break-inside-avoid rounded-2xl${slotSuffixOf(isDragging, ringEdge)}`;
 };
@@ -105,7 +105,11 @@ export const BookmarkCard = ({
   };
   return (
     <motion.div
-      animate={slot === undefined ? undefined : { x: slot.x, y: slot.y }}
+      animate={slot === undefined ? undefined : { left: slot.x, top: slot.y }}
+      // Slots position via left/top, not transforms: dnd-kit measures droppable
+      // rects once at registration and never again, so the measured rect must
+      // be the real slot position in the first paint (a transform reads as
+      // (0,0) at that moment and misroutes wall drops to sidebar droppables).
       className={slotClassNameOf(isDragging, ringEdge, slot !== undefined)}
       initial={false}
       ref={setSlotRef}

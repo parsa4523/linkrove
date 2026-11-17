@@ -1,7 +1,7 @@
-// Wall-side drag contract: the grid registers its live preview-order
-// controller, column width, and card-data provider with the shared
-// DndContext through one context; dnd-context translates drag events into
-// swap calls, and the overlay clone renders the active card via CardFace.
+// Wall-side drag contract: the grid registers its drag-session host, column
+// width, and card-data provider with the shared DndContext through one
+// context; dnd-context translates drag events into host calls, and the
+// overlay clone renders the active card via CardFace.
 import { motion } from "motion/react";
 import type { Transition } from "motion/react";
 import { createContext, useContext } from "react";
@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 
 import { CardFace } from "./cards/bookmark-card-face";
 import type { CardRow } from "./cards/save-card";
+import type { ReorderIntent } from "./move-rules";
 
 /** Grid-side facts the overlay clone needs to render the active card. */
 export interface DragCardData {
@@ -17,14 +18,19 @@ export interface DragCardData {
   readonly toneColor: string;
 }
 
-/** The grid's live preview-order controller. */
-export interface WallSwap {
-  /** Throw the preview away (cancel, or a drop that cannot land). */
+/**
+ * The grid's live drag-session host: begin/discard bracket one wall drag,
+ * moveTo splices the preview, and commitIntent reads the drop.
+ */
+export interface WallDragHost {
+  /** Open a session over the current wall order (replaces any lingering one). */
+  readonly begin: (activeId: string) => void;
+  /** Commit intent from the session's final order; null when no session is open. */
+  readonly commitIntent: (draggedId: string) => ReorderIntent | null;
+  /** Throw the session away (cancel, or a drop that cannot land). */
   readonly discard: () => void;
-  /** Splice the preview so `activeId` sits at `overId`'s slot. */
-  readonly moveTo: (activeId: string, overId: string) => void;
-  /** Current preview (or canonical) wall order, trashed rows included. */
-  readonly orderOf: () => readonly string[];
+  /** Splice the preview so the session's activeId sits at `overId`'s slot. */
+  readonly moveTo: (overId: string) => void;
 }
 
 /** Registration API the grid calls on mount (ref writes, no re-renders). */
@@ -33,7 +39,7 @@ export interface WallRegistration {
     fn: ((nodeId: string) => DragCardData | null) | null
   ) => void;
   readonly registerColumnWidth: (width: number | null) => void;
-  readonly registerSwap: (swap: WallSwap | null) => void;
+  readonly registerHost: (host: WallDragHost | null) => void;
 }
 
 /** Context default for surfaces without a wall (settings, list view). */
@@ -44,7 +50,7 @@ const noop = (): void => {
 const NO_REGISTRATION: WallRegistration = {
   registerCardDataOf: noop,
   registerColumnWidth: noop,
-  registerSwap: noop,
+  registerHost: noop,
 };
 
 const WallRegistrationContext =
