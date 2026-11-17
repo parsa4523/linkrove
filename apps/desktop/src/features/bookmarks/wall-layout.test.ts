@@ -6,6 +6,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   ESTIMATED_CARD_HEIGHT,
+  MAX_COLUMNS,
+  MIN_COLUMNS,
+  TARGET_CARD_WIDTH,
   WALL_GAP,
   columnCountOf,
   columnWidthOf,
@@ -16,13 +19,51 @@ const heightMap = (entries: Record<string, number>): Map<string, number> =>
   new Map(Object.entries(entries));
 
 describe("columnCountOf", () => {
-  it("matches the former columns-1 sm:2 lg:3 2xl:4 breakpoints", () => {
-    expect(columnCountOf(639)).toBe(1);
-    expect(columnCountOf(640)).toBe(2);
-    expect(columnCountOf(1023)).toBe(2);
-    expect(columnCountOf(1024)).toBe(3);
-    expect(columnCountOf(1535)).toBe(3);
-    expect(columnCountOf(1536)).toBe(4);
+  it("seats zero and negative widths in one column", () => {
+    expect(columnCountOf(0)).toBe(MIN_COLUMNS);
+    expect(columnCountOf(-1)).toBe(MIN_COLUMNS);
+    expect(columnCountOf(-200)).toBe(MIN_COLUMNS);
+  });
+
+  it("clamps a width that rounds to zero steps up to one column", () => {
+    // 132 + WALL_GAP is just under half a 294px step, so the derived count is 0.
+    expect(columnCountOf(132)).toBe(1);
+  });
+
+  it("gives a wall roughly one target step wide a single column", () => {
+    expect(columnCountOf(TARGET_CARD_WIDTH)).toBe(1);
+  });
+
+  it("splits a two-step wall into two columns", () => {
+    expect(columnCountOf(560)).toBe(2);
+  });
+
+  it("flips from three to four columns at the exact rounding boundary", () => {
+    // The half-step boundary sits at width 1015: (1015 + WALL_GAP) / step = 3.5.
+    expect(columnCountOf(1014)).toBe(3);
+    expect(columnCountOf(1015)).toBe(4);
+  });
+
+  it("never decreases as the container widens", () => {
+    let previous = MIN_COLUMNS;
+    for (let width = 0; width <= 4000; width += 1) {
+      const count = columnCountOf(width);
+      expect(count).toBeGreaterThanOrEqual(previous);
+      previous = count;
+    }
+  });
+
+  it("clamps huge widths to MAX_COLUMNS", () => {
+    expect(columnCountOf(4000)).toBe(MAX_COLUMNS);
+    expect(columnCountOf(10_000)).toBe(MAX_COLUMNS);
+  });
+
+  it("splits a 1280px wall into four columns of near-target width", () => {
+    // The motivating case: the former ladder seated 1280px in three fat columns.
+    expect(columnCountOf(1280)).toBe(4);
+    expect(columnWidthOf(1280, columnCountOf(1280), WALL_GAP)).toBe(
+      (1280 - 3 * WALL_GAP) / 4
+    );
   });
 
   it("splits the container width minus inter-column gaps", () => {

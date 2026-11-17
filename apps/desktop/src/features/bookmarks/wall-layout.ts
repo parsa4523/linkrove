@@ -14,18 +14,24 @@ export interface WallLayout {
 
 export const WALL_GAP = 14;
 
-/** Tailwind breakpoints of the former columns-* wall: <640 → 1, <1024 → 2, <1536 → 3, else 4. */
+/** Cards aim for this rendered width; the column count derives from it, not from breakpoints. */
+export const TARGET_CARD_WIDTH = 280;
+
+/** Lower clamp on the derived column count. */
+export const MIN_COLUMNS = 1;
+
+/** Upper clamp so very wide windows cannot mint arbitrarily many columns. */
+export const MAX_COLUMNS = 8;
+
+/**
+ * One column per target-card step, gaps included. Rounds so a partial step
+ * still fills toward the target width, then clamps to MIN/MAX_COLUMNS.
+ */
 export const columnCountOf = (containerWidth: number): number => {
-  if (containerWidth < 640) {
-    return 1;
-  }
-  if (containerWidth < 1024) {
-    return 2;
-  }
-  if (containerWidth < 1536) {
-    return 3;
-  }
-  return 4;
+  const derived = Math.round(
+    (containerWidth + WALL_GAP) / (TARGET_CARD_WIDTH + WALL_GAP)
+  );
+  return Math.min(Math.max(derived, MIN_COLUMNS), MAX_COLUMNS);
 };
 
 export const columnWidthOf = (
