@@ -1,100 +1,21 @@
 // CardFace: the SaveCard article (cover resolution, badges, meta) shared by
-// the wall slot and the drag-overlay clone. Cover per variant: YouTube
-// thumbs, Spotify oEmbed art, otherwise page-metadata og:image; no cover ⇒
+// the wall slot and the drag-overlay clone. The cover is a locally captured
+// ref resolved once per page in the main process (useCover); no cover ⇒
 // plain card layout. Handlers are optional — the drag clone renders it inert.
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
 
 import { detectSite } from "../../../lib/site-detect";
-import type { SiteInfo } from "../../../lib/site-detect";
 import { HOVER_SPRING } from "../../../ui/motion";
 import { CardActions } from "./card-actions";
 import { SaveCard, isFresh } from "./save-card";
 import type { CardRow } from "./save-card";
-import { usePageMetadata } from "./use-page-metadata";
+import { useCover } from "./use-cover";
 
 // Motion owns the transform (spring scale on hover); CSS keeps only the shadow.
 const CARD_CLASS =
   "group relative block overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow] duration-200 hover:shadow-float";
 
 const TRASHED_CLASS = " opacity-60 saturate-50";
-
-const COVER_TIMEOUT_MS = 3000;
-
-/** oEmbed cover-art cache shared across cards (oembed url → thumbnail). */
-const coverCache = new Map<string, string>();
-
-/**
- * Fetches Spotify cover art via the keyless, CORS-open oEmbed endpoint.
- * Any failure (offline, timeout, no metadata) returns null — the card falls
- * back to its plain layout.
- */
-const useSpotifyCover = (oembedUrl: string | null): string | null => {
-  const [cover, setCover] = useState<string | null>(() =>
-    oembedUrl === null ? null : (coverCache.get(oembedUrl) ?? null)
-  );
-  useEffect(() => {
-    if (oembedUrl === null) {
-      return;
-    }
-    const cached = coverCache.get(oembedUrl);
-    if (cached !== undefined) {
-      setCover(cached);
-      return;
-    }
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      controller.abort();
-    }, COVER_TIMEOUT_MS);
-    const loadCover = async (): Promise<void> => {
-      try {
-        const response = await fetch(oembedUrl, { signal: controller.signal });
-        if (!response.ok) {
-          return;
-        }
-        const data: unknown = await response.json();
-        const thumbnail =
-          typeof data === "object" &&
-          data !== null &&
-          "thumbnail_url" in data &&
-          typeof data.thumbnail_url === "string"
-            ? data.thumbnail_url
-            : null;
-        if (thumbnail !== null) {
-          coverCache.set(oembedUrl, thumbnail);
-          setCover(thumbnail);
-        }
-      } catch {
-        // Offline / timeout / CORS — plain layout renders instead.
-      }
-    };
-    void loadCover();
-    return () => {
-      controller.abort();
-      window.clearTimeout(timer);
-    };
-  }, [oembedUrl]);
-  return cover;
-};
-
-interface CoverInput {
-  readonly fallback: string | null;
-  readonly site: SiteInfo;
-  readonly spotify: string | null;
-  readonly ytThumb: string | null;
-}
-
-/** Variant-specific cover: YouTube thumb / Spotify art / og:image. */
-const coverOf = (input: CoverInput): string | null => {
-  const { fallback, site, spotify, ytThumb } = input;
-  if (site.variant === "youtube") {
-    return ytThumb ?? fallback;
-  }
-  if (site.variant === "music") {
-    return spotify ?? fallback;
-  }
-  return fallback;
-};
 
 interface CardFaceProps {
   readonly collectionName: string;
@@ -118,17 +39,7 @@ export const CardFace = ({
 }: CardFaceProps) => {
   const live = row.deletedAt === null;
   const site = detectSite(row.url ?? "");
-  const ytThumb = site.variant === "youtube" ? site.thumbnailUrl : null;
-  const pageMeta = usePageMetadata(ytThumb === null ? row.url : null);
-  const spotifyCover = useSpotifyCover(
-    site.variant === "music" ? site.oembedUrl : null
-  );
-  const cover = coverOf({
-    fallback: pageMeta?.image ?? null,
-    site,
-    spotify: spotifyCover,
-    ytThumb,
-  });
+  const cover = useCover(live && row.url !== null ? row.url : null);
   const fresh = live && isFresh(row);
   return (
     <motion.article

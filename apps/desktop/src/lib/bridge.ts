@@ -40,9 +40,16 @@ export interface ExtensionStatus {
   connected: number;
 }
 
+/** A locally captured image ref served by the capture:// scheme. */
+export interface ResolvedCover {
+  readonly ref: string;
+  readonly source: "opengraph" | "spotify" | "youtube";
+}
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkBridge {
+  captureImage: (remoteUrl: string) => Promise<string | null>;
   fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   getConfig: () => Promise<BridgeConfig>;
   onExtensionStatus: (
@@ -54,6 +61,7 @@ export interface BookmarkBridge {
     handler: (snapshot: SourceSnapshot) => void
   ) => Unsubscribe;
   requestReingest: (sourceId: string) => Promise<void>;
+  resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   rotatePairingToken: () => Promise<string>;
   sendActuatorBatch: (batch: ActuatorBatchMessage) => Promise<void>;
   sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
@@ -64,6 +72,7 @@ export interface BookmarkBridge {
 const noop: Unsubscribe = () => {};
 
 const devStub: BookmarkBridge = {
+  captureImage: () => Promise.resolve(null),
   fetchPageMetadata: () => Promise.resolve(null),
   getConfig: () =>
     Promise.resolve({
@@ -78,6 +87,7 @@ const devStub: BookmarkBridge = {
   onSensorBatch: () => noop,
   onSourceSnapshot: () => noop,
   requestReingest: () => Promise.resolve(),
+  resolveCover: () => Promise.resolve(null),
   rotatePairingToken: () => Promise.resolve(""),
   sendActuatorBatch: () => Promise.resolve(),
   sendSensorBatchAck: () => Promise.resolve(),
@@ -85,6 +95,7 @@ const devStub: BookmarkBridge = {
 };
 
 const BRIDGE_METHODS = [
+  "captureImage",
   "fetchPageMetadata",
   "getConfig",
   "onExtensionStatus",
@@ -92,6 +103,7 @@ const BRIDGE_METHODS = [
   "onSensorBatch",
   "onSourceSnapshot",
   "requestReingest",
+  "resolveCover",
   "rotatePairingToken",
   "sendActuatorBatch",
   "sendSensorBatchAck",

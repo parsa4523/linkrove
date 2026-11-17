@@ -1,10 +1,12 @@
 // Favicon <img> with a deterministic letter-tile fallback: if the favicon
 // service is unreachable or has no icon for the host, the tile renders from
-// the hostname-derived hue so cards stay presentable offline. Transient 429s
-// from the favicon CDN are retried twice before falling back.
+// the hostname-derived hue so cards stay presentable offline. When a local
+// capture ref exists the bytes are immutable — the img renders without the
+// retry ladder; otherwise today's hotlink + retry ladder is kept exactly.
 import { useEffect, useState } from "react";
 
 import { faviconUrlFor, hueOf } from "../../../lib/site-detect";
+import { useCapturedImage } from "./use-cover";
 
 const MAX_FAVICON_ATTEMPTS = 2;
 const FAVICON_RETRY_DELAY_MS = 1500;
@@ -48,6 +50,9 @@ export const Favicon = ({
   logoUrl = null,
   title,
 }: FaviconProps) => {
+  const ref = useCapturedImage(
+    host === "" ? null : (logoUrl ?? faviconUrlFor(host))
+  );
   const [attempt, setAttempt] = useState(0);
   const [hardFailed, setHardFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -62,6 +67,7 @@ export const Favicon = ({
   if (host === "" || hardFailed) {
     return <LetterTile className={boxClass} host={host} title={title} />;
   }
+  const src = ref ?? logoUrl ?? faviconUrlFor(host);
   return (
     <span
       aria-hidden
@@ -77,12 +83,17 @@ export const Favicon = ({
         className={`absolute inset-0 size-full object-contain transition-opacity duration-200 ${
           loaded ? "opacity-100" : "opacity-0"
         }`}
-        key={`${logoUrl ?? faviconUrlFor(host)}#${String(attempt)}`}
+        key={`${src}#${String(attempt)}`}
         loading="lazy"
         onLoad={() => {
           setLoaded(true);
         }}
         onError={() => {
+          if (ref !== null) {
+            // Local bytes are immutable; a failed local img gets no ladder.
+            setHardFailed(true);
+            return;
+          }
           if (attempt < MAX_FAVICON_ATTEMPTS) {
             window.setTimeout(
               () => {
@@ -94,7 +105,7 @@ export const Favicon = ({
             setHardFailed(true);
           }
         }}
-        src={logoUrl ?? faviconUrlFor(host)}
+        src={src}
       />
     </span>
   );
