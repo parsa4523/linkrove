@@ -53,6 +53,8 @@ const WEBP_PATTERN: MagicPattern = [
 ];
 
 const MAGIC_PROBES: readonly MagicProbe[] = [
+  // ICO leads with 00 00 (the DDG favicon service serves it for most sites).
+  { mime: "image/x-icon", pattern: [0x00, 0x00, 0x01, 0x00] },
   { mime: "image/gif", pattern: [0x47, 0x49, 0x46, 0x38] },
   { mime: "image/jpeg", pattern: [0xff, 0xd8, 0xff] },
   { mime: "image/png", pattern: [0x89, 0x50, 0x4e, 0x47] },

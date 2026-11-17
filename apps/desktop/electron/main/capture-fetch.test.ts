@@ -63,7 +63,10 @@ afterEach(() => {
 });
 
 describe("sniffImageMime", () => {
-  it("detects png, jpeg, gif and riff-webp magic bytes", () => {
+  it("detects ico, png, jpeg, gif and riff-webp magic bytes", () => {
+    expect(sniffImageMime(bytesOf(0x00, 0x00, 0x01, 0x00, 0x02, 0x00))).toBe(
+      "image/x-icon"
+    );
     expect(sniffImageMime(PNG_BYTES)).toBe("image/png");
     expect(sniffImageMime(bytesOf(0xff, 0xd8, 0xff, 0xe0))).toBe("image/jpeg");
     expect(sniffImageMime(bytesOf(0x47, 0x49, 0x46, 0x38, 0x39, 0x61))).toBe(

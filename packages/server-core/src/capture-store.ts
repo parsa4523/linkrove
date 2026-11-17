@@ -23,7 +23,12 @@ import { SqlClient } from "./sql.ts";
 import type { SqlClientService, SqlError } from "./sql.ts";
 
 /** Mimes the store accepts (sniffed magic bytes, never Content-Type). */
-export type ImageMime = "image/gif" | "image/jpeg" | "image/png" | "image/webp";
+export type ImageMime =
+  | "image/gif"
+  | "image/jpeg"
+  | "image/png"
+  | "image/webp"
+  | "image/x-icon";
 
 /** What the image is for: card cover art vs favicon/logo. */
 export type CaptureKind = "cover" | "icon";
@@ -48,12 +53,12 @@ export type CoverSource = "opengraph" | "spotify" | "youtube";
 
 /** capture://b/<64-hex-sha256>.<ext> — validated before any path join. */
 export interface CaptureRef {
-  readonly ext: "gif" | "jpeg" | "png" | "webp";
+  readonly ext: "gif" | "ico" | "jpeg" | "png" | "webp";
   readonly hash: string;
 }
 
 const REF_PATTERN =
-  /^capture:\/\/b\/(?<hash>[0-9a-f]{64})\.(?<ext>gif|jpeg|png|webp)$/u;
+  /^capture:\/\/b\/(?<hash>[0-9a-f]{64})\.(?<ext>gif|ico|jpeg|png|webp)$/u;
 
 export const parseCaptureRef = (ref: string): CaptureRef | null => {
   const match = REF_PATTERN.exec(ref);
@@ -70,6 +75,7 @@ const EXT_FOR_MIME: Record<string, CaptureRef["ext"]> = {
   "image/jpeg": "jpeg",
   "image/png": "png",
   "image/webp": "webp",
+  "image/x-icon": "ico",
 };
 
 const extForMime = (mime: string): CaptureRef["ext"] | null => {
@@ -88,7 +94,15 @@ export const captureRefFor = (
 };
 
 /** Content-Type for a parsed ref (pure; used by the protocol handler). */
-export const mimeForRef = (ref: CaptureRef): string => `image/${ref.ext}`;
+const MIME_FOR_EXT: Record<CaptureRef["ext"], string> = {
+  gif: "image/gif",
+  ico: "image/x-icon",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
+
+export const mimeForRef = (ref: CaptureRef): string => MIME_FOR_EXT[ref.ext];
 
 /** Blob file path: <capturesDir>/b/<hash[0:2]>/<hash>.<ext>. */
 export const blobPathFor = (ref: CaptureRef, capturesDir: string): string =>

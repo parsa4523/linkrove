@@ -64,6 +64,7 @@ describe("captureRefFor", () => {
     const hash = "b".repeat(64);
     expect(captureRefFor(hash, "image/png")).toBe(`capture://b/${hash}.png`);
     expect(captureRefFor(hash, "image/jpeg")).toBe(`capture://b/${hash}.jpeg`);
+    expect(captureRefFor(hash, "image/x-icon")).toBe(`capture://b/${hash}.ico`);
     expect(captureRefFor(hash, "image/avif")).toBeNull();
   });
 });
@@ -221,6 +222,25 @@ describe("blobResponse", () => {
     expect(response.headers.get("content-type")).toBe("image/png");
     const body = new Uint8Array(await response.arrayBuffer());
     expect([...body]).toEqual([...PNG_BYTES]);
+  });
+
+  it("serves ico refs with the x-icon content type", async () => {
+    const { capturesDir, store } = makeStore();
+    cleanupDir = capturesDir;
+    const icoBytes = new Uint8Array([0x00, 0x00, 0x01, 0x00, 0x02, 0x00]);
+    const ref = await run(
+      store.save({
+        bytes: icoBytes,
+        kind: "icon",
+        mime: "image/x-icon",
+        nowMs: 0,
+        remoteUrl: "https://icons.example.com/x.ico",
+      })
+    );
+    expect(ref.endsWith(".ico")).toBe(true);
+    const response = blobResponse(ref, capturesDir);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/x-icon");
   });
 
   it("404s on malformed refs and missing files", async () => {
