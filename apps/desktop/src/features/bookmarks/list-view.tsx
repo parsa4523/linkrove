@@ -24,8 +24,10 @@ export const ListView = ({
   rows,
   toneColorOf,
 }: ListViewProps) => (
-  <div className="app-no-drag min-h-0 flex-1 overflow-auto">
-    {rows.length === 0 ? empty : null}
+  <div className="app-no-drag flex min-h-0 flex-1 flex-col overflow-auto">
+    {rows.length === 0 ? (
+      <div className="flex flex-1 flex-col px-4 pt-3.5 pb-6">{empty}</div>
+    ) : null}
     <div className="px-2 pb-6">
       <div className="divide-line/70 divide-y">
         {rows.map((row) => (

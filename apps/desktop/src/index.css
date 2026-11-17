@@ -666,11 +666,8 @@ html.vibrancy main {
   color: var(--color-ink-3);
 }
 
-/* EmptyState (cu7zjpgkk3) — dashed empty tile with glyph/media, title, hint,
- * optional accent action. */
 .etile {
-  width: 362px;
-  height: 224px;
+  flex: 1;
   background: var(--color-surface);
   border: 1.5px dashed var(--color-line);
   border-radius: var(--radius-lg);

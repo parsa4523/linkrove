@@ -177,11 +177,11 @@ export const BookmarkGrid = ({
   });
 
   return (
-    <div className="app-no-drag min-h-0 flex-1 overflow-auto px-4 pt-3.5 pb-6">
+    <div className="app-no-drag flex min-h-0 flex-1 flex-col overflow-auto px-4 pt-3.5 pb-6">
       {rows.length === 0 ? empty : null}
       <div
         ref={wallRef}
-        className="relative w-full"
+        className="relative w-full shrink-0"
         style={{ height: layout.wallHeight }}
       >
         {/* dnd-kit measures droppable rects at registration and only refreshes
