@@ -3,10 +3,12 @@
 // keyboard selection (data-selected drives the row styles in index.css).
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { Command } from "cmdk";
+import { AnimatePresence, motion } from "motion/react";
 import { useMemo } from "react";
 import type { ReactElement } from "react";
 
 import { useAppStore } from "../../livestore/store";
+import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
 
 interface PaletteEntry {
   id: string;
@@ -94,73 +96,88 @@ export const CommandPalette = ({
     return result;
   }, [rows]);
 
-  if (!open) {
-    return null;
-  }
-
   return (
-    <div className="app-no-drag fixed inset-0 z-50">
-      <div
-        aria-hidden
-        className="absolute inset-0 bg-black/25 backdrop-blur-[2px]"
-        onClick={() => onOpenChange(false)}
-      />
-      <Command
-        className="palette"
-        loop
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            onOpenChange(false);
-          }
-        }}
-      >
-        <Command.Input placeholder="Search or run a command…" />
-        <Command.List className="p-list max-h-96 overflow-auto">
-          <Command.Empty>No matching bookmarks.</Command.Empty>
-          {entries.map((entry) => (
-            <Command.Item
-              className="p-row"
-              key={entry.id}
-              onSelect={() => {
-                onOpenChange(false);
-                window.open(entry.url, "_blank", "noopener");
+    <AnimatePresence>
+      {open ? (
+        <div className="app-no-drag fixed inset-0 z-50">
+          <motion.div
+            animate={{ opacity: 1 }}
+            aria-hidden
+            className="absolute inset-0 bg-black/25 backdrop-blur-[2px]"
+            exit={{ opacity: 0 }}
+            initial={{ opacity: 0 }}
+            onClick={() => onOpenChange(false)}
+            transition={SCRIM_FADE}
+          />
+          {/* x: "-50%" lives in style so motion composes the centering into its
+            transform; a translateX() class would be clobbered by motion. */}
+          <motion.div
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="absolute top-[96px] left-1/2"
+            exit={{ opacity: 0, scale: 0.96, y: -6 }}
+            initial={{ opacity: 0, scale: 0.96, y: -6 }}
+            style={{ transformOrigin: "top center", x: "-50%" }}
+            transition={POP_SPRING}
+          >
+            <Command
+              className="palette"
+              loop
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  onOpenChange(false);
+                }
               }}
-              value={`${entry.title} ${entry.url}`}
             >
-              <span className="p-t">{entry.title}</span>
-              <span className="p-u">{entry.url}</span>
-            </Command.Item>
-          ))}
-          <Command.Group heading="Commands">
-            <Command.Item className="pcmd" onSelect={onCreateBookmark}>
-              <NewBookmarkGlyph />
-              <span>New bookmark</span>
-              <span className="pck">⌘ N</span>
-            </Command.Item>
-            <Command.Item className="pcmd" onSelect={onCreateCollection}>
-              <NewCollectionGlyph />
-              <span>New collection</span>
-              <span className="pck">⇧ ⌘ N</span>
-            </Command.Item>
-            <Command.Item className="pcmd" onSelect={onToggleView}>
-              <GridGlyph />
-              <span>Toggle grid / list</span>
-              <span className="pck">⌘ G</span>
-            </Command.Item>
-            <Command.Item className="pcmd" disabled onSelect={noopSelect}>
-              <ArchiveGlyph />
-              <span>Archive selection</span>
-              <span className="pck">⌘ ⌫</span>
-            </Command.Item>
-            <Command.Item className="pcmd" onSelect={onOpenSettings}>
-              <SettingsGlyph />
-              <span>Open settings</span>
-              <span className="pck">⌘ ,</span>
-            </Command.Item>
-          </Command.Group>
-        </Command.List>
-      </Command>
-    </div>
+              <Command.Input placeholder="Search or run a command…" />
+              <Command.List className="p-list max-h-96 overflow-auto">
+                <Command.Empty>No matching bookmarks.</Command.Empty>
+                {entries.map((entry) => (
+                  <Command.Item
+                    className="p-row"
+                    key={entry.id}
+                    onSelect={() => {
+                      onOpenChange(false);
+                      window.open(entry.url, "_blank", "noopener");
+                    }}
+                    value={`${entry.title} ${entry.url}`}
+                  >
+                    <span className="p-t">{entry.title}</span>
+                    <span className="p-u">{entry.url}</span>
+                  </Command.Item>
+                ))}
+                <Command.Group heading="Commands">
+                  <Command.Item className="pcmd" onSelect={onCreateBookmark}>
+                    <NewBookmarkGlyph />
+                    <span>New bookmark</span>
+                    <span className="pck">⌘ N</span>
+                  </Command.Item>
+                  <Command.Item className="pcmd" onSelect={onCreateCollection}>
+                    <NewCollectionGlyph />
+                    <span>New collection</span>
+                    <span className="pck">⇧ ⌘ N</span>
+                  </Command.Item>
+                  <Command.Item className="pcmd" onSelect={onToggleView}>
+                    <GridGlyph />
+                    <span>Toggle grid / list</span>
+                    <span className="pck">⌘ G</span>
+                  </Command.Item>
+                  <Command.Item className="pcmd" disabled onSelect={noopSelect}>
+                    <ArchiveGlyph />
+                    <span>Archive selection</span>
+                    <span className="pck">⌘ ⌫</span>
+                  </Command.Item>
+                  <Command.Item className="pcmd" onSelect={onOpenSettings}>
+                    <SettingsGlyph />
+                    <span>Open settings</span>
+                    <span className="pck">⌘ ,</span>
+                  </Command.Item>
+                </Command.Group>
+              </Command.List>
+            </Command>
+          </motion.div>
+        </div>
+      ) : null}
+    </AnimatePresence>
   );
 };
 

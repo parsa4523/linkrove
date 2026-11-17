@@ -7,11 +7,13 @@ import {
   bookmarks as bookmarkQueries,
   tags as tagQueries,
 } from "@bookmark/schema/queries";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useAppStore } from "../../livestore/store";
 import { FieldRow } from "../../ui/field-row";
+import { SCRIM_FADE } from "../../ui/motion";
 import { SheetShell } from "../../ui/sheet-shell";
 import { UrlPreview } from "../../ui/url-preview";
 import { usePageMetadata } from "./cards/use-page-metadata";
@@ -170,9 +172,13 @@ export const SheetBody = ({
 
   return (
     <>
-      <div
+      <motion.div
+        animate={{ opacity: 1 }}
         className="app-no-drag fixed inset-0 bg-black/25 backdrop-blur-[2px]"
+        exit={{ opacity: 0 }}
+        initial={{ opacity: 0 }}
         onClick={onClose}
+        transition={SCRIM_FADE}
       />
       <SheetShell
         footer={
@@ -289,26 +295,28 @@ export const BookmarkSheet = ({
   const treeRows = store.useQuery(bookmarkQueries.tree());
   const collections = useMemo(() => buildCollectionTree(treeRows), [treeRows]);
 
-  if (request === null) {
-    return null;
-  }
-  if (request.mode === "edit" && (nodeId === "" || row === undefined)) {
-    return null;
-  }
+  // AnimatePresence persists across close so the sheet's exit slide plays.
+  const mounted =
+    request !== null &&
+    (request.mode === "add" || (nodeId !== "" && row !== undefined));
 
   return (
-    <SheetBody
-      collections={collections}
-      currentCollectionId={currentCollectionId}
-      key={request.mode === "edit" ? request.nodeId : "add"}
-      node={request.mode === "edit" ? row : null}
-      onClose={onClose}
-      onCommitEdit={onCommitEdit}
-      onMove={onMove}
-      onTrash={onTrash}
-      request={request}
-      store={store}
-      treeRows={treeRows}
-    />
+    <AnimatePresence>
+      {mounted ? (
+        <SheetBody
+          collections={collections}
+          currentCollectionId={currentCollectionId}
+          key={request.mode === "edit" ? request.nodeId : "add"}
+          node={request.mode === "edit" ? row : null}
+          onClose={onClose}
+          onCommitEdit={onCommitEdit}
+          onMove={onMove}
+          onTrash={onTrash}
+          request={request}
+          store={store}
+          treeRows={treeRows}
+        />
+      ) : null}
+    </AnimatePresence>
   );
 };

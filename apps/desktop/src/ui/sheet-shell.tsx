@@ -1,7 +1,10 @@
 // SheetShell — the 460px right side sheet, mirroring the Doop `SheetShell`
 // (cvsmk9ccyo). Visuals in the Doop-port CSS in index.css. Escape closes.
+import { motion } from "motion/react";
 import { useEffect } from "react";
 import type { ReactNode } from "react";
+
+import { SLIDE_SPRING } from "./motion";
 
 interface SheetShellProps {
   readonly children: ReactNode;
@@ -29,7 +32,13 @@ export const SheetShell = ({
   }, [onClose]);
 
   return (
-    <div className="bshell app-no-drag">
+    <motion.div
+      animate={{ x: 0 }}
+      className="bshell app-no-drag"
+      exit={{ x: "100%" }}
+      initial={{ x: "100%" }}
+      transition={SLIDE_SPRING}
+    >
       <div className="bhead">
         <h2>{title}</h2>
         <button
@@ -55,6 +64,6 @@ export const SheetShell = ({
       </div>
       <div className="bbody">{children}</div>
       <div className="bfoot">{footer}</div>
-    </div>
+    </motion.div>
   );
 };

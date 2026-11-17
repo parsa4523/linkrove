@@ -134,6 +134,18 @@ html.vibrancy main {
   opacity: 0;
 }
 
+/* Complements MotionConfig reducedMotion="user" by zeroing the CSS-owned
+ * transitions too: card shadow, action reveals, shimmer skeletons. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
 /* Slim, theme-aware scrollbars for the scrollable panes. */
 * {
   scrollbar-width: thin;
@@ -162,9 +174,7 @@ html.vibrancy main {
   border-radius: 10px;
   padding: 9px 15px;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
-  transition:
-    filter 0.12s ease,
-    transform 0.12s ease;
+  transition: filter 0.12s ease;
 }
 .btn > svg {
   width: 14px;
@@ -221,9 +231,6 @@ html.vibrancy main {
 }
 .btn[data-variant="soft"]:hover {
   background: color-mix(in srgb, var(--color-surface) 80%, var(--color-ink));
-}
-.btn:active {
-  transform: translateY(1px);
 }
 .btn[data-variant="accent"]:active,
 .btn[data-variant="ink"]:active,
@@ -551,12 +558,9 @@ html.vibrancy main {
  * ⌘K palette — Doop port (PaletteRow, PaletteCmd + the palette card from the
  * Command-palette frame). Rows key off cmdk's data-selected attribute.
  */
+/* Placement (positioning + centering) is owned by the motion wrapper in
+ * command-palette.tsx; this class keeps only the card's visual styling. */
 .palette {
-  z-index: 1;
-  position: absolute;
-  top: 96px;
-  left: 50%;
-  transform: translateX(-50%);
   width: min(560px, 90vw);
   background: var(--color-surface);
   border: 1px solid var(--color-line);

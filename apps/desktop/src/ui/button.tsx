@@ -1,7 +1,10 @@
 // The app's only button — mirrors the Doop `Button` component (cqqh07bgtq):
 // variant accent|ink|ghost|soft|danger × shape rounded|pill × size sm|md|lg|xl.
 // Visuals live in the .btn rules in index.css so the two stay in lockstep.
+import { motion } from "motion/react";
 import type { ReactNode } from "react";
+
+import { PRESS_SPRING } from "./motion";
 
 export type ButtonVariant = "accent" | "ink" | "ghost" | "soft" | "danger";
 export type ButtonShape = "rounded" | "pill";
@@ -32,7 +35,7 @@ export const Button = ({
   type = "button",
   variant = "accent",
 }: ButtonProps) => (
-  <button
+  <motion.button
     className={
       className === undefined
         ? "btn app-no-drag"
@@ -43,10 +46,12 @@ export const Button = ({
     data-variant={variant}
     disabled={disabled}
     onClick={onClick}
+    transition={PRESS_SPRING}
     type={type}
+    whileTap={{ scale: 0.97, y: 1 }}
   >
     {icon}
     <span>{children}</span>
     {trailing}
-  </button>
+  </motion.button>
 );

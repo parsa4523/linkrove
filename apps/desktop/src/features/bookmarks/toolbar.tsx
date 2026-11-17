@@ -1,7 +1,9 @@
 // Toolbar: the design's panel header — view title, count pill, active-tag
 // chip, sort dropdown, grid/list segmented control and the accent New button.
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
+import { POP_SPRING } from "../../ui/motion";
 import {
   ChevronDownGlyph,
   GridIconGlyph,
@@ -102,56 +104,80 @@ export const Toolbar = ({
           {SORT_LABELS[sortMode]}
           <ChevronDownGlyph />
         </button>
-        {sortOpen ? (
-          <div className="border-line bg-surface shadow-float absolute top-10 right-0 z-20 w-44 rounded-2xl border p-1.5">
-            {SORT_ORDER.map((mode) => (
-              <button
-                className={`rounded-row flex w-full items-center px-2.5 py-1.5 text-left text-[13px] ${
-                  mode === sortMode
-                    ? "bg-accent-soft text-accent font-medium"
-                    : "text-ink-2 hover:bg-ink/5"
-                }`}
-                key={mode}
-                onClick={() => {
-                  onSortMode(mode);
-                  setSortOpen(false);
-                }}
-                type="button"
-              >
-                {SORT_LABELS[mode]}
-              </button>
-            ))}
-          </div>
-        ) : null}
+        <AnimatePresence>
+          {sortOpen ? (
+            <motion.div
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              className="border-line bg-surface shadow-float absolute top-10 right-0 z-20 w-44 rounded-2xl border p-1.5"
+              exit={{ opacity: 0, scale: 0.97, y: -4 }}
+              initial={{ opacity: 0, scale: 0.96, y: -4 }}
+              key="sort-menu"
+              style={{ transformOrigin: "top right" }}
+              transition={POP_SPRING}
+            >
+              {SORT_ORDER.map((mode) => (
+                <button
+                  className={`rounded-row flex w-full items-center px-2.5 py-1.5 text-left text-[13px] ${
+                    mode === sortMode
+                      ? "bg-accent-soft text-accent font-medium"
+                      : "text-ink-2 hover:bg-ink/5"
+                  }`}
+                  key={mode}
+                  onClick={() => {
+                    onSortMode(mode);
+                    setSortOpen(false);
+                  }}
+                  type="button"
+                >
+                  {SORT_LABELS[mode]}
+                </button>
+              ))}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
       <div className="border-line app-no-drag bg-surface flex items-center rounded-full border p-[3px]">
         <button
           aria-label="Grid view"
-          className={`flex size-[30px] items-center justify-center rounded-full ${
-            viewMode === "grid"
-              ? "bg-accent-soft text-accent"
-              : "text-ink-2 hover:bg-ink/5"
+          className={`relative flex size-[30px] items-center justify-center overflow-visible rounded-full ${
+            viewMode === "grid" ? "text-accent" : "text-ink-2 hover:bg-ink/5"
           }`}
           onClick={() => {
             onViewMode("grid");
           }}
           type="button"
         >
-          <GridIconGlyph className="size-4" />
+          {viewMode === "grid" ? (
+            <motion.span
+              className="bg-accent-soft absolute inset-0 rounded-full"
+              layoutId="view-mode-pill"
+              transition={POP_SPRING}
+            />
+          ) : null}
+          <span className="relative z-10">
+            <GridIconGlyph className="size-4" />
+          </span>
         </button>
         <button
           aria-label="List view"
-          className={`flex size-[30px] items-center justify-center rounded-full ${
-            viewMode === "list"
-              ? "bg-accent-soft text-accent"
-              : "text-ink-2 hover:bg-ink/5"
+          className={`relative flex size-[30px] items-center justify-center overflow-visible rounded-full ${
+            viewMode === "list" ? "text-accent" : "text-ink-2 hover:bg-ink/5"
           }`}
           onClick={() => {
             onViewMode("list");
           }}
           type="button"
         >
-          <ListIconGlyph className="size-4" />
+          {viewMode === "list" ? (
+            <motion.span
+              className="bg-accent-soft absolute inset-0 rounded-full"
+              layoutId="view-mode-pill"
+              transition={POP_SPRING}
+            />
+          ) : null}
+          <span className="relative z-10">
+            <ListIconGlyph className="size-4" />
+          </span>
         </button>
       </div>
       <button

@@ -11,6 +11,7 @@ import {
   sources as sourceQueries,
   tags as tagQueries,
 } from "@bookmark/schema/queries";
+import { MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
@@ -571,135 +572,137 @@ export default function App() {
   };
 
   return (
-    <div className="text-ink flex h-screen min-w-0">
-      <BookmarkDndContext onMoveNode={moveNode} onReorder={reorder}>
-        <Sidebar
-          activeCollectionId={currentCollectionId}
-          activeTagId={activeTagId}
-          activeView={libraryView}
-          counts={counts}
-          deviceName={deviceName}
-          collections={collections}
-          onCreateCollection={createCollection}
-          onDeleteTag={deleteTag}
-          onOpenPalette={() => {
-            setPaletteOpen(true);
+    <MotionConfig reducedMotion="user">
+      <div className="text-ink flex h-screen min-w-0">
+        <BookmarkDndContext onMoveNode={moveNode} onReorder={reorder}>
+          <Sidebar
+            activeCollectionId={currentCollectionId}
+            activeTagId={activeTagId}
+            activeView={libraryView}
+            counts={counts}
+            deviceName={deviceName}
+            collections={collections}
+            onCreateCollection={createCollection}
+            onDeleteTag={deleteTag}
+            onOpenPalette={() => {
+              setPaletteOpen(true);
+            }}
+            onOpenSettings={() => {
+              setMainView("settings");
+            }}
+            onRenameCollection={renameCollection}
+            onRenameTag={renameTag}
+            onSelectCollection={selectCollection}
+            onSelectTag={selectTag}
+            onSelectView={selectView}
+            sourceRows={sourceRows}
+            tagRows={tagRows}
+          />
+          <main className="bg-canvas flex min-w-0 flex-1 flex-col pt-2 pr-2 pb-2">
+            <div className="border-line bg-surface shadow-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
+              {mainView === "bookmarks" ? (
+                <>
+                  <Toolbar
+                    countLabel={rows.length.toLocaleString()}
+                    onClearTag={
+                      activeTag === null
+                        ? undefined
+                        : () => {
+                            setActiveTagId(null);
+                          }
+                    }
+                    onCreate={() => {
+                      setSheet({ mode: "add" });
+                    }}
+                    onSortMode={(mode) => {
+                      setPrefs((previous) => ({
+                        ...previous,
+                        sortMode: mode,
+                      }));
+                    }}
+                    onViewMode={(mode) => {
+                      setPrefs((previous) => ({
+                        ...previous,
+                        viewMode: mode,
+                      }));
+                    }}
+                    sortMode={sortMode}
+                    tagName={activeTag?.name ?? null}
+                    title={title}
+                    viewMode={viewMode}
+                  />
+                  {viewMode === "list" ? (
+                    <ListView {...listProps} />
+                  ) : (
+                    <BookmarkGrid {...gridProps} />
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="border-line app-drag flex h-[60px] shrink-0 items-center border-b px-4.5">
+                    <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
+                      Settings
+                    </h1>
+                  </div>
+                  <div className="app-no-drag flex flex-col gap-8 overflow-auto p-6">
+                    <SourcesPanel />
+                    <SyncPanel />
+                    <AppearancePanel />
+                    <section className="flex flex-col gap-2">
+                      <h2 className="font-display text-ink text-sm font-semibold">
+                        Browsers
+                      </h2>
+                      <Button
+                        className="w-fit"
+                        onClick={reconcileAll}
+                        shape="pill"
+                        size="sm"
+                        variant="accent"
+                      >
+                        Sync library to browsers
+                      </Button>
+                      <p className="text-ink-faint text-[11px]">
+                        Pushes the local library into every connected extension
+                        (creates missing bookmarks, updates changed ones).
+                      </p>
+                    </section>
+                  </div>
+                </>
+              )}
+            </div>
+          </main>
+        </BookmarkDndContext>
+        <BookmarkSheet
+          currentCollectionId={currentCollectionId}
+          onClose={() => {
+            setSheet(null);
           }}
+          onCommitEdit={commitEdit}
+          onMove={moveNode}
+          onTrash={trashNode}
+          request={sheet}
+        />
+        <CommandPalette
+          onCreateBookmark={() => {
+            setSheet({ mode: "add" });
+          }}
+          onCreateCollection={() => {
+            createCollection(null, "New collection");
+          }}
+          onOpenChange={setPaletteOpen}
           onOpenSettings={() => {
             setMainView("settings");
           }}
-          onRenameCollection={renameCollection}
-          onRenameTag={renameTag}
-          onSelectCollection={selectCollection}
-          onSelectTag={selectTag}
-          onSelectView={selectView}
-          sourceRows={sourceRows}
-          tagRows={tagRows}
+          onToggleView={() => {
+            setPrefs((previous) => ({
+              ...previous,
+              viewMode:
+                (previous.viewMode ?? "grid") === "grid" ? "list" : "grid",
+            }));
+          }}
+          open={paletteOpen}
         />
-        <main className="bg-canvas flex min-w-0 flex-1 flex-col pt-2 pr-2 pb-2">
-          <div className="border-line bg-surface shadow-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
-            {mainView === "bookmarks" ? (
-              <>
-                <Toolbar
-                  countLabel={rows.length.toLocaleString()}
-                  onClearTag={
-                    activeTag === null
-                      ? undefined
-                      : () => {
-                          setActiveTagId(null);
-                        }
-                  }
-                  onCreate={() => {
-                    setSheet({ mode: "add" });
-                  }}
-                  onSortMode={(mode) => {
-                    setPrefs((previous) => ({
-                      ...previous,
-                      sortMode: mode,
-                    }));
-                  }}
-                  onViewMode={(mode) => {
-                    setPrefs((previous) => ({
-                      ...previous,
-                      viewMode: mode,
-                    }));
-                  }}
-                  sortMode={sortMode}
-                  tagName={activeTag?.name ?? null}
-                  title={title}
-                  viewMode={viewMode}
-                />
-                {viewMode === "list" ? (
-                  <ListView {...listProps} />
-                ) : (
-                  <BookmarkGrid {...gridProps} />
-                )}
-              </>
-            ) : (
-              <>
-                <div className="border-line app-drag flex h-[60px] shrink-0 items-center border-b px-4.5">
-                  <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
-                    Settings
-                  </h1>
-                </div>
-                <div className="app-no-drag flex flex-col gap-8 overflow-auto p-6">
-                  <SourcesPanel />
-                  <SyncPanel />
-                  <AppearancePanel />
-                  <section className="flex flex-col gap-2">
-                    <h2 className="font-display text-ink text-sm font-semibold">
-                      Browsers
-                    </h2>
-                    <Button
-                      className="w-fit"
-                      onClick={reconcileAll}
-                      shape="pill"
-                      size="sm"
-                      variant="accent"
-                    >
-                      Sync library to browsers
-                    </Button>
-                    <p className="text-ink-faint text-[11px]">
-                      Pushes the local library into every connected extension
-                      (creates missing bookmarks, updates changed ones).
-                    </p>
-                  </section>
-                </div>
-              </>
-            )}
-          </div>
-        </main>
-      </BookmarkDndContext>
-      <BookmarkSheet
-        currentCollectionId={currentCollectionId}
-        onClose={() => {
-          setSheet(null);
-        }}
-        onCommitEdit={commitEdit}
-        onMove={moveNode}
-        onTrash={trashNode}
-        request={sheet}
-      />
-      <CommandPalette
-        onCreateBookmark={() => {
-          setSheet({ mode: "add" });
-        }}
-        onCreateCollection={() => {
-          createCollection(null, "New collection");
-        }}
-        onOpenChange={setPaletteOpen}
-        onOpenSettings={() => {
-          setMainView("settings");
-        }}
-        onToggleView={() => {
-          setPrefs((previous) => ({
-            ...previous,
-            viewMode:
-              (previous.viewMode ?? "grid") === "grid" ? "list" : "grid",
-          }));
-        }}
-        open={paletteOpen}
-      />
-    </div>
+      </div>
+    </MotionConfig>
   );
 }
