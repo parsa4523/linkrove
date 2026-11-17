@@ -73,3 +73,6 @@ apps/relay/relay-data/
 
 # Desktop verification evidence (verify-desktop skill)
 apps/desktop/artifacts/
+
+# Agent scratch workspace (issues, throwaway prototypes)
+.scratch/
