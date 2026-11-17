@@ -18,11 +18,14 @@ export const useCardHeights = (): CardHeights => {
   const idByElement = useRef(new Map<Element, string>());
   const elementById = useRef(new Map<string, Element>());
   const callbacks = useRef(new Map<string, Ref<HTMLDivElement>>());
-  // Lazy init (not in an effect): slot refs attach before effects run, so
-  // the observer must exist by then.
   const observerRef = useRef<ResizeObserver | null>(null);
-  if (observerRef.current === null) {
-    observerRef.current = new ResizeObserver((entries) => {
+
+  // The observer lives in an effect (not render-body lazy init): StrictMode's
+  // simulated unmount nulls it and refs never re-attach, so a render-time
+  // observer stays dead after the first commit (measured live 2026-11-17).
+  // The effect re-subscribes on the StrictMode re-run.
+  useEffect(() => {
+    const observer = new ResizeObserver((entries) => {
       setHeights((previous) => {
         const next = new Map(previous);
         let changed = false;
@@ -43,14 +46,15 @@ export const useCardHeights = (): CardHeights => {
         return changed ? next : previous;
       });
     });
-  }
-  useEffect(
-    () => () => {
-      observerRef.current?.disconnect();
+    for (const element of elementById.current.values()) {
+      observer.observe(element);
+    }
+    observerRef.current = observer;
+    return () => {
+      observer.disconnect();
       observerRef.current = null;
-    },
-    []
-  );
+    };
+  }, []);
 
   // Stable per-id callbacks: a fresh closure per render would re-run
   // React's detach/attach cycle every time and re-fire the observer.

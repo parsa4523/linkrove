@@ -13,7 +13,7 @@ import type { SiteInfo } from "./site-detect";
 import { usePageMetadata } from "./use-page-metadata";
 
 const CARD_CLASS =
-  "group relative block rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow,transform] duration-200 hover:-translate-y-px hover:shadow-float";
+  "group relative block overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow,transform] duration-200 hover:-translate-y-px hover:shadow-float";
 
 const TRASHED_CLASS = " opacity-60 saturate-50";
 
