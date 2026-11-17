@@ -1,0 +1,175 @@
+import type { PageMetadata } from "@bookmark/extension-protocol";
+// CoverResolver tests: fakes for store/manager/metadata; the oEmbed leg
+// stubs global fetch. Verifies page_cover-first, candidate precedence
+// (youtube thumb → spotify oembed → og:image), pinning, and typed misses.
+import type {
+  CaptureLookup,
+  CaptureStoreService,
+  PageCoverHit,
+} from "@bookmark/server-core/capture-store";
+import { Effect } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { CaptureManager, CaptureRequest } from "./capture-manager";
+import { makeCoverResolver } from "./cover-resolver";
+
+const PAGE_URL = "https://example.com/watch?v=abc";
+const THUMB_URL = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
+const OG_IMAGE_URL = "https://cdn.example.com/og.png";
+const COVER_REF = `capture://b/${"d".repeat(64)}.png`;
+const NOW = 1_700_000_000_000;
+
+const makeFakes = () => {
+  const captures: CaptureRequest[] = [];
+  const fails: { kind: string; reason: string; remoteUrl: string }[] = [];
+  const manager: CaptureManager = {
+    capture: (request) => {
+      captures.push(request);
+      return Promise.resolve(COVER_REF);
+    },
+    fail: (args) => {
+      fails.push(args);
+      return Promise.resolve();
+    },
+  };
+  return { captures, fails, manager };
+};
+
+const makeFakeStore = () => {
+  const pins: {
+    contentHash: string;
+    pageUrl: string;
+    remoteUrl: string;
+    source: string;
+  }[] = [];
+  const pageCovers = new Map<string, PageCoverHit>();
+  const rows = new Map<string, CaptureLookup>();
+  const service: CaptureStoreService = {
+    fail: () => Effect.sync(() => {}),
+    get: (remoteUrl) => Effect.sync(() => rows.get(remoteUrl) ?? null),
+    getPageCover: (pageUrl) =>
+      Effect.sync(() => pageCovers.get(pageUrl) ?? null),
+    putPageCover: (args) =>
+      Effect.sync(() => {
+        pageCovers.set(args.pageUrl, {
+          pageUrl: args.pageUrl,
+          ref: COVER_REF,
+          source: args.source,
+        });
+        pins.push({
+          contentHash: args.contentHash,
+          pageUrl: args.pageUrl,
+          remoteUrl: args.remoteUrl,
+          source: args.source,
+        });
+      }),
+    save: () => Effect.sync(() => COVER_REF),
+  };
+  return { pageCovers, pins, rows, service };
+};
+
+const makeResolver = (
+  store: CaptureStoreService,
+  manager: CaptureManager,
+  metadata: (pageUrl: string) => Promise<PageMetadata | null> = () =>
+    Promise.resolve(null)
+) =>
+  makeCoverResolver({
+    log: () => {},
+    manager,
+    metadata,
+    now: () => NOW,
+    run: Effect.runPromise,
+    store,
+  });
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("makeCoverResolver", () => {
+  it("returns null for non-web page urls", async () => {
+    const { captures, manager } = makeFakes();
+    const { service } = makeFakeStore();
+    const resolver = makeResolver(service, manager);
+    const result = await resolver.resolveCover("data:text/html,hi");
+    expect(result).toBeNull();
+    expect(captures).toHaveLength(0);
+  });
+
+  it("serves a page_cover hit without any capture work", async () => {
+    const { captures, manager } = makeFakes();
+    const { pageCovers, pins, service } = makeFakeStore();
+    pageCovers.set(PAGE_URL, {
+      pageUrl: PAGE_URL,
+      ref: COVER_REF,
+      source: "youtube",
+    });
+    const resolver = makeResolver(service, manager);
+    const result = await resolver.resolveCover(PAGE_URL);
+    expect(result).toEqual({ ref: COVER_REF, source: "youtube" });
+    expect(captures).toHaveLength(0);
+    expect(pins).toHaveLength(0);
+  });
+
+  it("youtube pages capture the derived thumb and pin page_cover", async () => {
+    const YT_URL = "https://www.youtube.com/watch?v=abc";
+    const { captures, manager } = makeFakes();
+    const { pins, service } = makeFakeStore();
+    const resolver = makeResolver(service, manager);
+    const result = await resolver.resolveCover(YT_URL);
+    expect(captures[0]?.remoteUrl).toBe(THUMB_URL);
+    expect(pins[0]).toEqual({
+      contentHash: "d".repeat(64),
+      pageUrl: YT_URL,
+      remoteUrl: THUMB_URL,
+      source: "youtube",
+    });
+    expect(result).toEqual({ ref: COVER_REF, source: "youtube" });
+  });
+
+  it("spotify pages resolve the oembed thumbnail and pin source spotify", async () => {
+    const SPOTIFY_URL = "https://open.spotify.com/track/xyz";
+    const OE_URL = "https://open.spotify.com/oembed?url=xyz";
+    vi.stubGlobal("fetch", (): Response =>
+      Response.json({ thumbnail_url: OG_IMAGE_URL })
+    );
+    const { captures, manager } = makeFakes();
+    const { pins, service } = makeFakeStore();
+    const resolver = makeResolver(service, manager);
+    const result = await resolver.resolveCover(SPOTIFY_URL);
+    expect(captures[0]?.remoteUrl).toBe(OG_IMAGE_URL);
+    expect(pins[0]?.source).toBe("spotify");
+    expect(result).toEqual({ ref: COVER_REF, source: "spotify" });
+    void OE_URL;
+  });
+
+  it("oembed misses record no-source and fall through to metadata", async () => {
+    vi.stubGlobal("fetch", (): Response => Response.json({ title: "Track" }));
+    const SPOTIFY_URL = "https://open.spotify.com/track/noimg";
+    const { captures, fails, manager } = makeFakes();
+    const { service } = makeFakeStore();
+    const metadataCalls: string[] = [];
+    const resolver = makeResolver(service, manager, (pageUrl) => {
+      metadataCalls.push(pageUrl);
+      return Promise.resolve({
+        description: null,
+        image: OG_IMAGE_URL,
+        logo: null,
+        title: null,
+      });
+    });
+    const result = await resolver.resolveCover(SPOTIFY_URL);
+    expect(fails[0]?.reason).toBe("no-source");
+    expect(captures[0]?.remoteUrl).toBe(OG_IMAGE_URL);
+    expect(result).toEqual({ ref: COVER_REF, source: "opengraph" });
+  });
+
+  it("returns null when every candidate misses", async () => {
+    const { manager } = makeFakes();
+    const { service } = makeFakeStore();
+    const resolver = makeResolver(service, manager);
+    const result = await resolver.resolveCover("https://plain.example.com/p");
+    expect(result).toBeNull();
+  });
+});

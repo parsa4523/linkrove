@@ -3,9 +3,23 @@ import path from "node:path";
 
 import { makeAppLive } from "@bookmark/server-core/layers";
 import { ManagedRuntime } from "effect";
-import { app, dialog } from "electron";
+import { app, dialog, protocol } from "electron";
 
 import { bootstrap, showMainWindow } from "./lifecycle";
+
+// Must run before app ready: without `standard: true` Chromium does not
+// split host/path on capture:// URLs and the ref shape is dubious.
+protocol.registerSchemesAsPrivileged([
+  {
+    privileges: {
+      secure: true,
+      standard: true,
+      stream: true,
+      supportFetchAPI: true,
+    },
+    scheme: "capture",
+  },
+]);
 
 const __dirname = import.meta.dirname;
 

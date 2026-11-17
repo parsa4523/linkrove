@@ -4,12 +4,9 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import {
-  ActuatorBatch,
-  SensorBatchAck,
-  EMPTY_PAGE_METADATA,
-} from "@bookmark/extension-protocol";
+import { ActuatorBatch, SensorBatchAck } from "@bookmark/extension-protocol";
 import type { PageMetadata } from "@bookmark/extension-protocol";
+import { CaptureStore } from "@bookmark/server-core/capture-store";
 import { Config } from "@bookmark/server-core/config";
 import { ExtensionGateway } from "@bookmark/server-core/extension-gateway";
 import type {
@@ -25,7 +22,7 @@ import type {
 import type { AppServices } from "@bookmark/server-core/layers";
 import { Logger } from "@bookmark/server-core/logger";
 import { SqlClient } from "@bookmark/server-core/sql";
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 import type { ManagedRuntime } from "effect";
 import {
   BrowserWindow,
@@ -39,7 +36,11 @@ import {
 } from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
 
-import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
+import { fetchImageBytes } from "./capture-fetch";
+import { makeCaptureManager } from "./capture-manager";
+import { registerCapturesIpc } from "./captures-ipc";
+import { makeCoverResolver, metadataForUrl } from "./cover-resolver";
+import { isWebUrl } from "./page-metadata";
 
 const CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
@@ -75,6 +76,7 @@ const sendToAllWindows = (channel: string, payload: unknown): void => {
 };
 
 interface LifecycleDeps {
+  readonly captureStore: CaptureStore["Service"];
   readonly config: Config["Service"];
   readonly gateway: ExtensionGateway["Service"];
   readonly hostSync: HostSyncServer["Service"];
@@ -250,7 +252,32 @@ export const createTray = (deps: TrayDeps): void => {
 };
 
 const registerIpcHandlers = (deps: LifecycleDeps): void => {
-  const { config, gateway, ingest, runtime, sql } = deps;
+  const { captureStore, config, gateway, ingest, runtime, sql } = deps;
+  const captureManager = makeCaptureManager({
+    fetchBytes: fetchImageBytes,
+    log: (message) => {
+      void runtime.runPromise(Effect.logWarning(message));
+    },
+    now: Date.now,
+    run: runtime.runPromise,
+    semaphore: Semaphore.makeUnsafe(4),
+    store: captureStore,
+  });
+  const resolver = makeCoverResolver({
+    log: (message) => {
+      void runtime.runPromise(Effect.logWarning(message));
+    },
+    manager: captureManager,
+    metadata: metadataForUrl(runtime, sql),
+    now: Date.now,
+    run: runtime.runPromise,
+    store: captureStore,
+  });
+  registerCapturesIpc({
+    capturesDir: config.paths.capturesDir,
+    manager: captureManager,
+    resolver,
+  });
 
   ipcMain.handle(CHANNELS.getConfig, () =>
     runtime.runPromise(
@@ -275,48 +302,18 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
   // Full page metadata for a bookmark URL (title/description/image/logo),
   // persisted in relay.db's page_metadata cache (7-day TTL); null only on
   // invalid input. Fetches happen in the main process (renderer fetches are
-  // CORS-bound). SQLite errors degrade to fetch-without-persistence.
+  // CORS-bound). SQLite errors degrade to fetch-without-persistence. After a
+  // valid page resolves, a detached resolveCover kick warms page_cover (the
+  // capture manager's in-flight map collapses it with the card's own ask).
   ipcMain.handle(CHANNELS.fetchPageMetadata, (_event, payload: unknown) => {
+    const fetchMetadata = metadataForUrl(runtime, sql);
     const run = async (): Promise<PageMetadata | null> => {
       if (typeof payload !== "string" || !isWebUrl(payload)) {
         return null;
       }
-      const nowMs = Date.now();
-      try {
-        const cached = await runtime.runPromise(
-          sql.pageMetadataGet(payload, nowMs)
-        );
-        if (cached !== null) {
-          return {
-            description: cached.description,
-            image: cached.image,
-            logo: cached.logo,
-            title: cached.title,
-          };
-        }
-        const html = await fetchPageHtml(payload);
-        const metadata =
-          html === null
-            ? EMPTY_PAGE_METADATA
-            : await extractPageMetadata(payload, html);
-        await runtime.runPromise(sql.pageMetadataSet(payload, metadata, nowMs));
-        return metadata;
-      } catch (error) {
-        // Cache errors must not reject the IPC promise — fetch wins over
-        // persistence; the next call retries the write.
-        void runtime.runPromise(
-          Effect.logWarning(
-            "page metadata cache failed; fetching without persistence",
-            {
-              cause: String(error),
-            }
-          )
-        );
-        const html = await fetchPageHtml(payload);
-        return html === null
-          ? EMPTY_PAGE_METADATA
-          : await extractPageMetadata(payload, html);
-      }
+      const metadata = await fetchMetadata(payload);
+      void resolver.resolveCover(payload);
+      return metadata;
     };
     return run();
   });
@@ -381,6 +378,7 @@ export const bootstrap = (
   runtime: ManagedRuntime.ManagedRuntime<AppServices, never>
 ): Effect.Effect<void, GatewayError | IngestWatchError, AppServices> =>
   Effect.gen(function* bootstrapEffect() {
+    const captureStore = yield* CaptureStore;
     const config = yield* Config;
     const gateway = yield* ExtensionGateway;
     const ingest = yield* IngestWatch;
@@ -417,6 +415,7 @@ export const bootstrap = (
     yield* ingest.start();
 
     const deps: LifecycleDeps = {
+      captureStore,
       config,
       gateway,
       hostSync,

@@ -5,12 +5,12 @@
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 
+import { detectSite } from "../../../lib/site-detect";
+import type { SiteInfo } from "../../../lib/site-detect";
 import { HOVER_SPRING } from "../../../ui/motion";
 import { CardActions } from "./card-actions";
 import { SaveCard, isFresh } from "./save-card";
 import type { CardRow } from "./save-card";
-import { detectSite } from "./site-detect";
-import type { SiteInfo } from "./site-detect";
 import { usePageMetadata } from "./use-page-metadata";
 
 // Motion owns the transform (spring scale on hover); CSS keeps only the shadow.

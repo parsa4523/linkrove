@@ -1,0 +1,167 @@
+// Capture manager: single owner of the capture pipeline's throttling and
+// negative caching. Store-first, failure-TTL-second, fetch-last; every fetch
+// runs under a global Semaphore(4) and concurrent asks for one remote URL
+// share one in-flight promise. Rejections are values end to end — the
+// renderer hook session-caches nulls, the manager writes typed failure
+// rows, and nothing throws on paths the fetch layer can produce.
+import type {
+  CaptureKind,
+  CaptureLookup,
+  CaptureStoreService,
+  StoreableFailReason,
+} from "@bookmark/server-core/capture-store";
+import { Effect } from "effect";
+import type { Semaphore } from "effect";
+
+import type { ImageFetchResult } from "./capture-fetch";
+import { isWebUrl } from "./page-metadata";
+
+/** Synthesis-pinned cover byte cap (2 MiB). */
+export const COVER_BYTE_CAP = 2 * 1024 * 1024;
+
+/** Icon cap — favicons are tiny; an oversized icon stays 7d-negative. */
+export const ICON_BYTE_CAP = 1024 * 1024;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const TRANSIENT_TTL_MS = DAY_MS;
+const PERMANENT_TTL_MS = 7 * DAY_MS;
+
+const ttlForReason = (reason: string): number =>
+  reason === "timeout" || reason === "unreachable"
+    ? TRANSIENT_TTL_MS
+    : PERMANENT_TTL_MS;
+
+/** True while a failure row still suppresses refetching (shared policy). */
+export const isFailureFresh = (lookup: CaptureLookup, nowMs: number): boolean =>
+  lookup._tag === "failed" &&
+  nowMs - lookup.failedAt < ttlForReason(lookup.reason);
+
+export interface CaptureRequest {
+  readonly byteCap: number;
+  readonly kind: CaptureKind;
+  readonly remoteUrl: string;
+}
+
+export interface CaptureManager {
+  /** ref | null; null is negative-cached per reason TTL. */
+  readonly capture: (request: CaptureRequest) => Promise<string | null>;
+  /** Resolver-level candidate failure (e.g. oEmbed had no thumbnail). */
+  readonly fail: (args: {
+    readonly kind: CaptureKind;
+    readonly reason: StoreableFailReason;
+    readonly remoteUrl: string;
+  }) => Promise<void>;
+}
+
+export interface CaptureManagerDeps {
+  readonly fetchBytes: (
+    remoteUrl: string,
+    byteCap: number
+  ) => Promise<ImageFetchResult>;
+  readonly log: (message: string) => void;
+  readonly now: () => number;
+  readonly run: <A>(effect: Effect.Effect<A, unknown>) => Promise<A>;
+  readonly semaphore: Semaphore.Semaphore;
+  readonly store: CaptureStoreService;
+}
+
+export const makeCaptureManager = (
+  deps: CaptureManagerDeps
+): CaptureManager => {
+  const inFlight = new Map<string, Promise<string | null>>();
+  const { fetchBytes, log, now, run, semaphore, store } = deps;
+
+  const readStore = async (
+    remoteUrl: string
+  ): Promise<CaptureLookup | null> => {
+    try {
+      return await run(store.get(remoteUrl));
+    } catch (error) {
+      log(
+        `capture store read failed; fetching without persistence (${String(error)})`
+      );
+      return null;
+    }
+  };
+
+  const writeFailure = async (
+    kind: CaptureKind,
+    reason: StoreableFailReason,
+    remoteUrl: string
+  ): Promise<void> => {
+    try {
+      await run(store.fail({ kind, nowMs: now(), reason, remoteUrl }));
+    } catch (error) {
+      log(`capture failure row write failed (${String(error)})`);
+    }
+  };
+
+  const runFetch = (
+    remoteUrl: string,
+    byteCap: number
+  ): Promise<ImageFetchResult> =>
+    run(
+      semaphore.withPermits(1)(
+        Effect.promise(() => fetchBytes(remoteUrl, byteCap))
+      )
+    );
+
+  return {
+    capture: (request) => {
+      const { byteCap, kind, remoteUrl } = request;
+      if (!isWebUrl(remoteUrl)) {
+        log(`rejected capture url (caller bug): ${remoteUrl}`);
+        return Promise.resolve(null);
+      }
+      const pending = inFlight.get(remoteUrl);
+      if (pending !== undefined) {
+        return pending;
+      }
+      const promise = (async () => {
+        try {
+          const lookup = await readStore(remoteUrl);
+          if (lookup?._tag === "captured") {
+            return lookup.ref;
+          }
+          if (lookup?._tag === "failed") {
+            const fresh = isFailureFresh(lookup, now());
+            if (fresh) {
+              return null;
+            }
+          }
+          const result = await runFetch(remoteUrl, byteCap);
+          if (result._tag === "ok") {
+            const ref = await run(
+              store.save({
+                bytes: result.bytes,
+                kind,
+                mime: result.mime,
+                nowMs: now(),
+                remoteUrl,
+              })
+            );
+            return ref;
+          }
+          if (
+            result._tag === "not-image" ||
+            result._tag === "oversized" ||
+            result._tag === "timeout" ||
+            result._tag === "unreachable"
+          ) {
+            await writeFailure(kind, result._tag, remoteUrl);
+          }
+          return null;
+        } catch (error) {
+          log(`capture failed without a typed reason (${String(error)})`);
+          return null;
+        } finally {
+          inFlight.delete(remoteUrl);
+        }
+      })();
+      inFlight.set(remoteUrl, promise);
+      return promise;
+    },
+
+    fail: (args) => writeFailure(args.kind, args.reason, args.remoteUrl),
+  };
+};

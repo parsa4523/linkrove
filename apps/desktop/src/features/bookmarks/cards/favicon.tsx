@@ -4,7 +4,7 @@
 // from the favicon CDN are retried twice before falling back.
 import { useEffect, useState } from "react";
 
-import { faviconUrlFor, hueOf } from "./site-detect";
+import { faviconUrlFor, hueOf } from "../../../lib/site-detect";
 
 const MAX_FAVICON_ATTEMPTS = 2;
 const FAVICON_RETRY_DELAY_MS = 1500;

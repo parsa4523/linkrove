@@ -1,9 +1,9 @@
+// ListRow: single-line bookmark row for the list view (favicon, title,
+// collection-tone meta, hover star/trash; trashed shows restore).
+import { detectSite } from "../../lib/site-detect";
 import { Favicon } from "./cards/favicon";
 import { savedLabelOf } from "./cards/save-card";
 import type { CardRow } from "./cards/save-card";
-// ListRow: single-line bookmark row for the list view (favicon, title,
-// collection-tone meta, hover star/trash; trashed shows restore).
-import { detectSite } from "./cards/site-detect";
 
 interface ListRowProps {
   readonly collectionName: string;

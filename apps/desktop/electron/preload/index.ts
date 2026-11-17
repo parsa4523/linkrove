@@ -153,9 +153,17 @@ export interface PageMetadata {
   readonly title: string | null;
 }
 
+/** Mirrors ResolvedCover from electron/main/cover-resolver (preload stays
+ * dependency-free; keep in lockstep). */
+export interface ResolvedCover {
+  readonly ref: string;
+  readonly source: "opengraph" | "spotify" | "youtube";
+}
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkPreload {
+  readonly captureImage: (remoteUrl: string) => Promise<string | null>;
   readonly fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   readonly getConfig: () => Promise<BookmarkConfigInfo>;
   readonly onExtensionStatus: (
@@ -169,6 +177,7 @@ export interface BookmarkPreload {
     handler: (snapshot: SourceSnapshot) => void
   ) => Unsubscribe;
   readonly requestReingest: (sourceId: string) => Promise<void>;
+  readonly resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   readonly rotatePairingToken: () => Promise<string>;
   readonly sendActuatorBatch: (batch: ActuatorBatch) => Promise<void>;
   readonly sendSensorBatchAck: (ack: SensorBatchAck) => Promise<void>;
@@ -178,11 +187,13 @@ export interface BookmarkPreload {
 }
 
 const CHANNELS = {
+  captureImage: "bookmark:captureImage",
   extensionStatus: "bookmark:extensionStatus",
   fetchPageMetadata: "bookmark:fetchPageMetadata",
   getConfig: "bookmark:getConfig",
   opAck: "bookmark:opAck",
   requestReingest: "bookmark:requestReingest",
+  resolveCover: "bookmark:resolveCover",
   rotatePairingToken: "bookmark:rotatePairingToken",
   sendActuatorBatch: "bookmark:sendActuatorBatch",
   sendSensorBatchAck: "bookmark:sendSensorBatchAck",
@@ -205,6 +216,10 @@ const subscribe = <T>(
 };
 
 const api: BookmarkPreload = {
+  captureImage: (remoteUrl) =>
+    ipcRenderer.invoke(CHANNELS.captureImage, remoteUrl) as Promise<
+      string | null
+    >,
   fetchPageMetadata: (url) =>
     ipcRenderer.invoke(
       CHANNELS.fetchPageMetadata,
@@ -218,6 +233,11 @@ const api: BookmarkPreload = {
   onSourceSnapshot: (handler) => subscribe(CHANNELS.sourceSnapshot, handler),
   requestReingest: (sourceId) =>
     ipcRenderer.invoke(CHANNELS.requestReingest, sourceId) as Promise<void>,
+  resolveCover: (pageUrl) =>
+    ipcRenderer.invoke(
+      CHANNELS.resolveCover,
+      pageUrl
+    ) as Promise<ResolvedCover | null>,
   rotatePairingToken: () =>
     ipcRenderer.invoke(CHANNELS.rotatePairingToken) as Promise<string>,
   sendActuatorBatch: (batch) =>

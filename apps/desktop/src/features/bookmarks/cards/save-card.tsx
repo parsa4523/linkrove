@@ -4,8 +4,8 @@
 // plain (text-only, ink on surface). Identity lives in the bottom pill only.
 import { useEffect, useState } from "react";
 
+import { hueOf } from "../../../lib/site-detect";
 import { Favicon } from "./favicon";
-import { hueOf } from "./site-detect";
 
 export interface CardRow {
   readonly createdAt: Date | null;
