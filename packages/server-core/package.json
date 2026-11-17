@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./capture-store": "./src/capture-store.ts",
     "./config": "./src/config.ts",
     "./extension-gateway": "./src/extension-gateway.ts",
     "./host-sync-server": "./src/host-sync-server.ts",

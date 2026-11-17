@@ -7,6 +7,8 @@ import path from "node:path";
 
 import { Layer } from "effect";
 
+import { CaptureStoreLive } from "./capture-store.ts";
+import type { CaptureStore } from "./capture-store.ts";
 import { makeConfigLayer } from "./config.ts";
 import type { Config, ConfigLayerArgs } from "./config.ts";
 import type { ExtensionGateway } from "./extension-gateway.ts";
@@ -24,18 +26,21 @@ export type AppServices =
   | Config
   | Logger
   | SqlClient
+  | CaptureStore
   | ExtensionGateway
   | IngestWatch
   | HostSyncServer;
 
 const coreFromConfig = (
   configLayer: Layer.Layer<Config>
-): Layer.Layer<Config | Logger | SqlClient> =>
-  Layer.mergeAll(
+): Layer.Layer<Config | Logger | SqlClient | CaptureStore> => {
+  const core = Layer.mergeAll(
     configLayer,
     LoggerLive.pipe(Layer.provide(configLayer)),
     SqlClientLive.pipe(Layer.provide(configLayer))
   );
+  return Layer.mergeAll(core, CaptureStoreLive.pipe(Layer.provide(core)));
+};
 
 const defaultUserDataDir = (): string =>
   process.env.BOOKMARK_USER_DATA_DIR ?? path.join(homedir(), ".bookmark");

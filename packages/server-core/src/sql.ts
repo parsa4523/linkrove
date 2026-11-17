@@ -25,6 +25,26 @@ const PAGE_METADATA_SET_SQL =
   "INSERT INTO page_metadata (description, fetched_at, image, logo, title, url) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO UPDATE SET description = excluded.description, fetched_at = excluded.fetched_at, image = excluded.image, logo = excluded.logo, title = excluded.title";
 /** Rows older than this are cache misses (lazy expiry — upserts overwrite). */
 export const PAGE_METADATA_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const IMAGE_BLOB_TABLE_SQL =
+  "CREATE TABLE IF NOT EXISTS image_blob (content_hash TEXT PRIMARY KEY, mime TEXT NOT NULL, byte_size INTEGER NOT NULL, captured_at INTEGER NOT NULL)";
+const IMAGE_BLOB_GET_SQL =
+  "SELECT byte_size, captured_at, mime FROM image_blob WHERE content_hash = ?";
+const IMAGE_BLOB_SET_SQL =
+  "INSERT INTO image_blob (byte_size, captured_at, content_hash, mime) VALUES (?, ?, ?, ?) ON CONFLICT(content_hash) DO UPDATE SET byte_size = excluded.byte_size, captured_at = excluded.captured_at, mime = excluded.mime";
+const IMAGE_CAPTURE_TABLE_SQL =
+  "CREATE TABLE IF NOT EXISTS image_capture (remote_url TEXT PRIMARY KEY, kind TEXT NOT NULL, content_hash TEXT, mime TEXT, failed_reason TEXT, failed_at INTEGER, updated_at INTEGER NOT NULL)";
+const IMAGE_CAPTURE_GET_SQL =
+  "SELECT content_hash, failed_at, failed_reason, kind, mime, updated_at FROM image_capture WHERE remote_url = ?";
+const IMAGE_CAPTURE_SET_CAPTURED_SQL =
+  "INSERT INTO image_capture (content_hash, failed_at, failed_reason, kind, mime, remote_url, updated_at) VALUES (?, ?, NULL, ?, ?, ?, ?) ON CONFLICT(remote_url) DO UPDATE SET content_hash = excluded.content_hash, failed_at = NULL, failed_reason = NULL, kind = excluded.kind, mime = excluded.mime, updated_at = excluded.updated_at";
+const IMAGE_CAPTURE_SET_FAILED_SQL =
+  "INSERT INTO image_capture (content_hash, failed_at, failed_reason, kind, mime, remote_url, updated_at) VALUES (NULL, ?, ?, ?, NULL, ?, ?) ON CONFLICT(remote_url) DO UPDATE SET content_hash = NULL, failed_at = excluded.failed_at, failed_reason = excluded.failed_reason, kind = excluded.kind, mime = NULL, updated_at = excluded.updated_at";
+const PAGE_COVER_TABLE_SQL =
+  "CREATE TABLE IF NOT EXISTS page_cover (page_url TEXT PRIMARY KEY, remote_url TEXT NOT NULL, content_hash TEXT NOT NULL, source TEXT NOT NULL, updated_at INTEGER NOT NULL)";
+const PAGE_COVER_GET_SQL =
+  "SELECT content_hash, remote_url, source, updated_at FROM page_cover WHERE page_url = ?";
+const PAGE_COVER_SET_SQL =
+  "INSERT INTO page_cover (content_hash, page_url, remote_url, source, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(page_url) DO UPDATE SET content_hash = excluded.content_hash, remote_url = excluded.remote_url, source = excluded.source, updated_at = excluded.updated_at";
 const EMPTY_HEAD = -1;
 const HEAD_COLUMN = "head";
 
@@ -71,6 +91,33 @@ export interface PageMetadataRow {
   readonly image: string | null;
   readonly logo: string | null;
   readonly title: string | null;
+}
+
+/** One stored image's byte identity: hash → mime + size + first-capture time. */
+export interface ImageBlobRow {
+  readonly byteSize: number;
+  readonly capturedAt: number;
+  readonly contentHash: string;
+  readonly mime: string;
+}
+
+/** One capture attempt's state for a remote URL: success or typed failure. */
+export interface ImageCaptureRow {
+  readonly contentHash: string | null;
+  readonly failedAt: number | null;
+  readonly failedReason: string | null;
+  readonly kind: string;
+  readonly mime: string | null;
+  readonly updatedAt: number;
+}
+
+/** One page's winning cover capture (offline-relaunch path). */
+export interface PageCoverRow {
+  readonly contentHash: string;
+  readonly pageUrl: string;
+  readonly remoteUrl: string;
+  readonly source: string;
+  readonly updatedAt: number;
 }
 
 export class SqlError extends Schema.TaggedError<SqlError>()("SqlError", {
@@ -132,10 +179,39 @@ export interface SqliteCore {
     limit: number
   ) => RelayEventRow[];
   readonly head: (storeId: string) => number;
+  readonly imageBlobGet: (contentHash: string) => ImageBlobRow | null;
+  readonly imageBlobSet: (
+    contentHash: string,
+    mime: string,
+    byteSize: number,
+    nowMs: number
+  ) => void;
+  readonly imageCaptureGet: (remoteUrl: string) => ImageCaptureRow | null;
+  readonly imageCaptureSetCaptured: (
+    remoteUrl: string,
+    kind: string,
+    contentHash: string,
+    mime: string,
+    nowMs: number
+  ) => void;
+  readonly imageCaptureSetFailed: (
+    remoteUrl: string,
+    kind: string,
+    failedReason: string,
+    nowMs: number
+  ) => void;
   readonly init: () => void;
   readonly insertEvents: (storeId: string, events: RelayEventRow[]) => number;
   readonly metaGet: (key: string) => string | null;
   readonly metaSet: (key: string, value: string) => void;
+  readonly pageCoverGet: (pageUrl: string) => PageCoverRow | null;
+  readonly pageCoverSet: (
+    pageUrl: string,
+    remoteUrl: string,
+    contentHash: string,
+    source: string,
+    nowMs: number
+  ) => void;
   readonly pageMetadataGet: (
     url: string,
     nowMs: number
@@ -190,10 +266,68 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       const head = row?.[HEAD_COLUMN];
       return head === null || head === undefined ? EMPTY_HEAD : Number(head);
     },
+    imageBlobGet: (contentHash) => {
+      const row = db.prepare(IMAGE_BLOB_GET_SQL).get(contentHash) as
+        | SqlRow
+        | undefined;
+      if (row === undefined) {
+        return null;
+      }
+      return {
+        byteSize: Number(row.byte_size),
+        capturedAt: Number(row.captured_at),
+        contentHash,
+        mime: String(row.mime),
+      };
+    },
+    imageBlobSet: (contentHash, mime, byteSize, nowMs) => {
+      db.prepare(IMAGE_BLOB_SET_SQL).run(byteSize, nowMs, contentHash, mime);
+    },
+    imageCaptureGet: (remoteUrl) => {
+      const row = db.prepare(IMAGE_CAPTURE_GET_SQL).get(remoteUrl) as
+        | SqlRow
+        | undefined;
+      if (row === undefined) {
+        return null;
+      }
+      return {
+        contentHash: textOrNullColumn(row.content_hash),
+        failedAt:
+          row.failed_at === null || row.failed_at === undefined
+            ? null
+            : Number(row.failed_at),
+        failedReason: textOrNullColumn(row.failed_reason),
+        kind: String(row.kind),
+        mime: textOrNullColumn(row.mime),
+        updatedAt: Number(row.updated_at),
+      };
+    },
+    imageCaptureSetCaptured: (remoteUrl, kind, contentHash, mime, nowMs) => {
+      db.prepare(IMAGE_CAPTURE_SET_CAPTURED_SQL).run(
+        contentHash,
+        nowMs,
+        kind,
+        mime,
+        remoteUrl,
+        nowMs
+      );
+    },
+    imageCaptureSetFailed: (remoteUrl, kind, failedReason, nowMs) => {
+      db.prepare(IMAGE_CAPTURE_SET_FAILED_SQL).run(
+        nowMs,
+        failedReason,
+        kind,
+        remoteUrl,
+        nowMs
+      );
+    },
     init: () => {
       db.pragma("journal_mode = WAL");
       db.exec(META_TABLE_SQL);
       db.exec(PAGE_METADATA_TABLE_SQL);
+      db.exec(IMAGE_BLOB_TABLE_SQL);
+      db.exec(IMAGE_CAPTURE_TABLE_SQL);
+      db.exec(PAGE_COVER_TABLE_SQL);
     },
     insertEvents: (storeId, events) => {
       const inserted = db.transaction(() => {
@@ -214,6 +348,30 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
     },
     metaSet: (key, value) => {
       db.prepare(META_SET_SQL).run(key, value);
+    },
+    pageCoverGet: (pageUrl) => {
+      const row = db.prepare(PAGE_COVER_GET_SQL).get(pageUrl) as
+        | SqlRow
+        | undefined;
+      if (row === undefined) {
+        return null;
+      }
+      return {
+        contentHash: String(row.content_hash),
+        pageUrl,
+        remoteUrl: String(row.remote_url),
+        source: String(row.source),
+        updatedAt: Number(row.updated_at),
+      };
+    },
+    pageCoverSet: (pageUrl, remoteUrl, contentHash, source, nowMs) => {
+      db.prepare(PAGE_COVER_SET_SQL).run(
+        contentHash,
+        pageUrl,
+        remoteUrl,
+        source,
+        nowMs
+      );
     },
     pageMetadataGet: (url, nowMs) => {
       const row = db.prepare(PAGE_METADATA_GET_SQL).get(url) as
@@ -269,6 +427,31 @@ export interface SqlClientService {
     limit: number
   ) => Effect.Effect<RelayEventRow[], SqlError>;
   readonly head: (storeId: string) => Effect.Effect<number, SqlError>;
+  readonly imageBlobGet: (
+    contentHash: string
+  ) => Effect.Effect<ImageBlobRow | null, SqlError>;
+  readonly imageBlobSet: (
+    contentHash: string,
+    mime: string,
+    byteSize: number,
+    nowMs: number
+  ) => Effect.Effect<void, SqlError>;
+  readonly imageCaptureGet: (
+    remoteUrl: string
+  ) => Effect.Effect<ImageCaptureRow | null, SqlError>;
+  readonly imageCaptureSetCaptured: (
+    remoteUrl: string,
+    kind: string,
+    contentHash: string,
+    mime: string,
+    nowMs: number
+  ) => Effect.Effect<void, SqlError>;
+  readonly imageCaptureSetFailed: (
+    remoteUrl: string,
+    kind: string,
+    failedReason: string,
+    nowMs: number
+  ) => Effect.Effect<void, SqlError>;
   readonly init: () => Effect.Effect<void, SqlError>;
   readonly insertEvents: (
     storeId: string,
@@ -278,6 +461,16 @@ export interface SqlClientService {
   readonly metaSet: (
     key: string,
     value: string
+  ) => Effect.Effect<void, SqlError>;
+  readonly pageCoverGet: (
+    pageUrl: string
+  ) => Effect.Effect<PageCoverRow | null, SqlError>;
+  readonly pageCoverSet: (
+    pageUrl: string,
+    remoteUrl: string,
+    contentHash: string,
+    source: string,
+    nowMs: number
   ) => Effect.Effect<void, SqlError>;
   readonly pageMetadataGet: (
     url: string,
@@ -309,6 +502,22 @@ export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
       core.eventsSince(storeId, cursor, limit)
     ),
   head: (storeId) => attempt("read eventlog head", () => core.head(storeId)),
+  imageBlobGet: (contentHash) =>
+    attempt("read image blob row", () => core.imageBlobGet(contentHash)),
+  imageBlobSet: (contentHash, mime, byteSize, nowMs) =>
+    attempt("write image blob row", () => {
+      core.imageBlobSet(contentHash, mime, byteSize, nowMs);
+    }),
+  imageCaptureGet: (remoteUrl) =>
+    attempt("read image capture row", () => core.imageCaptureGet(remoteUrl)),
+  imageCaptureSetCaptured: (remoteUrl, kind, contentHash, mime, nowMs) =>
+    attempt("write captured image row", () => {
+      core.imageCaptureSetCaptured(remoteUrl, kind, contentHash, mime, nowMs);
+    }),
+  imageCaptureSetFailed: (remoteUrl, kind, failedReason, nowMs) =>
+    attempt("write failed image capture row", () => {
+      core.imageCaptureSetFailed(remoteUrl, kind, failedReason, nowMs);
+    }),
   init: () =>
     attempt("init relay database", () => {
       core.init();
@@ -319,6 +528,12 @@ export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
   metaSet: (key, value) =>
     attempt("write meta key", () => {
       core.metaSet(key, value);
+    }),
+  pageCoverGet: (pageUrl) =>
+    attempt("read page cover row", () => core.pageCoverGet(pageUrl)),
+  pageCoverSet: (pageUrl, remoteUrl, contentHash, source, nowMs) =>
+    attempt("write page cover row", () => {
+      core.pageCoverSet(pageUrl, remoteUrl, contentHash, source, nowMs);
     }),
   pageMetadataGet: (url, nowMs) =>
     attempt("read page metadata", () => core.pageMetadataGet(url, nowMs)),

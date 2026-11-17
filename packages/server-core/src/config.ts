@@ -26,6 +26,7 @@ const MAX_PORT = 65_535;
 const DECIMAL_RADIX = 10;
 
 export interface ConfigPaths {
+  readonly capturesDir: string;
   readonly logsDir: string;
   readonly pairedClientsPath: string;
   readonly pairingTokenPath: string;
@@ -127,8 +128,11 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
       mkdirSync(relayDataDir, { recursive: true });
       const logsDir = path.join(args.userDataDir, "logs");
       mkdirSync(logsDir, { recursive: true });
+      const capturesDir = path.join(args.userDataDir, "captures");
+      mkdirSync(capturesDir, { recursive: true });
 
       const paths: ConfigPaths = {
+        capturesDir,
         logsDir,
         pairedClientsPath: path.join(args.userDataDir, "paired-clients.json"),
         pairingTokenPath: path.join(args.userDataDir, "pairing-token"),

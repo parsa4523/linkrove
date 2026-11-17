@@ -188,4 +188,114 @@ describe("makeSqliteCore", () => {
       ).not.toBeNull();
     });
   });
+
+  describe("capture tables", () => {
+    const NOW = 1_700_000_000_000;
+
+    it("image_blob roundtrips and upserts", () => {
+      const core = makeCore();
+      core.init();
+      expect(core.imageBlobGet("ab12")).toBeNull();
+      core.imageBlobSet("ab12", "image/png", 42, NOW);
+      expect(core.imageBlobGet("ab12")).toEqual({
+        byteSize: 42,
+        capturedAt: NOW,
+        contentHash: "ab12",
+        mime: "image/png",
+      });
+      core.imageBlobSet("ab12", "image/jpeg", 43, NOW + 1);
+      expect(core.imageBlobGet("ab12")?.mime).toBe("image/jpeg");
+    });
+
+    it("image_capture captured rows upsert and clear failure fields", () => {
+      const core = makeCore();
+      core.init();
+      expect(core.imageCaptureGet("https://cdn.example.com/a.png")).toBeNull();
+      core.imageCaptureSetFailed(
+        "https://cdn.example.com/a.png",
+        "cover",
+        "unreachable",
+        NOW
+      );
+      expect(core.imageCaptureGet("https://cdn.example.com/a.png")).toEqual({
+        contentHash: null,
+        failedAt: NOW,
+        failedReason: "unreachable",
+        kind: "cover",
+        mime: null,
+        updatedAt: NOW,
+      });
+      core.imageCaptureSetCaptured(
+        "https://cdn.example.com/a.png",
+        "cover",
+        "hash-1",
+        "image/png",
+        NOW + 1
+      );
+      expect(core.imageCaptureGet("https://cdn.example.com/a.png")).toEqual({
+        contentHash: "hash-1",
+        failedAt: null,
+        failedReason: null,
+        kind: "cover",
+        mime: "image/png",
+        updatedAt: NOW + 1,
+      });
+    });
+
+    it("image_capture failure rows clear success fields", () => {
+      const core = makeCore();
+      core.init();
+      core.imageCaptureSetCaptured(
+        "https://cdn.example.com/b.png",
+        "icon",
+        "hash-2",
+        "image/png",
+        NOW
+      );
+      core.imageCaptureSetFailed(
+        "https://cdn.example.com/b.png",
+        "icon",
+        "not-image",
+        NOW + 1
+      );
+      expect(core.imageCaptureGet("https://cdn.example.com/b.png")).toEqual({
+        contentHash: null,
+        failedAt: NOW + 1,
+        failedReason: "not-image",
+        kind: "icon",
+        mime: null,
+        updatedAt: NOW + 1,
+      });
+    });
+
+    it("page_cover roundtrips and upserts", () => {
+      const core = makeCore();
+      core.init();
+      expect(core.pageCoverGet("https://example.com/post")).toBeNull();
+      core.pageCoverSet(
+        "https://example.com/post",
+        "https://cdn.example.com/cover.png",
+        "hash-3",
+        "opengraph",
+        NOW
+      );
+      expect(core.pageCoverGet("https://example.com/post")).toEqual({
+        contentHash: "hash-3",
+        pageUrl: "https://example.com/post",
+        remoteUrl: "https://cdn.example.com/cover.png",
+        source: "opengraph",
+        updatedAt: NOW,
+      });
+      core.pageCoverSet(
+        "https://example.com/post",
+        "https://cdn.example.com/other.png",
+        "hash-4",
+        "youtube",
+        NOW + 1
+      );
+      expect(core.pageCoverGet("https://example.com/post")?.source).toBe(
+        "youtube"
+      );
+    });
+  });
 });

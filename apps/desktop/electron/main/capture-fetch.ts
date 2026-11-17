@@ -4,6 +4,8 @@
 // pages or avif can never poison the store. Every failure mode (non-image,
 // oversized, timeout, unreachable, non-web URL) is returned as a value,
 // never thrown, so the capture manager can negative-cache typed reasons.
+import type { ImageMime } from "@bookmark/server-core/capture-store";
+
 import { isWebUrl, PAGE_USER_AGENT } from "./page-metadata";
 
 const IMAGE_FETCH_TIMEOUT_MS = 10_000;
@@ -11,8 +13,6 @@ const OEMBED_TIMEOUT_MS = 5000;
 
 /** Accept header steering CDNs away from avif (no sniffer case for it). */
 const IMAGE_ACCEPT_HEADER = "image/jpeg,image/png,image/webp,image/gif";
-
-export type ImageMime = "image/gif" | "image/jpeg" | "image/png" | "image/webp";
 
 export type ImageFetchFailure =
   | { readonly _tag: "not-image" }
