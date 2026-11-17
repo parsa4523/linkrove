@@ -13,7 +13,7 @@ import metascraperLogoFavicon from "metascraper-logo-favicon";
 import metascraperTitle from "metascraper-title";
 
 // Some sites serve bots minimal HTML; a browser UA gets full metadata.
-const PAGE_USER_AGENT =
+export const PAGE_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
 const PAGE_FETCH_TIMEOUT_MS = 5000;
 const PAGE_HTML_CAP_BYTES = 512 * 1024;
