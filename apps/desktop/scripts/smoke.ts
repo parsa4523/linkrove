@@ -297,9 +297,21 @@ const main = async (): Promise<number> => {
     "added bookmark never appeared in the list"
   );
 
+  // The sheet's exit animation keeps .bshell mounted briefly after the write
+  // lands (textContent poll can win that race) — poll for the close instead.
+  const closeDeadline = Date.now() + WRITE_TIMEOUT_MS;
+  let sheetClosed = false;
+  while (Date.now() < closeDeadline && !sheetClosed) {
+    // oxlint-disable-next-line no-await-in-loop
+    sheetClosed = (await pageEval("window.__smoke.sheetOpen()")) === false;
+    if (!sheetClosed) {
+      // oxlint-disable-next-line no-await-in-loop
+      await sleep(150);
+    }
+  }
   check(
     "add sheet closed after write",
-    (await pageEval("window.__smoke.sheetOpen()")) === false,
+    sheetClosed,
     "sheet should close after Add commits"
   );
 
