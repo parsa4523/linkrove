@@ -7,7 +7,7 @@ import {
   collectionCardZone,
   planMove,
   planReorder,
-  reorderIntentFromIndexes,
+  reorderIntentFromFinalOrder,
 } from "./move-rules";
 import type { MoveRuleRow } from "./move-rules";
 
@@ -159,33 +159,31 @@ describe("collectionCardZone", () => {
   });
 });
 
-describe("reorderIntentFromIndexes", () => {
-  const ids = ["a", "b", "c", "d"];
-
-  it("maps an upward move to before the next id", () => {
+describe("reorderIntentFromFinalOrder", () => {
+  it("anchors on the successor when one exists", () => {
     expect(
-      reorderIntentFromIndexes({ ids, nextIndex: 1, prevIndex: 3 })
-    ).toEqual({ hoverId: "b", placeBefore: true });
+      reorderIntentFromFinalOrder({
+        draggedId: "c",
+        order: ["a", "b", "c", "d"],
+      })
+    ).toEqual({ hoverId: "d", placeBefore: true });
   });
 
-  it("maps a downward move to after the next id", () => {
+  it("anchors on the predecessor when the card landed last", () => {
     expect(
-      reorderIntentFromIndexes({ ids, nextIndex: 2, prevIndex: 0 })
-    ).toEqual({ hoverId: "c", placeBefore: false });
+      reorderIntentFromFinalOrder({
+        draggedId: "a",
+        order: ["b", "c", "d", "a"],
+      })
+    ).toEqual({ hoverId: "d", placeBefore: false });
   });
 
-  it("returns null for degenerate moves", () => {
+  it("returns null when the dragged card is missing or alone", () => {
     expect(
-      reorderIntentFromIndexes({ ids, nextIndex: 1, prevIndex: 1 })
+      reorderIntentFromFinalOrder({ draggedId: "x", order: ["a", "b"] })
     ).toBeNull();
     expect(
-      reorderIntentFromIndexes({ ids, nextIndex: -1, prevIndex: 0 })
-    ).toBeNull();
-    expect(
-      reorderIntentFromIndexes({ ids, nextIndex: 4, prevIndex: 0 })
-    ).toBeNull();
-    expect(
-      reorderIntentFromIndexes({ ids, nextIndex: 0, prevIndex: 99 })
+      reorderIntentFromFinalOrder({ draggedId: "a", order: ["a"] })
     ).toBeNull();
   });
 });

@@ -4,7 +4,7 @@
 //   - collection-kind cards     -> 30/40/30 zone (into / before / after)
 //   - plain cards               -> live swap: the grid splices its preview
 //                                  order on dragOver, and the drop commits
-//                                  once through move-rules.reorderIntentFromIndexes
+//                                  once through move-rules.reorderIntentFromFinalOrder
 // Plan math lives in move-rules.ts; this shell only translates events.
 import {
   DndContext,
@@ -30,7 +30,7 @@ import type { ReactNode } from "react";
 import { DragCardClone, WallRegistrationProvider } from "./dnd-wall";
 import type { DragCardData, WallRegistration, WallSwap } from "./dnd-wall";
 import type { ReorderIntent } from "./move-rules";
-import { collectionCardZone, reorderIntentFromIndexes } from "./move-rules";
+import { collectionCardZone, reorderIntentFromFinalOrder } from "./move-rules";
 
 /** Data attached to every draggable/droppable; tree ids are `collection:`-prefixed. */
 export interface DndPayload {
@@ -168,7 +168,6 @@ export const BookmarkDndContext = ({
     columnWidth: null,
     swap: null,
   });
-  const dragStartIndexRef = useRef<number | null>(null);
 
   const registration = useMemo<WallRegistration>(
     () => ({
@@ -198,7 +197,6 @@ export const BookmarkDndContext = ({
   const clearDrag = (): void => {
     setActive(null);
     setEdge(null);
-    dragStartIndexRef.current = null;
   };
 
   const handleDragStart = (event: DragStartEvent): void => {
@@ -207,9 +205,6 @@ export const BookmarkDndContext = ({
       return;
     }
     setActive({ id: String(event.active.id), payload });
-    const { swap } = wallRef.current;
-    dragStartIndexRef.current =
-      swap === null ? null : swap.orderOf().indexOf(payload.nodeId);
   };
 
   const handleDragOver = (event: DragOverEvent): void => {
@@ -251,7 +246,6 @@ export const BookmarkDndContext = ({
   const handleDragEnd = (event: DragEndEvent): void => {
     const current = active;
     const { swap } = wallRef.current;
-    const startIndex = dragStartIndexRef.current;
     clearDrag();
     if (current === null) {
       return;
@@ -291,7 +285,7 @@ export const BookmarkDndContext = ({
       onMoveNode(draggedId, overPayload.nodeId);
       return;
     }
-    if (swap === null || startIndex === null) {
+    if (swap === null) {
       // No wall registered (wall not mounted): fall back to edge intent.
       onReorder({
         draggedId,
@@ -301,12 +295,9 @@ export const BookmarkDndContext = ({
       return;
     }
     // Plain cards: commit the live preview's final arrangement once.
-    const order = swap.orderOf();
-    const nextIndex = order.indexOf(draggedId);
-    const intent = reorderIntentFromIndexes({
-      ids: [...order],
-      nextIndex,
-      prevIndex: startIndex,
+    const intent = reorderIntentFromFinalOrder({
+      draggedId,
+      order: swap.orderOf(),
     });
     if (intent === null) {
       swap.discard();

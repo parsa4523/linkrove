@@ -2,8 +2,8 @@
 // every id (trashed rows included — dimmed, non-draggable, still occupying
 // a slot) in the currently-shortest column. Drags splice the wall order
 // live (preview) via the wall swap controller, and the drop commits once
-// through the existing ReorderIntent flow (dnd-context translates the
-// final indexes with move-rules.reorderIntentFromIndexes).
+// through the existing ReorderIntent flow (dnd-context derives the intent
+// from the final arrangement with move-rules.reorderIntentFromFinalOrder).
 import { arrayMove, SortableContext } from "@dnd-kit/sortable";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";

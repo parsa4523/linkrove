@@ -154,29 +154,28 @@ export const collectionCardZone = (ratioY: number): CollectionCardZone => {
 };
 
 /**
- * Keyboard-sort translation: the dragged item moved from prevIndex to
- * nextIndex within `ids` becomes a before/after intent against the id now
- * occupying nextIndex (up ⇒ before, down ⇒ after). Degenerate moves
- * (same index, out of bounds) return null.
+ * Commit translation for the live-swapped wall: the dragged card's final
+ * arrangement is already spliced into `order`, so the intent anchors on its
+ * neighbor — the successor (place before it), or when it landed last, the
+ * predecessor (place after it). A single-card wall (no neighbor at all)
+ * returns null.
  */
-export const reorderIntentFromIndexes = (args: {
-  readonly ids: readonly string[];
-  readonly nextIndex: number;
-  readonly prevIndex: number;
+export const reorderIntentFromFinalOrder = (args: {
+  readonly draggedId: string;
+  readonly order: readonly string[];
 }): { readonly hoverId: string; readonly placeBefore: boolean } | null => {
-  const { ids, nextIndex, prevIndex } = args;
-  if (nextIndex === prevIndex) {
+  const { draggedId, order } = args;
+  const index = order.indexOf(draggedId);
+  if (index === -1) {
     return null;
   }
-  if (nextIndex < 0 || nextIndex >= ids.length) {
-    return null;
+  const afterId = order[index + 1];
+  if (afterId !== undefined) {
+    return { hoverId: afterId, placeBefore: true };
   }
-  if (prevIndex < 0 || prevIndex >= ids.length) {
-    return null;
+  const beforeId = order[index - 1];
+  if (beforeId !== undefined) {
+    return { hoverId: beforeId, placeBefore: false };
   }
-  const hoverId = ids[nextIndex];
-  if (hoverId === undefined) {
-    return null;
-  }
-  return { hoverId, placeBefore: nextIndex < prevIndex };
+  return null;
 };
