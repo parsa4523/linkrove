@@ -2,9 +2,11 @@
 // the wall slot and the drag-overlay clone. Cover per variant: YouTube
 // thumbs, Spotify oEmbed art, otherwise page-metadata og:image; no cover ⇒
 // plain card layout. Handlers are optional — the drag clone renders it inert.
+import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
+import { HOVER_SPRING } from "../../../ui/motion";
 import { CardActions, MediaBadge, PlayBadge } from "./card-actions";
 import { SaveCard, isFresh } from "./save-card";
 import type { CardRow } from "./save-card";
@@ -12,8 +14,9 @@ import { detectSite } from "./site-detect";
 import type { SiteInfo } from "./site-detect";
 import { usePageMetadata } from "./use-page-metadata";
 
+// Motion owns the transform (spring lift on hover); CSS keeps only the shadow.
 const CARD_CLASS =
-  "group relative block overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow,transform] duration-200 hover:-translate-y-px hover:shadow-float";
+  "group relative block overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow] duration-200 hover:shadow-float";
 
 const TRASHED_CLASS = " opacity-60 saturate-50";
 
@@ -145,7 +148,12 @@ export const CardFace = ({
   const badge = badgeOf(cover, site);
   const fresh = live && isFresh(row);
   return (
-    <article className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}`}>
+    <motion.article
+      className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}`}
+      transition={HOVER_SPRING}
+      whileHover={live ? { y: -3 } : undefined}
+      whileTap={live ? { scale: 0.985 } : undefined}
+    >
       {live && row.url !== null ? (
         <a
           aria-label={row.title === "" ? "Untitled" : row.title}
@@ -182,6 +190,6 @@ export const CardFace = ({
           className="fresh-dot bg-fresh ring-surface absolute top-3 right-3 z-[3] size-2 rounded-full ring-2 transition-opacity group-hover:opacity-0"
         />
       ) : null}
-    </article>
+    </motion.article>
   );
 };

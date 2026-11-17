@@ -139,7 +139,7 @@ export const CardActions = ({
     );
   }
   return (
-    <div className="absolute top-3 right-3 z-10 flex gap-1.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100">
+    <div className="absolute top-3 right-3 z-10 flex translate-y-1 gap-1.5 opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 focus-within:translate-y-0 focus-within:opacity-100">
       <button
         aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
         className={`${ACTION_CLASS} ${favorited ? "text-amber-300" : ""}`}
