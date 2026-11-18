@@ -93,7 +93,6 @@ export interface PageMetadataRow {
   readonly title: string | null;
 }
 
-/** One stored image's byte identity: hash → mime + size + first-capture time. */
 export interface ImageBlobRow {
   readonly byteSize: number;
   readonly capturedAt: number;
@@ -101,7 +100,6 @@ export interface ImageBlobRow {
   readonly mime: string;
 }
 
-/** One capture attempt's state for a remote URL: success or typed failure. */
 export interface ImageCaptureRow {
   readonly contentHash: string | null;
   readonly failedAt: number | null;
@@ -111,7 +109,6 @@ export interface ImageCaptureRow {
   readonly updatedAt: number;
 }
 
-/** One page's winning cover capture (offline-relaunch path). */
 export interface PageCoverRow {
   readonly contentHash: string;
   readonly pageUrl: string;
@@ -223,7 +220,17 @@ export interface SqliteCore {
   ) => void;
 }
 
+const initSchema = (db: Database.Database): void => {
+  db.pragma("journal_mode = WAL");
+  db.exec(META_TABLE_SQL);
+  db.exec(PAGE_METADATA_TABLE_SQL);
+  db.exec(IMAGE_BLOB_TABLE_SQL);
+  db.exec(IMAGE_CAPTURE_TABLE_SQL);
+  db.exec(PAGE_COVER_TABLE_SQL);
+};
+
 export const makeSqliteCore = (db: Database.Database): SqliteCore => {
+  initSchema(db);
   const ensureEventlogTable = (storeId: string): void => {
     const table = eventlogTableName(storeId);
     db.exec(eventlogTableSql(table));
@@ -322,12 +329,7 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       );
     },
     init: () => {
-      db.pragma("journal_mode = WAL");
-      db.exec(META_TABLE_SQL);
-      db.exec(PAGE_METADATA_TABLE_SQL);
-      db.exec(IMAGE_BLOB_TABLE_SQL);
-      db.exec(IMAGE_CAPTURE_TABLE_SQL);
-      db.exec(PAGE_COVER_TABLE_SQL);
+      initSchema(db);
     },
     insertEvents: (storeId, events) => {
       const inserted = db.transaction(() => {
@@ -557,10 +559,6 @@ export const SqlClientLive: Layer.Layer<SqlClient, never, Config> =
           })
       );
       const core = makeSqliteCore(db);
-      // Schema exists as soon as the database opens — consumers beyond the
-      // relay server (page-metadata cache, capture tables) depend on it, and
-      // with the relay disabled nothing else would ever call init.
-      core.init();
       return SqlClient.of(makeSqlClient(core));
     })
   );
