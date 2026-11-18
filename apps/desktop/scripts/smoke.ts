@@ -168,15 +168,28 @@ window.__smoke = {
     return false;
   },
   fillForm: (title, url) => {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-    const inputs = [...document.querySelectorAll(".bshell .tfield")];
-    const urlInput = inputs[0];
-    const titleInput = inputs[1];
-    for (const [el, value] of [[urlInput, url], [titleInput, title]]) {
-      setter.call(el, value);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    return { found: titleInput !== undefined && urlInput !== undefined };
+    // The sheet mounts its inputs through an enter animation; poll instead of
+    // racing it (cold boots mount slowly enough to throw here).
+    const pollLimit = 30;
+    return new Promise((resolve) => {
+      const tryFill = (tries) => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+        const inputs = [...document.querySelectorAll(".bshell .tfield")];
+        const urlInput = inputs[0];
+        const titleInput = inputs[1];
+        if (urlInput === undefined || titleInput === undefined) {
+          if (tries <= 0) { resolve({ found: false }); return; }
+          setTimeout(() => tryFill(tries - 1), 100);
+          return;
+        }
+        for (const [el, value] of [[urlInput, url], [titleInput, title]]) {
+          setter.call(el, value);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        resolve({ found: true });
+      };
+      tryFill(pollLimit);
+    });
   },
   sheetOpen: () => document.querySelector(".bshell") !== null,
 };`;
@@ -262,7 +275,20 @@ const main = async (): Promise<number> => {
 
   console.log("\nSmoke results:");
 
-  const rendered = String(await pageEval("window.__smoke.text()"));
+  // The renderer suspends on store boot after CDP answers; poll until the
+  // library UI is actually mounted before any check runs.
+  const bootDeadline = Date.now() + BOOT_TIMEOUT_MS;
+  let rendered = "";
+  while (Date.now() < bootDeadline) {
+    // Boot polling is inherently sequential — each read samples live state.
+    // oxlint-disable-next-line no-await-in-loop
+    rendered = String(await pageEval("window.__smoke.text()"));
+    if (rendered.includes("All bookmarks")) {
+      break;
+    }
+    // oxlint-disable-next-line no-await-in-loop
+    await sleep(500);
+  }
   check("app renders", rendered.includes("All bookmarks"));
 
   await pageEval("window.__smoke.openAdd()");
