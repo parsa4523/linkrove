@@ -1,6 +1,4 @@
-// CaptureStore tests: files + rows against a temp captures dir and an
-// in-memory relay db — dedupe, reconciliation, typed failures, ref
-// validation, and the pure blobResponse serve path.
+// Files + rows against a temp dir and an in-memory relay db.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";

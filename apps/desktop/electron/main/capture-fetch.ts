@@ -1,18 +1,12 @@
-// Fetch + validation of one remote image for the capture pipeline (main
-// process — renderer fetches are CORS-bound). Content-Type is untrusted: the
-// sniffed magic bytes decide the stored mime, so CDNs serving HTML error
-// pages or avif can never poison the store. Every failure mode (non-image,
-// oversized, timeout, unreachable, non-web URL) is returned as a value,
-// never thrown, so the capture manager can negative-cache typed reasons.
+// Fetch + validation of one remote image (main process). Content-Type is
+// untrusted: the sniffed magic bytes decide the stored mime. Every failure
+// mode is returned as a value, never thrown.
 import type { ImageMime } from "@bookmark/server-core/capture-store";
 
 import { isWebUrl, PAGE_USER_AGENT } from "./page-metadata";
 
 const IMAGE_FETCH_TIMEOUT_MS = 10_000;
 const OEMBED_TIMEOUT_MS = 5000;
-
-/** Accept header steering CDNs away from avif (no sniffer case for it). */
-const IMAGE_ACCEPT_HEADER = "image/jpeg,image/png,image/webp,image/gif";
 
 export type ImageFetchFailure =
   | { readonly _tag: "not-image" }
@@ -61,6 +55,12 @@ const MAGIC_PROBES: readonly MagicProbe[] = [
   { mime: "image/webp", pattern: WEBP_PATTERN },
 ];
 
+/** Accept header derived from the sniff table — CDNs obey it, so avif (no
+ * sniffer case) is never served. */
+const IMAGE_ACCEPT_HEADER = [...new Set(MAGIC_PROBES.map((p) => p.mime))].join(
+  ","
+);
+
 /** Magic-byte sniff over the first bytes; null when nothing matches. */
 export const sniffImageMime = (bytes: Uint8Array): ImageMime | null => {
   for (const probe of MAGIC_PROBES) {
@@ -95,8 +95,7 @@ const readCapped = async (
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  // Streaming reads are sequential by nature — each chunk continues the body.
-  // oxlint-disable-next-line no-await-in-loop
+  // Sequential reads — each chunk continues the body.
   for (;;) {
     // oxlint-disable-next-line no-await-in-loop
     const { done, value } = await reader.read();
@@ -116,11 +115,7 @@ const readCapped = async (
   }
 };
 
-/**
- * Fetches one remote image: spoofed Chrome UA (bot unblocking), Accept-image
- * header, 10s abort, byteCap enforcement, magic-byte sniff. The response
- * Content-Type is ignored entirely.
- */
+/** Fetches one remote image; rejection reasons are values (see ImageFetchFailure). */
 export const fetchImageBytes = async (
   remoteUrl: string,
   byteCap: number
@@ -177,11 +172,7 @@ const thumbnailUrlOf = (data: unknown): string | null => {
     : null;
 };
 
-/**
- * Spotify-style keyless oEmbed lookup: returns the thumbnail's remote URL
- * (the bytes are captured through the normal fetchImageBytes path), or null
- * on any failure — the resolver treats null as a "no-source" candidate miss.
- */
+/** Spotify-style keyless oEmbed lookup; null on any failure. */
 export const fetchOembedThumbnail = async (
   oembedUrl: string
 ): Promise<string | null> => {

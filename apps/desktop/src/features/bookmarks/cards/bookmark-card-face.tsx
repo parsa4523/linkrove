@@ -1,7 +1,6 @@
-// CardFace: the SaveCard article (cover resolution, badges, meta) shared by
-// the wall slot and the drag-overlay clone. The cover is a locally captured
-// ref resolved once per page in the main process (useCover); no cover ⇒
-// plain card layout. Handlers are optional — the drag clone renders it inert.
+// CardFace: the SaveCard article (cover, badges, meta) shared by the wall
+// slot and the drag-overlay clone. Handlers are optional — the drag clone
+// renders it inert.
 import { motion } from "motion/react";
 
 import { detectSite } from "../../../lib/site-detect";

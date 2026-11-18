@@ -1,9 +1,5 @@
-// Cover resolver: main-process pipeline that turns a page URL into a locally
-// captured cover ref. page_cover-first (offline relaunch), then candidates
-// in today's coverOf precedence (YouTube thumb, Spotify oEmbed, og:image)
-// via the capture manager; every win writes page_cover so the next ask
-// (possibly offline) hits without network. metadataForUrl is the extracted
-// fetchPageMetadata handler body (behavior unchanged for bookmark-sheet).
+// Main-process pipeline: page URL → locally captured cover ref. page_cover
+// first (offline relaunch), then coverOf precedence; every win pins page_cover.
 import { EMPTY_PAGE_METADATA } from "@bookmark/extension-protocol";
 import type { PageMetadata } from "@bookmark/extension-protocol";
 import { parseCaptureRef } from "@bookmark/server-core/capture-store";
@@ -22,7 +18,6 @@ import { COVER_BYTE_CAP, isFailureFresh } from "./capture-manager";
 import type { CaptureManager } from "./capture-manager";
 import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
 
-/** Result payload for the bookmark:resolveCover channel. */
 export interface ResolvedCover {
   readonly ref: string;
   readonly source: CoverSource;
@@ -32,10 +27,6 @@ export interface CoverResolver {
   readonly resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
 }
 
-/**
- * One attempt at a cover source, in coverOf precedence. The oembed and
- * metadata legs resolve to a remote URL first; url legs start with one.
- */
 type CoverCandidate =
   | { readonly _tag: "metadata" }
   | {
@@ -57,10 +48,7 @@ export interface CoverResolverDeps {
   readonly store: CaptureStoreService;
 }
 
-/**
- * The fetchPageMetadata IPC handler body, extracted verbatim (the resolver's
- * metadata leg and lifecycle.ts both use it; behavior unchanged).
- */
+/** The fetchPageMetadata IPC handler body, extracted (lifecycle delegates to it). */
 export const metadataForUrl = (
   runtime: ManagedRuntime.ManagedRuntime<AppServices, never>,
   sql: SqlClientService
@@ -108,7 +96,6 @@ export const metadataForUrl = (
   return fetchMetadata;
 };
 
-/** Candidates in today's coverOf precedence (yt → oembed → og:image). */
 const candidatesFor = (pageUrl: string): CoverCandidate[] => {
   const site = detectSite(pageUrl);
   const candidates: CoverCandidate[] = [];

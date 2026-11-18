@@ -1,11 +1,6 @@
 /* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
-// Content-addressed capture store: validated image bytes live as files under
-// <capturesDir>/b/<hash[0:2]>/<hash>.<ext>, and state lives in relay.db
-// (image_blob / image_capture / page_cover). Bytes are written before rows
-// (tmp -> rename, then upserts), so a row always claims existing bytes; rows
-// whose file disappeared read as absent on next ask. The capture:// ref
-// format and the blob path layout are pinned here. Serving never touches the
-// database: blobResponse is a pure function of the ref + captures dir.
+// Content-addressed capture store. The capture:// ref format and the blob
+// path layout are pinned here; bytes are written before rows.
 import { createHash } from "node:crypto";
 import {
   existsSync,
@@ -48,7 +43,6 @@ export type CaptureFailReason =
 
 export type StoreableFailReason = Exclude<CaptureFailReason, "rejected-url">;
 
-/** Which resolution leg won the page's cover. */
 export type CoverSource = "opengraph" | "spotify" | "youtube";
 
 /** capture://b/<64-hex-sha256>.<ext> — validated before any path join. */
@@ -83,7 +77,6 @@ const extForMime = (mime: string): CaptureRef["ext"] | null => {
   return entry?.[1] ?? null;
 };
 
-/** Mints a ref from a hash + mime; null on unknown mime or malformed hash. */
 export const captureRefFor = (
   contentHash: string,
   mime: string
@@ -93,7 +86,6 @@ export const captureRefFor = (
   return ext !== null && hashOk ? `capture://b/${contentHash}.${ext}` : null;
 };
 
-/** Content-Type for a parsed ref (pure; used by the protocol handler). */
 const MIME_FOR_EXT: Record<CaptureRef["ext"], string> = {
   gif: "image/gif",
   ico: "image/x-icon",
@@ -104,15 +96,9 @@ const MIME_FOR_EXT: Record<CaptureRef["ext"], string> = {
 
 export const mimeForRef = (ref: CaptureRef): string => MIME_FOR_EXT[ref.ext];
 
-/** Blob file path: <capturesDir>/b/<hash[0:2]>/<hash>.<ext>. */
 export const blobPathFor = (ref: CaptureRef, capturesDir: string): string =>
   path.join(capturesDir, "b", ref.hash.slice(0, 2), `${ref.hash}.${ref.ext}`);
 
-/**
- * Serves one ref as an HTTP Response (the capture:// protocol handler).
- * Pure function of ref + captures dir: parse, join path, read bytes — no
- * database read, no network. 404 on malformed refs and missing files.
- */
 export const blobResponse = (ref: string, capturesDir: string): Response => {
   const parsed = parseCaptureRef(ref);
   if (parsed === null) {
@@ -156,7 +142,6 @@ export interface PutPageCoverArgs {
   readonly source: CoverSource;
 }
 
-/** Row-with-reconciliation lookup for one remote URL. */
 export type CaptureLookup =
   | {
       readonly _tag: "captured";
@@ -168,7 +153,6 @@ export type CaptureLookup =
       readonly reason: string;
     };
 
-/** A page_cover hit, blob-verified (offline-safe ref for the renderer). */
 export interface PageCoverHit {
   readonly pageUrl: string;
   readonly ref: string;
@@ -176,11 +160,10 @@ export interface PageCoverHit {
 }
 
 export interface CaptureStoreService {
-  /** Typed negative-cache row; `rejected-url` is unrepresentable here. */
   readonly fail: (
     args: FailCaptureArgs
   ) => Effect.Effect<void, CaptureStoreError>;
-  /** Row-with-reconciliation: rows whose blob file vanished read as absent. */
+  /** Rows whose blob file vanished read as absent. */
   readonly get: (
     remoteUrl: string
   ) => Effect.Effect<CaptureLookup | null, CaptureStoreError>;
@@ -190,7 +173,6 @@ export interface CaptureStoreService {
   readonly putPageCover: (
     args: PutPageCoverArgs
   ) => Effect.Effect<void, CaptureStoreError>;
-  /** Hashes, writes bytes (tmp -> rename), then upserts blob + capture rows. */
   readonly save: (
     args: SaveCaptureArgs
   ) => Effect.Effect<string, CaptureStoreError>;
@@ -225,7 +207,6 @@ const attempt = <A>(
     )
   );
 
-/** Narrow a stored source string back to the union (our own writes). */
 const narrowCoverSource = (raw: string): CoverSource =>
   raw === "spotify" || raw === "youtube" ? raw : "opengraph";
 
@@ -235,7 +216,6 @@ export const makeCaptureStore = (args: {
 }): CaptureStoreService => {
   const { capturesDir, sql } = args;
 
-  /** Ref for a hash+mime iff the blob file exists (null otherwise). */
   const refOnDisk = (contentHash: string, mime: string): string | null => {
     const ext = extForMime(mime);
     if (ext === null || !/^[0-9a-f]{64}$/u.test(contentHash)) {

@@ -1,8 +1,5 @@
-// Capture IPC surface: the capture:// protocol handler plus the two
-// renderer-facing channels. The protocol handler is a pure function of the
-// request URL (blobResponse: parse, join path, read bytes — no database
-// read, no network); the channel handlers validate payloads and return null
-// on invalid input, matching the fetchPageMetadata precedent.
+// Capture IPC surface: the capture:// protocol handler (a pure function of
+// the request URL) plus the two renderer-facing channels.
 import { blobResponse } from "@bookmark/server-core/capture-store";
 import { ipcMain, protocol } from "electron";
 
@@ -11,7 +8,6 @@ import { ICON_BYTE_CAP } from "./capture-manager";
 import type { CoverResolver } from "./cover-resolver";
 import { isWebUrl } from "./page-metadata";
 
-/** Channels owned by this module (mirrored in preload/index.ts). */
 export const CAPTURE_CHANNELS = {
   captureImage: "bookmark:captureImage",
   captureProtocol: "capture",
@@ -24,7 +20,6 @@ interface CapturesIpcDeps {
   readonly resolver: CoverResolver;
 }
 
-/** string|non-web payload → null (never reject). */
 const webUrlPayload = (payload: unknown): string | null =>
   typeof payload === "string" && isWebUrl(payload) ? payload : null;
 

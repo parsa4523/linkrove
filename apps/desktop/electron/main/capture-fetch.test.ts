@@ -1,6 +1,5 @@
-// capture-fetch tests: network fully stubbed (vi.stubGlobal("fetch")), so
-// sniffer, byte cap, abort and header behavior run against real Response
-// objects with streamed bodies. No live network in tests.
+// Network fully stubbed; sniffer, caps, abort and headers run against real
+// Response objects. No live network.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -104,9 +103,12 @@ describe("fetchImageBytes", () => {
     const requests = stubFetchBytes([PNG_BYTES]);
     await fetchImageBytes(URL_UNDER_TEST, 16);
     expect(requests[0]?.headers["user-agent"]).toContain("Chrome/130");
-    expect(requests[0]?.headers["accept"]).toBe(
-      "image/jpeg,image/png,image/webp,image/gif"
-    );
+    // The Accept list derives from the sniff table, so it names every mime
+    // the store accepts and nothing else (avif is never invited).
+    const accept = String(requests[0]?.headers["accept"]).split(",");
+    expect(accept).toContain("image/png");
+    expect(accept).toContain("image/x-icon");
+    expect(accept.some((m) => m.includes("avif"))).toBe(false);
   });
 
   it("returns not-image for an html body served as image/jpeg", async () => {

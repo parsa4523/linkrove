@@ -1,8 +1,5 @@
-// Favicon <img> with a deterministic letter-tile fallback: if the favicon
-// service is unreachable or has no icon for the host, the tile renders from
-// the hostname-derived hue so cards stay presentable offline. When a local
-// capture ref exists the bytes are immutable — the img renders without the
-// retry ladder; otherwise today's hotlink + retry ladder is kept exactly.
+// Favicon <img> with a deterministic letter-tile fallback. A local capture
+// ref is immutable bytes: no retry ladder. Otherwise the hotlink ladder stays.
 import { useEffect, useState } from "react";
 
 import { faviconUrlFor, hueOf } from "../../../lib/site-detect";
@@ -90,7 +87,6 @@ export const Favicon = ({
         }}
         onError={() => {
           if (ref !== null) {
-            // Local bytes are immutable; a failed local img gets no ladder.
             setHardFailed(true);
             return;
           }

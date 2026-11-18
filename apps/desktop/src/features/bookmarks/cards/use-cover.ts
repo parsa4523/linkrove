@@ -1,8 +1,5 @@
-// Cover/favicon ref loaders over the capture IPC bridge. Module-level
-// caches keyed by source URL: refs and nulls (failures) both cache for the
-// session, so at most one ask per source per launch; in-flight maps dedupe
-// concurrent asks. No queue — the main process Semaphore(4) owns throttling.
-// Plain-browser dev (bridge stub) resolves null forever.
+// Cover/favicon ref loaders over the capture IPC bridge. Refs and nulls
+// both cache for the session; the main process semaphore owns throttling.
 import { useEffect, useState } from "react";
 
 import { bookmarkBridge } from "../../../lib/bridge";
@@ -12,7 +9,6 @@ const coverInFlight = new Map<string, Promise<string | null>>();
 const imageCache = new Map<string, string | null>();
 const imageInFlight = new Map<string, Promise<string | null>>();
 
-/** Cached-or-dedupe-or-fetch; nulls cache for the session. */
 const loadRef = (
   cache: Map<string, string | null>,
   inFlight: Map<string, Promise<string | null>>,
@@ -54,7 +50,6 @@ const captureImageRef = (remoteUrl: string): Promise<string | null> =>
     bookmarkBridge().captureImage(url)
   );
 
-/** Refs for one page's cover (null while loading / offline / none). */
 export const useCover = (pageUrl: string | null): string | null => {
   const [ref, setRef] = useState<string | null>(() =>
     pageUrl === null ? null : (coverCache.get(pageUrl) ?? null)
@@ -86,7 +81,6 @@ export const useCover = (pageUrl: string | null): string | null => {
   return ref;
 };
 
-/** Refs for one remote image (favicon/logo capture, phase 2). */
 export const useCapturedImage = (remoteUrl: string | null): string | null => {
   const [ref, setRef] = useState<string | null>(() =>
     remoteUrl === null ? null : (imageCache.get(remoteUrl) ?? null)

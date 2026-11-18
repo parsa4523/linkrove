@@ -1,9 +1,5 @@
-// Capture manager: single owner of the capture pipeline's throttling and
-// negative caching. Store-first, failure-TTL-second, fetch-last; every fetch
-// runs under a global Semaphore(4) and concurrent asks for one remote URL
-// share one in-flight promise. Rejections are values end to end — the
-// renderer hook session-caches nulls, the manager writes typed failure
-// rows, and nothing throws on paths the fetch layer can produce.
+// Single owner of capture throttling and negative caching: store-first,
+// failure-TTL-second, fetch-last; rejections are values end to end.
 import type {
   CaptureKind,
   CaptureLookup,
@@ -16,10 +12,8 @@ import type { Semaphore } from "effect";
 import type { ImageFetchResult } from "./capture-fetch";
 import { isWebUrl } from "./page-metadata";
 
-/** Synthesis-pinned cover byte cap (2 MiB). */
 export const COVER_BYTE_CAP = 2 * 1024 * 1024;
 
-/** Icon cap — favicons are tiny; an oversized icon stays 7d-negative. */
 export const ICON_BYTE_CAP = 1024 * 1024;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -43,9 +37,7 @@ export interface CaptureRequest {
 }
 
 export interface CaptureManager {
-  /** ref | null; null is negative-cached per reason TTL. */
   readonly capture: (request: CaptureRequest) => Promise<string | null>;
-  /** Resolver-level candidate failure (e.g. oEmbed had no thumbnail). */
   readonly fail: (args: {
     readonly kind: CaptureKind;
     readonly reason: StoreableFailReason;
