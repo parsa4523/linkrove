@@ -1,6 +1,9 @@
 // LiveStore tables: unified node model for collections + bookmarks + separators.
 import { Schema, State } from "@livestore/livestore";
 
+export const NodeAspect = Schema.Literals(["landscape", "portrait", "square"]);
+export type NodeAspectValue = typeof NodeAspect.Type;
+
 export const NodeKind = Schema.Literals([
   "bookmark",
   "collection",
@@ -10,6 +13,9 @@ export type NodeKindValue = typeof NodeKind.Type;
 
 export const nodes = State.SQLite.table({
   columns: {
+    // App-local presentation metadata: null = design default crop (4:4.8).
+    // sensor/ingest upserts never touch it (see nodeUpserted materializer).
+    aspect: State.SQLite.text({ nullable: true }),
     createdAt: State.SQLite.datetime({ default: new Date(0) }),
     deletedAt: State.SQLite.datetime({ nullable: true }),
     externalId: State.SQLite.text({ nullable: true }),

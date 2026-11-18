@@ -2,6 +2,7 @@
 // so the sheet container stays a thin layout shell.
 import { newId } from "@bookmark/schema/ids";
 import { events } from "@bookmark/schema/livestore/events";
+import type { NodeAspectValue } from "@bookmark/schema/livestore/tables";
 import { appendOrderKey } from "@bookmark/schema/order";
 
 import type { useAppStore } from "../../../livestore/store";
@@ -10,6 +11,7 @@ import { descendantIdsOf } from "../move-rules";
 export type SheetStore = ReturnType<typeof useAppStore>;
 
 export interface NodeRow {
+  readonly aspect: string | null;
   readonly createdAt: Date | null;
   readonly id: string;
   readonly kind: string;
@@ -259,6 +261,16 @@ export const commitField = (args: {
     return;
   }
   args.onCommit({ nodeId: args.node.id, title: trimmedTitle, url: trimmedUrl });
+};
+
+export const commitAspect = (
+  store: SheetStore,
+  nodeId: string,
+  aspect: NodeAspectValue
+): void => {
+  store.commit(
+    events.nodeAspectSet({ aspect, happenedAt: new Date(), nodeId })
+  );
 };
 
 export const displayTagsOf = (args: {

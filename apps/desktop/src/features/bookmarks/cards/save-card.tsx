@@ -5,9 +5,11 @@
 import { useEffect, useState } from "react";
 
 import { hueOf } from "../../../lib/site-detect";
+import { ASPECT_CSS, DEFAULT_COVER_RATIO } from "../../../ui/aspect-ratio";
 import { Favicon } from "./favicon";
 
 export interface CardRow {
+  readonly aspect?: string | null;
   readonly createdAt: Date | null;
   readonly deletedAt: Date | null;
   readonly favoritedAt?: Date | null;
@@ -63,6 +65,14 @@ export const isFresh = (row: CardRow): boolean =>
 
 export const titleDisplayOf = (title: string): string =>
   title === "" ? "Untitled" : title;
+
+/** Cover crop per stored aspect; null (or unknown) keeps the design default. */
+const coverRatioOf = (aspect: string | null | undefined): string => {
+  if (aspect === "landscape" || aspect === "portrait" || aspect === "square") {
+    return ASPECT_CSS[aspect];
+  }
+  return DEFAULT_COVER_RATIO;
+};
 
 const MAX_IMAGE_ATTEMPTS = 2;
 const IMAGE_RETRY_DELAY_MS = 1500;
@@ -202,7 +212,10 @@ export const SaveCard = ({
       ) : (
         // Photo card: cover + overlay body on the design's bottom gradient.
         <div className="relative">
-          <div className="bg-surface-muted aspect-[4/4.8] w-full overflow-hidden">
+          <div
+            className="bg-surface-muted sc-cover w-full overflow-hidden"
+            style={{ aspectRatio: coverRatioOf(row.aspect) }}
+          >
             <ThumbImage domain={siteDomain} src={cover} title={row.title} />
           </div>
           <div className="absolute inset-x-0 bottom-0 px-3.5 pt-12 pb-3">

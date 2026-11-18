@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useAppStore } from "../../livestore/store";
+import { AspectRatioPicker } from "../../ui/aspect-ratio";
 import { FieldRow } from "../../ui/field-row";
 import { SCRIM_FADE } from "../../ui/motion";
 import { SheetShell } from "../../ui/sheet-shell";
@@ -23,6 +24,7 @@ import {
   addTagByName,
   autoTitleTarget,
   commitAdd,
+  commitAspect,
   commitField,
   displayTagsOf,
   displayUrlOf,
@@ -275,7 +277,19 @@ export const SheetBody = ({
             tags={displayTags}
           />
         </FieldRow>
-        {isEdit && node !== null ? <SheetMeta node={node} /> : null}
+        {isEdit && node !== null ? (
+          <>
+            <FieldRow label="Aspect">
+              <AspectRatioPicker
+                aspect={node.aspect}
+                onPick={(picked) => {
+                  commitAspect(store, node.id, picked);
+                }}
+              />
+            </FieldRow>
+            <SheetMeta node={node} />
+          </>
+        ) : null}
       </SheetShell>
     </>
   );

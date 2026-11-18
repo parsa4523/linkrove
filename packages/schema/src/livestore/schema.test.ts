@@ -531,3 +531,59 @@ it.effect("listWithCounts counts only live bookmark links", () =>
     })
   )
 );
+
+it.effect("nodeAspectSet stores aspect; re-ingest leaves it alone", () =>
+  runWithStore((store) =>
+    Effect.gen(function* testGen() {
+      const nodeId = mintNodeId(makeMappingId("chrome", "Default", "9"));
+      const provenance = {
+        externalId: "9",
+        originClientId: "clientA",
+        sourceBrowser: "chrome",
+        sourceProfile: "Default",
+      };
+      store.commit(
+        events.nodeUpserted({
+          happenedAt: T0,
+          kind: "bookmark",
+          nodeId,
+          orderKey: "a0",
+          parentId: null,
+          title: "Example",
+          url: "https://example.com",
+          ...provenance,
+        })
+      );
+      store.commit(
+        events.nodeAspectSet({ aspect: "portrait", happenedAt: T0, nodeId })
+      );
+      const rows = queryRows<{ aspect: string | null; title: string }>(
+        store,
+        queryDb(tables.nodes.select())
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.aspect).toBe("portrait");
+      expect(rows[0]?.title).toBe("Example");
+      store.commit(
+        events.nodeUpserted({
+          happenedAt: T0,
+          kind: "bookmark",
+          nodeId,
+          orderKey: "a1",
+          parentId: null,
+          title: "Example v2",
+          url: "https://example.com",
+          ...provenance,
+        })
+      );
+      const after = queryRows<{ aspect: string | null; title: string }>(
+        store,
+        queryDb(tables.nodes.select())
+      );
+      expect(after).toHaveLength(1);
+      expect(after[0]?.aspect).toBe("portrait");
+      expect(after[0]?.title).toBe("Example v2");
+      yield* Effect.void;
+    })
+  )
+);

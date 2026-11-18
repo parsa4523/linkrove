@@ -48,6 +48,9 @@ export const materializers = State.SQLite.materializers(events, {
       .onConflict("id", "replace"),
   ],
 
+  "v1.nodeAspectSet": (args) =>
+    nodes.update({ aspect: args.aspect }).where({ id: args.nodeId }),
+
   "v1.nodeFavoriteSet": (args) =>
     nodes
       .update({ favoritedAt: args.favorited ? args.happenedAt : null })

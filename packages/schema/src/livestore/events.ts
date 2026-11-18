@@ -2,7 +2,7 @@
 // Every write is an upsert so accidental re-emission is harmless.
 import { Events, Schema } from "@livestore/livestore";
 
-import { NodeKind } from "./tables.ts";
+import { NodeAspect, NodeKind } from "./tables.ts";
 
 const DateArg = Schema.DateFromString;
 const optionalText = Schema.NullOr(Schema.String);
@@ -43,6 +43,14 @@ export const events = {
       mappingId: Schema.String,
       nodeId: Schema.String,
       removedAt: Schema.NullOr(DateArg),
+    }),
+  }),
+  nodeAspectSet: Events.synced({
+    name: "v1.nodeAspectSet",
+    schema: Schema.Struct({
+      aspect: NodeAspect,
+      happenedAt: DateArg,
+      nodeId: Schema.String,
     }),
   }),
   nodeFavoriteSet: Events.synced({

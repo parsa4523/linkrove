@@ -34,7 +34,7 @@ export const bookmarks = {
       () => ({
         bindValues: [],
         query: `select n.id, n.kind, n.parentId, n.title, n.url, n.deletedAt, n.orderKey,
-  n.createdAt, n.lastSeenAt, n.favoritedAt,
+  n.aspect, n.createdAt, n.lastSeenAt, n.favoritedAt,
   (select group_concat(t.name, char(31))
      from bookmark_tags bt join tags t on t.id = bt.tagId
     where bt.nodeId = n.id and bt.removedAt is null and t.deletedAt is null) as tagNames
@@ -43,6 +43,7 @@ where n.kind = 'bookmark' and n.deletedAt is null and n.favoritedAt is not null
 order by n.favoritedAt desc`,
         schema: Schema.Array(
           Schema.Struct({
+            aspect: Schema.NullOr(Schema.String),
             createdAt: Schema.NullOr(Schema.DateFromString),
             deletedAt: Schema.NullOr(Schema.DateFromString),
             favoritedAt: Schema.NullOr(Schema.DateFromString),
@@ -85,6 +86,7 @@ order by n.favoritedAt desc`,
       () => ({
         bindValues: [args.parentId, args.tagId],
         query: `select n.id, n.kind, n.parentId, n.title, n.url, n.deletedAt, n.orderKey,
+  n.aspect,
   (select group_concat(t.name, char(31))
      from bookmark_tags bt join tags t on t.id = bt.tagId
     where bt.nodeId = n.id and bt.removedAt is null and t.deletedAt is null) as tagNames
@@ -97,6 +99,7 @@ where n.kind = 'bookmark'
 order by n.orderKey asc`,
         schema: Schema.Array(
           Schema.Struct({
+            aspect: Schema.NullOr(Schema.String),
             deletedAt: Schema.NullOr(Schema.DateFromString),
             id: Schema.String,
             kind: Schema.String,

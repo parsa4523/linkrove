@@ -328,6 +328,72 @@ html.vibrancy main {
   outline-offset: 2px;
 }
 
+/* AspectRatioPicker — Bencho segmented control. 18px glyphs need 40px tabs. */
+.asp {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  width: max-content;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+}
+.asp-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  border-radius: 999px;
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--color-ink) 10%, transparent);
+  opacity: 0;
+  transform: translateX(-100%);
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.asp-thumb[data-on="true"] {
+  opacity: 1;
+}
+.asp-tab {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  background: none;
+  border-radius: 999px;
+  color: var(--color-ink-3);
+  cursor: pointer;
+  transition:
+    color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.asp-tab:hover,
+.asp-tab[aria-checked="true"] {
+  color: var(--color-ink);
+}
+.asp-tab:active {
+  scale: 0.96;
+}
+.asp-tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.asp-tab svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* SaveCard cover morph: 520ms — the .asp thumb (280ms) leads, the cover
+   follows (Bencho's control-leads-the-controlled rule). */
+.sc-cover {
+  transition: aspect-ratio 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* FieldRow (c8tbz6q95s) */
 .frow {
   margin-top: var(--spacing-5);
