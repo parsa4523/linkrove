@@ -27,7 +27,7 @@ const stateClassOf = (dropping: boolean, active: boolean): string => {
   if (active) {
     return "bg-ink/5 text-ink";
   }
-  return "text-ink-2 hover:bg-ink/5 hover:text-ink";
+  return "text-ink-2 hover:text-ink";
 };
 
 export const CollectionRow = ({

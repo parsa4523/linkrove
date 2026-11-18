@@ -1,9 +1,12 @@
 // LibrarySection: the sidebar's LIBRARY rows (design SideItem) — icon + label
 // + count; the active row is ink with white text. "All bookmarks" doubles as
-// the dnd root drop target.
+// the dnd root drop target. Hover highlight is the AnimatedBackground pill
+// (it slides between rows); the active row's solid fill paints over it.
 import { useDroppable } from "@dnd-kit/core";
-import type { ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 
+import { AnimatedBackground } from "../../ui/animated-background";
+import { HOVER_SPRING } from "../../ui/motion";
 import { ROOT_DROPPABLE_ID } from "../bookmarks/dnd-context";
 
 export type LibraryView = "all" | "favorites" | "archive";
@@ -16,32 +19,47 @@ export interface LibraryCounts {
 
 interface LibraryRowProps {
   readonly active: boolean;
+  readonly children?: ReactNode;
+  readonly className?: string;
   readonly count: number;
+  readonly "data-checked"?: string;
+  readonly "data-id"?: string;
   readonly icon: ReactNode;
   readonly label: string;
+  readonly onMouseEnter?: MouseEventHandler<HTMLButtonElement>;
+  readonly onMouseLeave?: MouseEventHandler<HTMLButtonElement>;
   readonly onSelect: () => void;
 }
 
 const ROW_CLASS =
-  "app-no-drag flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-[13px] font-medium";
+  "app-no-drag relative flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-[13px] font-medium";
 
 const rowClassOf = (active: boolean): string =>
-  active
-    ? "bg-ink text-canvas shadow-float"
-    : "text-ink-soft hover:bg-ink/5 hover:text-ink";
+  active ? "bg-ink text-canvas shadow-float" : "text-ink-soft hover:text-ink";
 
 const LibraryRow = ({
   active,
+  children,
+  className,
   count,
+  "data-checked": dataChecked,
+  "data-id": dataId,
   icon,
   label,
+  onMouseEnter,
+  onMouseLeave,
   onSelect,
 }: LibraryRowProps) => (
   <button
-    className={`${ROW_CLASS} ${rowClassOf(active)}`}
+    className={`${ROW_CLASS} ${rowClassOf(active)}${className ? ` ${className}` : ""}`}
+    data-checked={dataChecked}
+    data-id={dataId}
     onClick={onSelect}
+    onMouseEnter={onMouseEnter}
+    onMouseLeave={onMouseLeave}
     type="button"
   >
+    {children}
     {icon}
     <span className="min-w-0 flex-1 truncate">{label}</span>
     <span
@@ -104,16 +122,39 @@ export const SectionLabel = ({
   </p>
 );
 
-const RootDrop = ({ children }: { readonly children: ReactNode }) => {
+interface RootDropProps {
+  readonly children: ReactNode;
+  readonly className?: string;
+  readonly "data-checked"?: string;
+  readonly "data-id"?: string;
+  readonly onMouseEnter?: MouseEventHandler<HTMLDivElement>;
+  readonly onMouseLeave?: MouseEventHandler<HTMLDivElement>;
+}
+
+const RootDrop = ({
+  children,
+  className,
+  "data-checked": dataChecked,
+  "data-id": dataId,
+  onMouseEnter,
+  onMouseLeave,
+}: RootDropProps) => {
   const { isOver, setNodeRef } = useDroppable({
     data: { nodeId: "", type: "root" },
     id: ROOT_DROPPABLE_ID,
   });
   return (
     <div
-      className={
-        isOver ? "bg-accent-soft ring-accent/60 rounded-row ring-2" : ""
-      }
+      className={[
+        className,
+        isOver ? "bg-accent-soft ring-accent/60 rounded-row ring-2" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      data-checked={dataChecked}
+      data-id={dataId}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       ref={setNodeRef}
     >
       {children}
@@ -135,35 +176,43 @@ export const LibrarySection = ({
   <section aria-label="Library">
     <SectionLabel>Library</SectionLabel>
     <div className="flex flex-col gap-0.5">
-      <RootDrop>
+      <AnimatedBackground
+        className="bg-ink/5 rounded-row -z-10"
+        enableHover
+        transition={HOVER_SPRING}
+      >
+        <RootDrop data-id="view-all">
+          <LibraryRow
+            active={activeView === "all"}
+            count={counts.live}
+            icon={<GridGlyph tinted={activeView !== "all"} />}
+            label="All bookmarks"
+            onSelect={() => {
+              onSelect("all");
+            }}
+          />
+        </RootDrop>
         <LibraryRow
-          active={activeView === "all"}
-          count={counts.live}
-          icon={<GridGlyph tinted={activeView !== "all"} />}
-          label="All bookmarks"
+          active={activeView === "favorites"}
+          count={counts.favorited}
+          data-id="view-favorites"
+          icon={<StarGlyph tinted={activeView !== "favorites"} />}
+          label="Favorites"
           onSelect={() => {
-            onSelect("all");
+            onSelect("favorites");
           }}
         />
-      </RootDrop>
-      <LibraryRow
-        active={activeView === "favorites"}
-        count={counts.favorited}
-        icon={<StarGlyph tinted={activeView !== "favorites"} />}
-        label="Favorites"
-        onSelect={() => {
-          onSelect("favorites");
-        }}
-      />
-      <LibraryRow
-        active={activeView === "archive"}
-        count={counts.trashed}
-        icon={<ArchiveGlyph tinted={activeView !== "archive"} />}
-        label="Archived"
-        onSelect={() => {
-          onSelect("archive");
-        }}
-      />
+        <LibraryRow
+          active={activeView === "archive"}
+          count={counts.trashed}
+          data-id="view-archive"
+          icon={<ArchiveGlyph tinted={activeView !== "archive"} />}
+          label="Archived"
+          onSelect={() => {
+            onSelect("archive");
+          }}
+        />
+      </AnimatedBackground>
     </div>
   </section>
 );
