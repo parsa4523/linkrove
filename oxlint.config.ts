@@ -9,5 +9,6 @@ export default defineConfig({
     ".claude/**",
     "docs/**",
     "skills-lock.json",
+    "scripts/evolu-spike/**",
   ],
 });

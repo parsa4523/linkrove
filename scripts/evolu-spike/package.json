@@ -1,0 +1,25 @@
+{
+  "name": "evolu-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "relay": "node src/relay.ts"
+  },
+  "dependencies": {
+    "@evolu/common": "8.29.0",
+    "@evolu/nodejs": "4.6.0",
+    "@evolu/react": "11.3.0",
+    "@evolu/react-web": "3.2.1",
+    "@evolu/web": "3.9.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "ws": "8.22.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "vite": "^8.3.5"
+  }
+}
