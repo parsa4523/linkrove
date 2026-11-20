@@ -2,7 +2,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    environment: "jsdom",
-    passWithNoTests: true,
+    environment: "node",
+    setupFiles: ["./src/test/setup.ts"],
+    testTimeout: 20_000,
   },
 });

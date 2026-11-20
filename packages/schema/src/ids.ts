@@ -1,41 +1,72 @@
-// Id helpers: mapping ids, deterministic node ids minted from mapping ids.
-import { nanoid } from "@livestore/livestore";
+// Id brands and deterministic id minting. One brand ("Node") covers every id
+// that refers to a logical node; literal correlation strings keep their text in
+// `key` columns because createIdFromString hashes rather than preserves.
 
-/** `${browser}:${profile}:${externalId}` — stable per browser-profile node. */
-export const makeMappingId = (
+import {
+  createId,
+  createIdFromString,
+  createRandomBytes,
+  id,
+} from "@evolu/common";
+
+export const NodeIdBrand = id("Node");
+export type NodeId = typeof NodeIdBrand.Output;
+export const TagIdBrand = id("Tag");
+export type TagId = typeof TagIdBrand.Output;
+export const BookmarkTagIdBrand = id("BookmarkTag");
+export type BookmarkTagId = typeof BookmarkTagIdBrand.Output;
+export const MappingIdBrand = id("Mapping");
+export type MappingId = typeof MappingIdBrand.Output;
+export const SourceIdBrand = id("Source");
+export type SourceId = typeof SourceIdBrand.Output;
+export const UiPrefIdBrand = id("UiPref");
+export type UiPrefId = typeof UiPrefIdBrand.Output;
+
+// Fixed namespaces keep the hash domains of different id kinds apart. They are
+// themselves deterministic, so ids stay stable across devices and diff runs.
+const nodeIdNamespace = createIdFromString("dev.bookmark.node/v1");
+const pairIdNamespace = createIdFromString("dev.bookmark.bookmark-tag/v1");
+const sourceIdNamespace = createIdFromString("dev.bookmark.source/v1");
+const mappingIdNamespace = createIdFromString("dev.bookmark.mapping/v1");
+
+/**
+ * The literal correlation string `${browser}:${profile}:${externalId}` — the
+ * value the gateway, actuator, and logs pass around. Stored verbatim in the
+ * mapping table's `key` column; the hashed MappingId is for identity only.
+ */
+export const makeMappingKey = (
   browser: string,
   profile: string,
   externalId: string
 ): string => `${browser}:${profile}:${externalId}`;
 
-/** `${browser}:${profile}` — stable per browser-profile source. */
-export const makeSourceId = (browser: string, profile: string): string =>
+/** The literal `${browser}:${profile}` source key. */
+export const makeSourceKey = (browser: string, profile: string): string =>
   `${browser}:${profile}`;
 
-// 64-bit FNV-1a over UTF-8 bytes, two independent rounds for a 128-bit digest.
-const fnv1a64 = (seed: bigint, input: string): bigint => {
-  let hash = seed;
-  for (const byte of new TextEncoder().encode(input)) {
-    // oxlint-disable-next-line no-bitwise -- hash construction needs bitwise ops
-    hash ^= BigInt(byte);
-    hash *= 0x1_00_00_00_01_b3n;
-    // oxlint-disable-next-line no-bitwise -- hash construction needs bitwise ops
-    hash &= 0xff_ff_ff_ff_ff_ff_ff_ffn;
-  }
-  return hash;
-};
+export const mintNodeId = (mappingKey: string): NodeId =>
+  NodeIdBrand.orThrow(createIdFromString(mappingKey, nodeIdNamespace));
 
-/**
- * Deterministic node id minted from a mapping id: stable across diff runs
- * and machines without coordination (same input -> same id).
- */
-export const mintNodeId = (mappingId: string): string => {
-  const a = fnv1a64(0xcb_f2_9c_e4_84_22_23_25n, mappingId);
-  const b = fnv1a64(0x27_d4_eb_2f_16_56_67_c5n, `salt:${mappingId}`);
-  return `n_${a.toString(36)}${b.toString(36)}`;
-};
+export const mintMappingId = (mappingKey: string): MappingId =>
+  MappingIdBrand.orThrow(createIdFromString(mappingKey, mappingIdNamespace));
 
-export const newId = (prefix?: string): string => {
-  const id = nanoid();
-  return prefix === undefined ? id : `${prefix}_${id}`;
-};
+export const mintSourceId = (sourceKey: string): SourceId =>
+  SourceIdBrand.orThrow(createIdFromString(sourceKey, sourceIdNamespace));
+
+export const mintBookmarkTagId = (
+  bookmarkId: NodeId,
+  tagId: TagId
+): BookmarkTagId =>
+  BookmarkTagIdBrand.orThrow(
+    createIdFromString(`${bookmarkId}:${tagId}`, pairIdNamespace)
+  );
+
+export const newNodeId = (): NodeId =>
+  createId<"Node">({ randomBytes: createRandomBytes() });
+
+export const newTagId = (): TagId =>
+  createId<"Tag">({ randomBytes: createRandomBytes() });
+
+export const UiPrefRowId: UiPrefId = UiPrefIdBrand.orThrow(
+  createIdFromString("ui-prefs")
+);

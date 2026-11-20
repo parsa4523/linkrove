@@ -4,26 +4,24 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./livestore/schema": "./src/livestore/schema.ts",
-    "./livestore/tables": "./src/livestore/tables.ts",
-    "./livestore/events": "./src/livestore/events.ts",
-    "./livestore/materializers": "./src/livestore/materializers.ts",
-    "./queries": "./src/queries/index.ts",
-    "./order": "./src/order.ts",
-    "./bridge": "./src/bridge/index.ts",
+    "./apply": "./src/apply.ts",
+    "./bridge": "./src/bridge.ts",
+    "./ids": "./src/ids.ts",
+    "./polyfill": "./src/polyfill.ts",
+    "./queries": "./src/queries.ts",
+    "./schema": "./src/schema.ts",
     "./url": "./src/url.ts",
-    "./ids": "./src/ids.ts"
+    "./writes": "./src/writes.ts"
   },
   "scripts": {
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@livestore/livestore": "0.5.0",
-    "effect": "^4.0.6",
-    "fractional-indexing": "^3.3.0"
+    "@evolu/common": "^8.29.0",
+    "kysely": "0.29.7"
   },
   "devDependencies": {
-    "@livestore/adapter-web": "0.5.0"
+    "@evolu/nodejs": "^4.6.0"
   }
 }
