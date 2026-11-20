@@ -1,16 +1,18 @@
 // Bounded-exhaustive formal check of treeDiff twice-idempotence.
 //
 // Property: for every scenario in the generated space, running treeDiff,
-// materializing its commits into (canonical rows, mappings), and running
-// treeDiff again with the same parsed tree, ledger, and `now` emits zero
-// commits. This is the twice-idempotence contract documented on `treeDiff`
+// applying its row change-sets to in-memory rows, and running treeDiff again
+// with the same parsed tree, ledger, and `now` emits zero changes. This is
+// the twice-idempotence contract documented on `treeDiff`
 // (packages/ingest/src/diff/index.ts), checked over an enumerated bound
 // rather than hand-picked fixtures.
 //
-// The mirror materializer in this file mirrors the four event materializers
-// in packages/schema/src/livestore/materializers.ts that treeDiff emits
-// (v1.mappingUpserted, v1.nodeUpserted, v1.nodeMoved, v1.nodeTrashed).
-// Any other event name throws — keep both files in step.
+// The in-memory applier mirrors the schema package's applyWrites for exactly
+// the builder kinds treeDiff emits (bookmark/collection upsert + patch and
+// mapping upsert): an upsert writes the provided columns, a patch merges
+// into an existing row and no-ops when the row is absent. It throws on any
+// unexpected change kind or table, and on a node id landing in both tables
+// (kind flips are outside the bound).
 //
 // Run: cd packages/ingest && bun run verify:treediff
 import {
@@ -18,16 +20,20 @@ import {
   contentHashKey,
   remoteStateHashKey,
 } from "@bookmark/extension-protocol";
-import { makeMappingId, mintNodeId } from "@bookmark/schema/ids";
+import {
+  makeMappingKey,
+  mintMappingId,
+  mintNodeId,
+} from "@bookmark/schema/ids";
 
 import { treeDiff } from "../src/diff/index.ts";
 import type {
   CanonicalNode,
   LedgerEntry,
   MappingRow,
-  NodeKind,
   ParsedNode,
   TreeDiffInput,
+  TreeDiffResult,
 } from "../src/types.ts";
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
@@ -45,25 +51,21 @@ const TITLE_OTHER = "Other";
 const URL_A = "https://a.example";
 const URL_B = "https://b.example";
 const URL_OTHER = "https://other.example";
-const KEY_A0 = "a0";
-const KEY_A1 = "a1";
-const KEY_ZZ = "a5";
 
-const N_B1 = mintNodeId(makeMappingId(BROWSER, PROFILE, "b1"));
-const N_B2 = mintNodeId(makeMappingId(BROWSER, PROFILE, "b2"));
-const N_F1 = mintNodeId(makeMappingId(BROWSER, PROFILE, "f1"));
-const N_FX = mintNodeId(makeMappingId(OTHER_BROWSER, PROFILE, "fx1"));
+const keyOf = (externalId: string): string =>
+  makeMappingKey(BROWSER, PROFILE, externalId);
+
+const N_B1 = mintNodeId(keyOf("b1"));
+const N_B2 = mintNodeId(keyOf("b2"));
+const N_F1 = mintNodeId(keyOf("f1"));
+const N_FX = mintNodeId("firefox:Default:fx1");
 
 const MAX_REPORTED = 3;
-
-interface DiffCommit {
-  readonly args: Record<string, unknown>;
-  readonly name: string;
-}
 
 interface Scenario {
   readonly canonical: readonly CanonicalNode[];
   readonly delta: boolean;
+  readonly expectRunOneChanges?: number;
   readonly label: string;
   readonly ledger: readonly LedgerEntry[];
   readonly mappings: readonly MappingRow[];
@@ -78,7 +80,7 @@ interface Violation {
 const parsedNode = (args: {
   readonly externalId: string;
   readonly index?: number;
-  readonly kind: NodeKind;
+  readonly kind: "bookmark" | "collection" | "separator";
   readonly parentExternalId?: string | null;
   readonly parentUnspecified?: boolean;
   readonly title: string;
@@ -124,41 +126,39 @@ const collection = (
     ...overrides,
   });
 
-const separator = (
-  externalId: string,
-  title: string,
-  overrides: Partial<
-    Pick<ParsedNode, "index" | "parentExternalId" | "parentUnspecified">
-  > = {}
-): ParsedNode =>
-  parsedNode({ externalId, kind: "separator", title, url: null, ...overrides });
+const separator = (externalId: string): ParsedNode =>
+  parsedNode({
+    externalId,
+    kind: "separator",
+    title: "",
+    url: null,
+  });
 
 const canonicalRow = (args: {
   readonly deletedAt?: Date | null;
-  readonly id: string;
-  readonly kind: NodeKind;
-  readonly orderKey: string;
-  readonly parentId?: string | null;
+  readonly id: CanonicalNode["id"];
+  readonly kind: "bookmark" | "collection";
+  readonly parentId?: CanonicalNode["parentId"];
   readonly title: string;
   readonly url?: string | null;
 }): CanonicalNode => ({
   deletedAt: args.deletedAt ?? null,
   id: args.id,
   kind: args.kind,
-  orderKey: args.orderKey,
   parentId: args.parentId ?? null,
   title: args.title,
-  url: args.url ?? null,
+  url: args.kind === "collection" ? null : (args.url ?? null),
 });
 
 const mappingRow = (args: {
   readonly externalId: string;
   readonly hash?: string | null;
   readonly lastPushedAt?: Date | null;
-  readonly nodeId: string;
+  readonly nodeId: MappingRow["nodeId"];
   readonly removedAt?: Date | null;
 }): MappingRow => ({
-  id: makeMappingId(BROWSER, PROFILE, args.externalId),
+  id: mintMappingId(keyOf(args.externalId)),
+  key: keyOf(args.externalId),
   lastPushedAt: args.lastPushedAt ?? null,
   lastPushedHash: args.hash ?? null,
   lastSeenAt: new Date(0),
@@ -190,127 +190,135 @@ const resolveHash = (choice: HashChoice, parsed: ParsedNode): string | null => {
   return remoteStateHashKey(parsed.title, parsed.url, parsed.parentExternalId);
 };
 
-// --- Mirror of materializers.ts for the events treeDiff emits ---
+// --- In-memory applier mirroring the schema's applyWrites ---
 
-interface MirrorState {
-  readonly canonical: Map<string, CanonicalNode>;
-  readonly mappings: Map<string, MappingRow>;
+interface ApplierState {
+  readonly bookmarks: Map<string, Record<string, unknown>>;
+  readonly collections: Map<string, Record<string, unknown>>;
+  readonly mappings: Map<string, Record<string, unknown>>;
 }
 
-const requireString = (args: Record<string, unknown>, key: string): string => {
-  const value = args[key];
-  if (typeof value !== "string") {
-    throw new TypeError(`commit arg ${key} is not a string: ${String(value)}`);
-  }
-  return value;
-};
+const isoToDate = (value: unknown): Date | null =>
+  typeof value === "string" ? new Date(value) : null;
 
-const optionalString = (
-  args: Record<string, unknown>,
-  key: string
-): string | null => {
-  const value = args[key];
-  if (value === null) {
-    return null;
-  }
-  return requireString(args, key);
-};
+const dateToIso = (date: Date | null): string | null =>
+  date === null ? null : date.toISOString();
 
-const optionalDate = (
-  args: Record<string, unknown>,
-  key: string
-): Date | null => {
-  const value = args[key];
-  if (value === null) {
-    return null;
-  }
-  if (!(value instanceof Date)) {
-    throw new TypeError(`commit arg ${key} is not a Date: ${String(value)}`);
-  }
-  return value;
-};
-
-const requireKind = (args: Record<string, unknown>): NodeKind => {
-  const value = requireString(args, "kind");
-  if (value !== "bookmark" && value !== "collection" && value !== "separator") {
-    throw new Error(`commit arg kind is not a NodeKind: ${value}`);
-  }
-  return value;
-};
-
-const upsertCanonical = (state: MirrorState, row: CanonicalNode): void => {
-  state.canonical.set(row.id, row);
-};
-
-const materialize = (
-  state: MirrorState,
-  commits: readonly DiffCommit[]
+/** Applies change-sets exactly like applyWrites: an upsert writes the
+ * provided columns, a patch merges into an existing row, a patch on a
+ * missing row is a no-op (Evolu update semantics). Throws on any unexpected
+ * change shape and on a node id landing in both node tables. */
+const applyChanges = (
+  state: ApplierState,
+  changes: TreeDiffResult["changes"]
 ): void => {
-  for (const commit of commits) {
-    const { args } = commit;
-    if (commit.name === "v1.nodeUpserted") {
-      upsertCanonical(state, {
-        deletedAt: null,
-        id: requireString(args, "nodeId"),
-        kind: requireKind(args),
-        orderKey: requireString(args, "orderKey"),
-        parentId: optionalString(args, "parentId"),
-        title: requireString(args, "title"),
-        url: optionalString(args, "url"),
-      });
+  for (const change of changes) {
+    let rows: ApplierState["bookmarks"];
+    if (change.kind === "update" && change.table === "mapping") {
+      throw new Error(`applier does not know ${change.kind} ${change.table}`);
+    }
+    if (change.table === "bookmark") {
+      rows = state.bookmarks;
+    } else if (change.table === "collection") {
+      rows = state.collections;
+    } else {
+      rows = state.mappings;
+    }
+    if (change.kind === "update" && !rows.has(change.id)) {
       continue;
     }
-    if (commit.name === "v1.nodeMoved") {
-      const nodeId = requireString(args, "nodeId");
-      const existing = state.canonical.get(nodeId);
-      // SQLite UPDATE on a missing row is a no-op.
-      if (existing === undefined) {
-        continue;
-      }
-      upsertCanonical(state, {
-        ...existing,
-        deletedAt: null,
-        orderKey: requireString(args, "orderKey"),
-        parentId: optionalString(args, "parentId"),
-      });
-      continue;
+    rows.set(change.id, { ...rows.get(change.id), ...change.values });
+  }
+  for (const id of state.bookmarks.keys()) {
+    if (state.collections.has(id)) {
+      throw new Error(`node id present in both tables: ${String(id)}`);
     }
-    if (commit.name === "v1.nodeTrashed") {
-      const nodeId = requireString(args, "nodeId");
-      const existing = state.canonical.get(nodeId);
-      if (existing === undefined) {
-        continue;
-      }
-      upsertCanonical(state, {
-        ...existing,
-        deletedAt: optionalDate(args, "happenedAt"),
-      });
-      continue;
-    }
-    if (commit.name === "v1.mappingUpserted") {
-      const mappingId = requireString(args, "mappingId");
-      state.mappings.set(mappingId, {
-        id: mappingId,
-        lastPushedAt: optionalDate(args, "lastPushedAt"),
-        lastPushedHash: optionalString(args, "lastPushedHash"),
-        lastSeenAt: optionalDate(args, "lastSeenAt") ?? NOW,
-        nodeId: requireString(args, "nodeId"),
-        removedAt: optionalDate(args, "removedAt"),
-      });
-      continue;
-    }
-    throw new Error(
-      `mirror does not know event ${commit.name} — keep this materializer in step with packages/schema/src/livestore/materializers.ts`
-    );
   }
 };
+
+const rowsFromState = (state: ApplierState): CanonicalNode[] => [
+  ...[...state.bookmarks.entries()].map(([id, values]) => ({
+    deletedAt: isoToDate(values.deletedAt),
+    id: id as CanonicalNode["id"],
+    kind: "bookmark" as const,
+    parentId: (values.parentId ?? null) as CanonicalNode["parentId"],
+    title: (values.title ?? "") as string,
+    url: (values.url ?? null) as string | null,
+  })),
+  ...[...state.collections.entries()].map(([id, values]) => ({
+    deletedAt: isoToDate(values.deletedAt),
+    id: id as CanonicalNode["id"],
+    kind: "collection" as const,
+    parentId: (values.parentId ?? null) as CanonicalNode["parentId"],
+    title: (values.name ?? "") as string,
+    url: null,
+  })),
+];
+
+const mappingsFromState = (state: ApplierState): MappingRow[] =>
+  [...state.mappings.entries()].map(([id, values]) => ({
+    id: id as MappingRow["id"],
+    key: (values.key ?? "") as string,
+    lastPushedAt: isoToDate(values.lastPushedAt),
+    lastPushedHash: (values.lastPushedHash ?? null) as string | null,
+    lastSeenAt: isoToDate(values.lastSeenAt) ?? NOW,
+    nodeId: values.nodeId as MappingRow["nodeId"],
+    removedAt: isoToDate(values.removedAt),
+  }));
 
 // --- Scenario checking ---
 
 const dump = (value: unknown): string => JSON.stringify(value);
 
-const commitSummary = (commits: readonly DiffCommit[]): unknown[] =>
-  commits.map((commit) => ({ args: commit.args, name: commit.name }));
+const changeSummary = (changes: TreeDiffResult["changes"]): unknown[] =>
+  changes.map((change) => ({ ...change }));
+
+const applierStateFrom = (scenario: Scenario): ApplierState => ({
+  bookmarks: new Map(
+    scenario.canonical
+      .filter((row) => row.kind === "bookmark")
+      .map((row) => [
+        row.id,
+        {
+          deletedAt: dateToIso(row.deletedAt),
+          externalId: null,
+          id: row.id,
+          name: row.title,
+          parentId: row.parentId,
+          title: row.title,
+          url: row.url,
+        },
+      ])
+  ),
+  collections: new Map(
+    scenario.canonical
+      .filter((row) => row.kind === "collection")
+      .map((row) => [
+        row.id,
+        {
+          deletedAt: dateToIso(row.deletedAt),
+          id: row.id,
+          name: row.title,
+          parentId: row.parentId,
+          title: row.title,
+        },
+      ])
+  ),
+  mappings: new Map(
+    scenario.mappings.map((row) => [
+      row.id,
+      {
+        id: row.id,
+        key: row.key,
+        lastPushedAt: dateToIso(row.lastPushedAt),
+        lastPushedHash: row.lastPushedHash,
+        lastSeenAt: dateToIso(row.lastSeenAt),
+        nodeId: row.nodeId,
+        removedAt: dateToIso(row.removedAt),
+      },
+    ])
+  ),
+});
 
 const checkScenario = (scenario: Scenario): Violation | null => {
   const baseInput: TreeDiffInput = {
@@ -323,51 +331,63 @@ const checkScenario = (scenario: Scenario): Violation | null => {
     parsed: [...scenario.parsed],
     profile: PROFILE,
   };
-  let runOneCommits: readonly DiffCommit[];
+  let runOne: TreeDiffResult;
   try {
-    runOneCommits = treeDiff(baseInput).commits as readonly DiffCommit[];
+    runOne = treeDiff(baseInput);
   } catch (error) {
     return {
       detail: `${dump(scenario)}\ntreeDiff threw on run one: ${String(error)}`,
       label: scenario.label,
     };
   }
-  const state: MirrorState = {
-    canonical: new Map(scenario.canonical.map((node) => [node.id, node])),
-    mappings: new Map(
-      scenario.mappings.map((mapping) => [mapping.id, mapping])
-    ),
-  };
-  materialize(state, runOneCommits);
-  let runTwoCommits: readonly DiffCommit[];
-  try {
-    runTwoCommits = treeDiff({
-      ...baseInput,
-      canonical: [...state.canonical.values()],
-      mappings: [...state.mappings.values()],
-    }).commits as readonly DiffCommit[];
-  } catch (error) {
+  if (
+    scenario.expectRunOneChanges !== undefined &&
+    runOne.changes.length !== scenario.expectRunOneChanges
+  ) {
     return {
-      detail: `${dump(scenario)}\nrun-one commits: ${dump(
-        commitSummary(runOneCommits)
-      )}\ntreeDiff threw on run two: ${String(error)}`,
+      detail: `${dump(scenario)}\nrun one emitted ${String(
+        runOne.changes.length
+      )} changes, expected ${String(scenario.expectRunOneChanges)}: ${dump(
+        changeSummary(runOne.changes)
+      )}`,
       label: scenario.label,
     };
   }
-  if (runTwoCommits.length === 0) {
-    return null;
+  const state = applierStateFrom(scenario);
+  try {
+    applyChanges(state, runOne.changes);
+    const runTwo = treeDiff({
+      ...baseInput,
+      canonical: rowsFromState(state),
+      mappings: mappingsFromState(state),
+    });
+    if (runTwo.changes.length === 0) {
+      return null;
+    }
+    return {
+      detail: `${dump(scenario)}\nrun-one changes: ${dump(
+        changeSummary(runOne.changes)
+      )}\nrun-two changes (must be empty): ${dump(
+        changeSummary(runTwo.changes)
+      )}`,
+      label: scenario.label,
+    };
+  } catch (error) {
+    return {
+      detail: `${dump(scenario)}\nrun-one changes: ${dump(
+        changeSummary(runOne.changes)
+      )}\napplier threw: ${String(error)}`,
+      label: scenario.label,
+    };
   }
-  return {
-    detail: `${dump(scenario)}\nrun-one commits: ${dump(
-      commitSummary(runOneCommits)
-    )}\nrun-two commits (must be empty): ${dump(commitSummary(runTwoCommits))}`,
-    label: scenario.label,
-  };
 };
 
 // --- Space A1: single node slot, full alphabets ---
 
-// Parsed variants for one node at the root (parent null).
+// Parsed variants for one node at the root (parent null). Node kind is kept
+// in step with the seeded row kind: a kind flip between runs would put one
+// node id into both Evolu tables, which is a caller-side merge hazard the
+// bound does not model (see the skill's scope limits).
 const a1ParsedVariants = (): ParsedNode[] => {
   const variants: ParsedNode[] = [];
   for (const title of [TITLE_A, TITLE_B]) {
@@ -377,10 +397,7 @@ const a1ParsedVariants = (): ParsedNode[] => {
       }
     }
     for (const parentUnspecified of [false, true]) {
-      variants.push(
-        collection("b1", title, { parentUnspecified }),
-        separator("b1", title, { parentUnspecified })
-      );
+      variants.push(collection("b1", title, { parentUnspecified }));
     }
   }
   return variants;
@@ -388,47 +405,59 @@ const a1ParsedVariants = (): ParsedNode[] => {
 
 interface NodeStateSpec {
   readonly rowDeleted: Date | null;
-  readonly rowKind: NodeKind;
-  readonly rowKey: string;
-  readonly rowParentId: string | null;
+  readonly rowKind: "bookmark" | "collection";
+  readonly rowParentId: CanonicalNode["parentId"];
   readonly rowTitle: string;
-  readonly rowUrl: string;
+  readonly rowUrl: string | null;
   readonly hash: HashChoice;
   readonly removedAt: Date | null;
 }
 
-const a1NodeStates = (): (NodeStateSpec | "fresh" | "orphan")[] => [
-  "fresh",
-  "orphan",
-  ...(() => {
-    const specs: NodeStateSpec[] = [];
-    for (const rowKind of ["bookmark", "collection"] as const) {
-      for (const rowTitle of [TITLE_A, TITLE_B]) {
-        for (const rowUrl of [URL_A, URL_OTHER]) {
-          for (const rowKey of [KEY_A0, KEY_ZZ]) {
-            for (const rowDeleted of [null, TRASHED_AT]) {
-              for (const hash of ["none", "parsed", "other"] as const) {
-                for (const removedAt of [null, REMOVED_AT]) {
-                  specs.push({
-                    hash,
-                    removedAt,
-                    rowDeleted,
-                    rowKey,
-                    rowKind,
-                    rowParentId: null,
-                    rowTitle,
-                    rowUrl,
-                  });
-                }
-              }
-            }
+const bookmarkRowStates = (): NodeStateSpec[] => {
+  const specs: NodeStateSpec[] = [];
+  for (const rowTitle of [TITLE_A, TITLE_B]) {
+    for (const rowUrl of [URL_A, URL_OTHER]) {
+      for (const rowDeleted of [null, TRASHED_AT]) {
+        for (const hash of ["none", "parsed", "other"] as const) {
+          for (const removedAt of [null, REMOVED_AT]) {
+            specs.push({
+              hash,
+              removedAt,
+              rowDeleted,
+              rowKind: "bookmark",
+              rowParentId: null,
+              rowTitle,
+              rowUrl,
+            });
           }
         }
       }
     }
-    return specs;
-  })(),
-];
+  }
+  return specs;
+};
+
+const collectionRowStates = (): NodeStateSpec[] => {
+  const specs: NodeStateSpec[] = [];
+  for (const rowTitle of [TITLE_A, TITLE_B]) {
+    for (const rowDeleted of [null, TRASHED_AT]) {
+      for (const hash of ["none", "parsed", "other"] as const) {
+        for (const removedAt of [null, REMOVED_AT]) {
+          specs.push({
+            hash,
+            removedAt,
+            rowDeleted,
+            rowKind: "collection",
+            rowParentId: null,
+            rowTitle,
+            rowUrl: null,
+          });
+        }
+      }
+    }
+  }
+  return specs;
+};
 
 const assembleMappedNode = (
   spec: NodeStateSpec,
@@ -438,9 +467,8 @@ const assembleMappedNode = (
   canonical: [
     canonicalRow({
       deletedAt: spec.rowDeleted,
-      id: mintNodeId(makeMappingId(BROWSER, PROFILE, externalId)),
+      id: mintNodeId(keyOf(externalId)),
       kind: spec.rowKind,
-      orderKey: spec.rowKey,
       parentId: spec.rowParentId,
       title: spec.rowTitle,
       url: spec.rowUrl,
@@ -450,7 +478,7 @@ const assembleMappedNode = (
     mappingRow({
       externalId,
       hash: resolveHash(spec.hash, parsed),
-      nodeId: mintNodeId(makeMappingId(BROWSER, PROFILE, externalId)),
+      nodeId: mintNodeId(keyOf(externalId)),
       removedAt: spec.removedAt,
     }),
   ],
@@ -480,44 +508,60 @@ const ledgerVariantsFor = (parsed: ParsedNode): LedgerEntry[][] => {
 };
 
 const spaceA1 = function* spaceA1(): Generator<Scenario> {
-  const states = a1NodeStates();
+  const states = {
+    bookmark: bookmarkRowStates(),
+    collection: collectionRowStates(),
+  };
   for (const parsed of a1ParsedVariants()) {
-    for (const ledger of ledgerVariantsFor(parsed)) {
-      for (const delta of [false, true]) {
-        for (const state of states) {
-          const label = `A1/${parsed.kind}:${parsed.title}:${parsed.url}:pu${String(
-            parsed.parentUnspecified
-          )}/${state === "fresh" || state === "orphan" ? state : `${state.rowKind}:${state.rowTitle}:${state.rowUrl}:${state.rowKey}:del${String(state.rowDeleted !== null)}:h${state.hash}:rem${String(state.removedAt !== null)}`}/ledger${String(ledger.length > 0)}/delta${String(delta)}`;
-          let assembled: {
-            canonical: CanonicalNode[];
-            mappings: MappingRow[];
-          };
-          if (state === "fresh") {
-            assembled = { canonical: [], mappings: [] };
-          } else if (state === "orphan") {
-            assembled = {
-              canonical: [
-                canonicalRow({
-                  id: N_B1,
-                  kind: "bookmark",
-                  orderKey: KEY_A0,
-                  title: TITLE_A,
-                  url: URL_A,
-                }),
-              ],
-              mappings: [],
+    const rowStates =
+      parsed.kind === "bookmark" ? states.bookmark : states.collection;
+    const kinds = ["fresh", "orphan", "mapped"] as const;
+    for (const stateKind of kinds) {
+      for (const spec of stateKind === "mapped" ? rowStates : [null]) {
+        for (const ledger of ledgerVariantsFor(parsed)) {
+          for (const delta of [false, true]) {
+            let assembled: {
+              canonical: CanonicalNode[];
+              mappings: MappingRow[];
             };
-          } else {
-            assembled = assembleMappedNode(state, parsed, "b1");
+            if (stateKind === "fresh") {
+              assembled = { canonical: [], mappings: [] };
+            } else if (stateKind === "orphan") {
+              assembled = {
+                canonical: [
+                  canonicalRow({
+                    id: N_B1,
+                    kind:
+                      parsed.kind === "bookmark" ? "bookmark" : "collection",
+                    title: TITLE_A,
+                    url: parsed.kind === "bookmark" ? URL_A : null,
+                  }),
+                ],
+                mappings: [],
+              };
+            } else {
+              if (spec === null) {
+                throw new Error("mapped state requires a row spec");
+              }
+              assembled = assembleMappedNode(spec, parsed, "b1");
+            }
+            yield {
+              canonical: assembled.canonical,
+              delta,
+              label: `A1/${parsed.kind}:${parsed.title}:${parsed.url}:pu${String(
+                parsed.parentUnspecified
+              )}/${stateKind}${
+                spec === null
+                  ? ""
+                  : `:${spec.rowTitle}:${String(spec.rowUrl)}:del${String(
+                      spec.rowDeleted !== null
+                    )}:h${spec.hash}:rem${String(spec.removedAt !== null)}`
+              }/ledger${String(ledger.length > 0)}/delta${String(delta)}`,
+              ledger,
+              mappings: assembled.mappings,
+              parsed: [parsed],
+            };
           }
-          yield {
-            canonical: assembled.canonical,
-            delta,
-            label,
-            ledger,
-            mappings: assembled.mappings,
-            parsed: [parsed],
-          };
         }
       }
     }
@@ -529,55 +573,54 @@ const spaceA1 = function* spaceA1(): Generator<Scenario> {
 const spaceA1b = function* spaceA1b(): Generator<Scenario> {
   for (const delta of [false, true]) {
     for (const rowTitle of [TITLE_A, TITLE_B]) {
-      for (const rowKey of [KEY_A0, KEY_ZZ]) {
-        for (const rowDeleted of [null, TRASHED_AT]) {
-          for (const hash of ["none", "other"] as const) {
-            for (const removedAt of [null, REMOVED_AT]) {
-              const row = canonicalRow({
-                deletedAt: rowDeleted,
-                id: N_B1,
-                kind: "bookmark",
-                orderKey: rowKey,
-                title: rowTitle,
-                url: URL_A,
-              });
-              const ledgerVariants: LedgerEntry[][] = [
-                [],
-                [
-                  ledgerEntry({
-                    ageMs: FRESH_AGE_MS,
-                    hash: contentHashKey(rowTitle, URL_A),
+      for (const rowDeleted of [null, TRASHED_AT]) {
+        for (const hash of ["none", "other"] as const) {
+          for (const removedAt of [null, REMOVED_AT]) {
+            const row = canonicalRow({
+              deletedAt: rowDeleted,
+              id: N_B1,
+              kind: "bookmark",
+              title: rowTitle,
+              url: URL_A,
+            });
+            const ledgerVariants: LedgerEntry[][] = [
+              [],
+              [
+                ledgerEntry({
+                  ageMs: FRESH_AGE_MS,
+                  hash: contentHashKey(rowTitle, URL_A),
+                }),
+              ],
+              [
+                ledgerEntry({
+                  ageMs: STALE_AGE_MS,
+                  hash: contentHashKey(rowTitle, URL_A),
+                }),
+              ],
+            ];
+            for (const [ledgerIndex, ledger] of ledgerVariants.entries()) {
+              yield {
+                canonical: [row],
+                delta,
+                label: `A1b/t${rowTitle}:del${String(
+                  rowDeleted !== null
+                )}:h${hash}:rem${String(removedAt !== null)}/ledger${String(
+                  ledgerIndex
+                )}/delta${String(delta)}`,
+                ledger,
+                mappings: [
+                  mappingRow({
+                    externalId: "b1",
+                    hash:
+                      hash === "none"
+                        ? null
+                        : remoteStateHashKey(rowTitle, URL_A, null),
+                    nodeId: N_B1,
+                    removedAt,
                   }),
                 ],
-                [
-                  ledgerEntry({
-                    ageMs: STALE_AGE_MS,
-                    hash: contentHashKey(rowTitle, URL_A),
-                  }),
-                ],
-              ];
-              for (const [ledgerIndex, ledger] of ledgerVariants.entries()) {
-                yield {
-                  canonical: [row],
-                  delta,
-                  label: `A1b/t${rowTitle}:${rowKey}:del${String(
-                    rowDeleted !== null
-                  )}:h${hash}:rem${String(removedAt !== null)}/ledger${String(ledgerIndex)}/delta${String(delta)}`,
-                  ledger,
-                  mappings: [
-                    mappingRow({
-                      externalId: "b1",
-                      hash:
-                        hash === "none"
-                          ? null
-                          : remoteStateHashKey(rowTitle, URL_A, null),
-                      nodeId: N_B1,
-                      removedAt,
-                    }),
-                  ],
-                  parsed: [],
-                };
-              }
+                parsed: [],
+              };
             }
           }
         }
@@ -599,7 +642,6 @@ const f1Contexts = (): F1Context[] => {
   const rowF1 = canonicalRow({
     id: N_F1,
     kind: "collection",
-    orderKey: KEY_A0,
     title: "W",
   });
   const mappingF1 = mappingRow({ externalId: "f1", nodeId: N_F1 });
@@ -619,7 +661,6 @@ const f1Contexts = (): F1Context[] => {
         deletedAt: TRASHED_AT,
         id: N_F1,
         kind: "collection",
-        orderKey: KEY_A0,
         title: "W",
       }),
     },
@@ -634,55 +675,52 @@ const spaceA2 = function* spaceA2(): Generator<Scenario> {
           const parsedB1 = bookmark("b1", title, url, { parentExternalId });
           for (const rowTitle of [TITLE_A, TITLE_B]) {
             for (const rowParentId of [null, N_F1]) {
-              for (const rowKey of [KEY_A0, KEY_ZZ]) {
-                for (const rowDeleted of [null, TRASHED_AT]) {
-                  for (const hash of ["none", "parsed", "other"] as const) {
-                    for (const removedAt of [null, REMOVED_AT]) {
-                      for (const ledger of [
-                        [],
-                        [
-                          ledgerEntry({
-                            ageMs: FRESH_AGE_MS,
-                            hash: contentHashKey(title, url),
-                          }),
-                        ],
-                      ]) {
-                        const orders: ParsedNode[][] =
-                          f1.parsedF1 === null
-                            ? [[parsedB1]]
-                            : [
-                                [parsedB1, f1.parsedF1],
-                                [f1.parsedF1, parsedB1],
-                              ];
-                        for (const [orderIndex, parsed] of orders.entries()) {
-                          const spec: NodeStateSpec = {
-                            hash,
-                            removedAt,
-                            rowDeleted,
-                            rowKey,
-                            rowKind: "bookmark",
-                            rowParentId,
-                            rowTitle,
-                            rowUrl: URL_A,
-                          };
-                          const b1 = assembleMappedNode(spec, parsedB1, "b1");
-                          const canonical = [...b1.canonical];
-                          const mappings = [...b1.mappings];
-                          if (f1.rowF1 !== null) {
-                            canonical.push(f1.rowF1);
-                          }
-                          if (f1.mappingF1 !== null) {
-                            mappings.push(f1.mappingF1);
-                          }
-                          yield {
-                            canonical,
-                            delta: false,
-                            label: `A2/f1ctx${f1.parsedF1 === null ? 0 : 1}${f1.mappingF1 === null ? 0 : 1}:f1del${String(f1.rowF1?.deletedAt !== null && f1.rowF1 !== undefined)}/b1 t${title} u${url} p${String(parentExternalId)}/row t${rowTitle} p${String(rowParentId)} k${rowKey} del${String(rowDeleted !== null)} h${hash} rem${String(removedAt !== null)}/ledger${String(ledger.length)}/order${String(orderIndex)}`,
-                            ledger,
-                            mappings,
-                            parsed,
-                          };
+              for (const rowDeleted of [null, TRASHED_AT]) {
+                for (const hash of ["none", "parsed", "other"] as const) {
+                  for (const removedAt of [null, REMOVED_AT]) {
+                    for (const ledger of [
+                      [],
+                      [
+                        ledgerEntry({
+                          ageMs: FRESH_AGE_MS,
+                          hash: contentHashKey(title, url),
+                        }),
+                      ],
+                    ]) {
+                      const orders: ParsedNode[][] =
+                        f1.parsedF1 === null
+                          ? [[parsedB1]]
+                          : [
+                              [parsedB1, f1.parsedF1],
+                              [f1.parsedF1, parsedB1],
+                            ];
+                      for (const [orderIndex, parsed] of orders.entries()) {
+                        const spec: NodeStateSpec = {
+                          hash,
+                          removedAt,
+                          rowDeleted,
+                          rowKind: "bookmark",
+                          rowParentId,
+                          rowTitle,
+                          rowUrl: URL_A,
+                        };
+                        const b1 = assembleMappedNode(spec, parsedB1, "b1");
+                        const canonical = [...b1.canonical];
+                        const mappings = [...b1.mappings];
+                        if (f1.rowF1 !== null) {
+                          canonical.push(f1.rowF1);
                         }
+                        if (f1.mappingF1 !== null) {
+                          mappings.push(f1.mappingF1);
+                        }
+                        yield {
+                          canonical,
+                          delta: false,
+                          label: `A2/f1ctx${String(f1.parsedF1 === null ? 0 : 1)}${String(f1.mappingF1 === null ? 0 : 1)}:f1del${String(f1.rowF1?.deletedAt !== null && f1.rowF1 !== undefined)}/b1 t${title} u${url} p${String(parentExternalId)}/row t${rowTitle} p${String(rowParentId)} del${String(rowDeleted !== null)} h${hash} rem${String(removedAt !== null)}/ledger${String(ledger.length)}/order${String(orderIndex)}`,
+                          ledger,
+                          mappings,
+                          parsed,
+                        };
                       }
                     }
                   }
@@ -706,24 +744,17 @@ interface SiblingSpec {
 
 const siblingStates = (
   externalId: string,
-  nodeId: string,
+  nodeId: CanonicalNode["id"],
   title: string,
   url: string,
-  matchKey: string,
-  swapKey: string,
-  parentId: string | null,
   parentExternalId: string | null
 ): SiblingSpec[] => {
-  const parsed = bookmark(externalId, title, url, {
-    index: matchKey === KEY_A1 ? 1 : 0,
-    parentExternalId,
-  });
-  const liveRow = (key: string, rowTitle: string): CanonicalNode =>
+  const parsed = bookmark(externalId, title, url, { parentExternalId });
+  const liveRow = (rowTitle: string): CanonicalNode =>
     canonicalRow({
       id: nodeId,
       kind: "bookmark",
-      orderKey: key,
-      parentId,
+      parentId: parentExternalId === null ? null : N_F1,
       title: rowTitle,
       url,
     });
@@ -731,12 +762,16 @@ const siblingStates = (
   return [
     { canonical: null, mapping: null, parsed },
     {
-      canonical: liveRow(matchKey, title),
-      mapping: mappingRow({ externalId, hash, nodeId }),
+      canonical: liveRow(title),
+      mapping: mappingRow({
+        externalId,
+        hash,
+        nodeId,
+      }),
       parsed,
     },
     {
-      canonical: liveRow(matchKey, TITLE_OTHER),
+      canonical: liveRow(TITLE_OTHER),
       mapping: mappingRow({ externalId, hash, nodeId }),
       parsed,
     },
@@ -745,8 +780,7 @@ const siblingStates = (
         deletedAt: TRASHED_AT,
         id: nodeId,
         kind: "bookmark",
-        orderKey: matchKey,
-        parentId,
+        parentId: parentExternalId === null ? null : N_F1,
         title,
         url,
       }),
@@ -754,12 +788,7 @@ const siblingStates = (
       parsed,
     },
     {
-      canonical: liveRow(swapKey, title),
-      mapping: mappingRow({ externalId, hash, nodeId }),
-      parsed,
-    },
-    {
-      canonical: liveRow(matchKey, title),
+      canonical: liveRow(title),
       mapping: mappingRow({ externalId, nodeId }),
       parsed,
     },
@@ -773,7 +802,6 @@ const spaceB = function* spaceB(): Generator<Scenario> {
       ? canonicalRow({
           id: N_F1,
           kind: "collection",
-          orderKey: KEY_A0,
           title: "W",
         })
       : null;
@@ -781,15 +809,11 @@ const spaceB = function* spaceB(): Generator<Scenario> {
       ? mappingRow({ externalId: "f1", nodeId: N_F1 })
       : null;
     const parentExternalId = inCollection ? "f1" : null;
-    const parentId = inCollection ? N_F1 : null;
     const statesB1 = siblingStates(
       "b1",
       N_B1,
       TITLE_A,
       URL_A,
-      KEY_A0,
-      KEY_A1,
-      parentId,
       parentExternalId
     );
     const statesB2 = siblingStates(
@@ -797,9 +821,6 @@ const spaceB = function* spaceB(): Generator<Scenario> {
       N_B2,
       TITLE_B,
       URL_B,
-      KEY_A1,
-      KEY_A0,
-      parentId,
       parentExternalId
     );
     for (const s1 of statesB1) {
@@ -819,11 +840,11 @@ const spaceB = function* spaceB(): Generator<Scenario> {
           const b1Label =
             s1.canonical === null
               ? "fresh"
-              : `${s1.canonical.orderKey}:${s1.canonical.title}:${s1.mapping === null || s1.mapping.lastPushedHash === null ? "h0" : "h1"}`;
+              : `${s1.canonical.title}:${s1.mapping === null || s1.mapping.lastPushedHash === null ? "h0" : "h1"}`;
           const b2Label =
             s2.canonical === null
               ? "fresh"
-              : `${s2.canonical.orderKey}:${s2.canonical.title}:${s2.mapping === null || s2.mapping.lastPushedHash === null ? "h0" : "h1"}`;
+              : `${s2.canonical.title}:${s2.mapping === null || s2.mapping.lastPushedHash === null ? "h0" : "h1"}`;
           yield {
             canonical,
             delta: false,
@@ -838,7 +859,7 @@ const spaceB = function* spaceB(): Generator<Scenario> {
   }
 };
 
-// --- Micro suite: adversarial shapes ---
+// --- Micro suite: adversarial shapes, pinned run-one counts ---
 
 const microScenarios = (): Scenario[] => {
   const remoteB1 = remoteStateHashKey(TITLE_A, URL_A, null);
@@ -850,7 +871,6 @@ const microScenarios = (): Scenario[] => {
       canonicalRow({
         id: N_B1,
         kind: "bookmark",
-        orderKey: KEY_A0,
         title: TITLE_A,
         url: URL_A,
       }),
@@ -860,13 +880,14 @@ const microScenarios = (): Scenario[] => {
   const liveFxRow = canonicalRow({
     id: N_FX,
     kind: "bookmark",
-    orderKey: KEY_A0,
     title: "Fx",
     url: URL_OTHER,
   });
-  const scenarios: Omit<Scenario, "delta" | "label">[] = [
+  const scenarios: Scenario[] = [
     {
       canonical: [],
+      delta: false,
+      label: "M01-cycle-b1-f1",
       ledger: [],
       mappings: [],
       parsed: [
@@ -876,18 +897,24 @@ const microScenarios = (): Scenario[] => {
     },
     {
       canonical: [],
+      delta: false,
+      label: "M02-self-parent",
       ledger: [],
       mappings: [],
       parsed: [bookmark("b1", TITLE_A, URL_A, { parentExternalId: "b1" })],
     },
     {
       canonical: [],
+      delta: false,
+      label: "M03-dangling-parent",
       ledger: [],
       mappings: [],
       parsed: [bookmark("b1", TITLE_A, URL_A, { parentExternalId: "fX" })],
     },
     {
       ...matchB1(),
+      delta: false,
+      label: "M04-mapped-dangling-parent",
       ledger: [],
       parsed: [bookmark("b1", TITLE_A, URL_A, { parentExternalId: "fX" })],
     },
@@ -896,10 +923,11 @@ const microScenarios = (): Scenario[] => {
         canonicalRow({
           id: N_F1,
           kind: "collection",
-          orderKey: KEY_A0,
           title: "W",
         }),
       ],
+      delta: false,
+      label: "M05-nested-mint-chain",
       ledger: [],
       mappings: [mappingRow({ externalId: "f1", nodeId: N_F1 })],
       parsed: [
@@ -913,21 +941,28 @@ const microScenarios = (): Scenario[] => {
         canonicalRow({
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
           title: TITLE_A,
           url: URL_A,
         }),
         liveFxRow,
       ],
+      delta: false,
+      expectRunOneChanges: 1,
+      label: "M06-cross-source-trash-scope",
       ledger: [],
       mappings: [
         mappingRow({ externalId: "b1", nodeId: N_B1 }),
-        mappingRow({ externalId: "fx1", nodeId: N_FX }),
+        {
+          ...mappingRow({ externalId: "fx1", nodeId: N_FX }),
+          key: "firefox:Default:fx1",
+        },
       ],
       parsed: [],
     },
     {
       canonical: [],
+      delta: false,
+      label: "M07-ledger-other-browser",
       ledger: [
         ledgerEntry({
           ageMs: FRESH_AGE_MS,
@@ -940,6 +975,8 @@ const microScenarios = (): Scenario[] => {
     },
     {
       canonical: [],
+      delta: false,
+      label: "M08-ledger-other-profile",
       ledger: [
         ledgerEntry({
           ageMs: FRESH_AGE_MS,
@@ -952,6 +989,9 @@ const microScenarios = (): Scenario[] => {
     },
     {
       canonical: [],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M09-ttl-boundary-exact",
       ledger: [
         ledgerEntry({
           ageMs: SUPPRESSION_TTL_MS,
@@ -963,6 +1003,8 @@ const microScenarios = (): Scenario[] => {
     },
     {
       canonical: [],
+      delta: false,
+      label: "M10-ttl-plus-one",
       ledger: [
         ledgerEntry({
           ageMs: SUPPRESSION_TTL_MS + 1,
@@ -975,13 +1017,15 @@ const microScenarios = (): Scenario[] => {
     {
       canonical: [
         canonicalRow({
-          id: "n_orphan",
+          id: "n_orphan" as CanonicalNode["id"],
           kind: "bookmark",
-          orderKey: KEY_A0,
           title: TITLE_A,
           url: URL_A,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 2,
+      label: "M11-row-repair",
       ledger: [],
       mappings: [mappingRow({ externalId: "b1", nodeId: N_B1 })],
       parsed: [bookmark("b1", TITLE_A, URL_A)],
@@ -991,11 +1035,13 @@ const microScenarios = (): Scenario[] => {
         canonicalRow({
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
           title: TITLE_A,
           url: URL_A,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 1,
+      label: "M12-unremove",
       ledger: [],
       mappings: [
         mappingRow({
@@ -1013,11 +1059,13 @@ const microScenarios = (): Scenario[] => {
           deletedAt: TRASHED_AT,
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
           title: TITLE_A,
           url: URL_A,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M13-trashed-stale-echo",
       ledger: [],
       mappings: [
         mappingRow({ externalId: "b1", hash: remoteB1, nodeId: N_B1 }),
@@ -1029,11 +1077,13 @@ const microScenarios = (): Scenario[] => {
         canonicalRow({
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
           title: "Edited",
           url: URL_A,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M14-stale-echo-desktop-wins",
       ledger: [],
       mappings: [
         mappingRow({ externalId: "b1", hash: remoteB1, nodeId: N_B1 }),
@@ -1045,18 +1095,19 @@ const microScenarios = (): Scenario[] => {
         canonicalRow({
           id: N_F1,
           kind: "collection",
-          orderKey: KEY_A0,
           title: "W",
         }),
         canonicalRow({
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
           parentId: N_F1,
           title: TITLE_A,
           url: URL_A,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 1,
+      label: "M15-trash-under-parsed-collection",
       ledger: [],
       mappings: [
         mappingRow({ externalId: "f1", nodeId: N_F1 }),
@@ -1064,30 +1115,62 @@ const microScenarios = (): Scenario[] => {
       ],
       parsed: [collection("f1", "W")],
     },
+
     {
       canonical: [
         canonicalRow({
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_ZZ,
           title: TITLE_A,
           url: URL_A,
         }),
         canonicalRow({
           id: N_B2,
           kind: "bookmark",
-          orderKey: KEY_A0,
           title: TITLE_B,
           url: URL_B,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M16-reorder-emits-nothing",
       ledger: [],
       mappings: [
-        mappingRow({ externalId: "b1", nodeId: N_B1 }),
-        mappingRow({ externalId: "b2", nodeId: N_B2 }),
+        mappingRow({
+          externalId: "b1",
+          hash: remoteStateHashKey(TITLE_A, URL_A, null),
+          nodeId: N_B1,
+        }),
+        mappingRow({
+          externalId: "b2",
+          hash: remoteStateHashKey(TITLE_B, URL_B, null),
+          nodeId: N_B2,
+        }),
       ],
       parsed: [
+        bookmark("b1", TITLE_A, URL_A, { index: 1 }),
+        bookmark("b2", TITLE_B, URL_B, { index: 0 }),
+      ],
+    },
+    {
+      canonical: [],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M17-separator-alone",
+      ledger: [],
+      mappings: [],
+      parsed: [separator("sep-1")],
+    },
+    {
+      canonical: [],
+      delta: false,
+      expectRunOneChanges: 4,
+      label: "M18-separator-between-bookmarks",
+      ledger: [],
+      mappings: [],
+      parsed: [
         bookmark("b1", TITLE_A, URL_A),
+        separator("sep-1"),
         bookmark("b2", TITLE_B, URL_B, { index: 1 }),
       ],
     },
@@ -1096,14 +1179,39 @@ const microScenarios = (): Scenario[] => {
         canonicalRow({
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
-          title: "S",
+          title: TITLE_A,
           url: URL_A,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M19-separator-id-spares-mapped-row",
       ledger: [],
       mappings: [mappingRow({ externalId: "b1", nodeId: N_B1 })],
-      parsed: [separator("b1", "S")],
+      parsed: [separator("b1")],
+    },
+    {
+      canonical: [
+        canonicalRow({
+          id: N_B1,
+          kind: "bookmark",
+          title: TITLE_A,
+          url: URL_A,
+        }),
+      ],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M20-urlless-bookmark-spared",
+      ledger: [],
+      mappings: [mappingRow({ externalId: "b1", nodeId: N_B1 })],
+      parsed: [
+        parsedNode({
+          externalId: "b1",
+          kind: "bookmark",
+          title: TITLE_A,
+          url: null,
+        }),
+      ],
     },
     {
       canonical: [
@@ -1111,11 +1219,13 @@ const microScenarios = (): Scenario[] => {
           deletedAt: TRASHED_AT,
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
           title: TITLE_A,
           url: URL_A,
         }),
       ],
+      delta: false,
+      expectRunOneChanges: 1,
+      label: "M21-trashed-removed-node-back",
       ledger: [],
       mappings: [
         mappingRow({
@@ -1129,31 +1239,30 @@ const microScenarios = (): Scenario[] => {
     },
     {
       canonical: [liveFxRow],
+      delta: false,
+      label: "M22-mint-under-mapped-collection",
       ledger: [],
       mappings: [mappingRow({ externalId: "fx1", nodeId: N_FX })],
       parsed: [bookmark("b1", TITLE_A, URL_A, { parentExternalId: "fx1" })],
     },
-  ];
-  const deltaScenarios: Scenario[] = [
     {
       canonical: [
         canonicalRow({
           id: N_F1,
           kind: "collection",
-          orderKey: KEY_A0,
           title: "W",
         }),
         canonicalRow({
           id: N_B1,
           kind: "bookmark",
-          orderKey: KEY_A0,
           parentId: N_F1,
           title: TITLE_A,
           url: URL_A,
         }),
       ],
       delta: true,
-      label: "M-delta-pu-deep",
+      expectRunOneChanges: 2,
+      label: "M23-delta-parentUnspecified-deep",
       ledger: [],
       mappings: [
         mappingRow({ externalId: "f1", nodeId: N_F1 }),
@@ -1169,7 +1278,7 @@ const microScenarios = (): Scenario[] => {
     {
       canonical: [],
       delta: false,
-      label: "M-empty",
+      label: "M24-empty",
       ledger: [],
       mappings: [],
       parsed: [],
@@ -1177,7 +1286,7 @@ const microScenarios = (): Scenario[] => {
     {
       canonical: [],
       delta: true,
-      label: "M-empty-delta",
+      label: "M25-empty-delta",
       ledger: [],
       mappings: [],
       parsed: [],
@@ -1187,12 +1296,12 @@ const microScenarios = (): Scenario[] => {
         canonicalRow({
           id: N_F1,
           kind: "collection",
-          orderKey: KEY_A0,
           title: "W",
         }),
       ],
       delta: false,
-      label: "M-f1-trash-ledger-guard",
+      expectRunOneChanges: 0,
+      label: "M26-collection-trash-ledger-guard",
       ledger: [
         ledgerEntry({
           ageMs: FRESH_AGE_MS,
@@ -1202,34 +1311,104 @@ const microScenarios = (): Scenario[] => {
       mappings: [mappingRow({ externalId: "f1", nodeId: N_F1 })],
       parsed: [],
     },
-  ];
-  return [
-    ...scenarios.map((scenario, index) => ({
-      ...scenario,
+    {
+      canonical: [
+        canonicalRow({
+          id: N_F1,
+          kind: "collection",
+          title: "W",
+        }),
+        canonicalRow({
+          id: N_B1,
+          kind: "bookmark",
+          title: TITLE_A,
+          url: URL_A,
+        }),
+      ],
       delta: false,
-      label: `M${String(index + 1).padStart(2, "0")}`,
-    })),
-    ...deltaScenarios,
+      expectRunOneChanges: 1,
+      label: "M27-collection-trash",
+      ledger: [],
+      mappings: [mappingRow({ externalId: "f1", nodeId: N_F1 })],
+      parsed: [],
+    },
+    {
+      canonical: [
+        canonicalRow({
+          id: N_B1,
+          kind: "bookmark",
+          title: TITLE_A,
+          url: URL_A,
+        }),
+        canonicalRow({
+          id: N_F1,
+          kind: "collection",
+          title: "W",
+        }),
+      ],
+      delta: false,
+      expectRunOneChanges: 2,
+      label: "M28-parent-move-emits",
+      ledger: [],
+      mappings: [
+        mappingRow({ externalId: "b1", nodeId: N_B1 }),
+        mappingRow({ externalId: "f1", nodeId: N_F1 }),
+      ],
+      parsed: [
+        bookmark("b1", TITLE_A, URL_A, { parentExternalId: "f1" }),
+        collection("f1", "W"),
+      ],
+    },
+    {
+      canonical: [
+        canonicalRow({
+          id: N_B1,
+          kind: "bookmark",
+          title: TITLE_A,
+          url: URL_A,
+        }),
+        canonicalRow({
+          id: N_F1,
+          kind: "collection",
+          title: "W",
+        }),
+      ],
+      delta: false,
+      expectRunOneChanges: 0,
+      label: "M29-parent-move-stale-echo",
+      ledger: [],
+      mappings: [
+        mappingRow({
+          externalId: "b1",
+          hash: remoteStateHashKey(TITLE_A, URL_A, "f1"),
+          nodeId: N_B1,
+        }),
+        mappingRow({ externalId: "f1", nodeId: N_F1 }),
+      ],
+      parsed: [
+        bookmark("b1", TITLE_A, URL_A, { parentExternalId: "f1" }),
+        collection("f1", "W"),
+      ],
+    },
   ];
+  return scenarios;
 };
 
 const spaceMicro = function* spaceMicro(): Generator<Scenario> {
   for (const scenario of microScenarios()) {
-    for (const delta of [scenario.delta]) {
-      yield { ...scenario, delta };
-    }
+    yield scenario;
   }
 };
 
 // --- Known violations: duplicate external ids (documented finding) ---
 //
 // treeDiff processes every entry of `parsed`, but its bookkeeping maps
-// (mappingById, parsedByExternalId) assume at most one entry per external id:
-// with the same id listed twice the two entries race against a stale
-// in-run hash read and run two emits commits. Callers here cannot produce
-// that input today (delta batches collapse per id; parsers read unique
-// browser-native ids), so these stay pinned as findings, outside the
-// idempotence bound. A defensive fix in treeDiff flips the assertions below.
+// (mappingById, inRun, parsedByExternalId) assume at most one entry per
+// external id: with the same id listed twice the two entries race against
+// the stale in-run hash read, and run two re-accepts stale content. Callers
+// cannot produce that input today (delta batches collapse per id; parsers
+// read unique browser-native ids), so these stay pinned as findings, outside
+// the idempotence bound. A defensive fix in treeDiff flips the assertions.
 
 interface KnownViolation {
   readonly scenario: Omit<Scenario, "delta" | "label">;
@@ -1247,7 +1426,7 @@ const knownViolations = (): KnownViolation[] => [
         bookmark("b1", TITLE_B, URL_B, { index: 1 }),
       ],
     },
-    title: "duplicate external id, different content (M05)",
+    title: "duplicate external id, different content",
   },
   {
     scenario: {
@@ -1256,10 +1435,13 @@ const knownViolations = (): KnownViolation[] => [
       mappings: [],
       parsed: [
         bookmark("b1", TITLE_A, URL_A),
-        bookmark("b1", TITLE_A, URL_A, { index: 1 }),
+        bookmark("b1", TITLE_B, URL_B, {
+          index: 1,
+          parentExternalId: "fX",
+        }),
       ],
     },
-    title: "duplicate external id, same content, different indexes (M06)",
+    title: "duplicate external id, different content and parent",
   },
 ];
 
@@ -1276,17 +1458,21 @@ const checkKnownViolations = (violations: KnownViolation[]): void => {
       profile: PROFILE,
     };
     const runOne = treeDiff(baseInput);
-    const state: MirrorState = {
-      canonical: new Map(scenario.canonical.map((node) => [node.id, node])),
-      mappings: new Map(scenario.mappings.map((row) => [row.id, row])),
-    };
-    materialize(state, runOne.commits as readonly DiffCommit[]);
+    const state = applierStateFrom({
+      canonical: scenario.canonical,
+      delta: false,
+      label: title,
+      ledger: scenario.ledger,
+      mappings: scenario.mappings,
+      parsed: scenario.parsed,
+    });
+    applyChanges(state, runOne.changes);
     const runTwo = treeDiff({
       ...baseInput,
-      canonical: [...state.canonical.values()],
-      mappings: [...state.mappings.values()],
+      canonical: rowsFromState(state),
+      mappings: mappingsFromState(state),
     });
-    if (runTwo.commits.length === 0) {
+    if (runTwo.changes.length === 0) {
       console.log(
         `known violation "${title}" now satisfies the property — promote it into the micro suite and drop the unique-external-id assumption`
       );
@@ -1294,7 +1480,7 @@ const checkKnownViolations = (violations: KnownViolation[]): void => {
       continue;
     }
     console.log(
-      `known violation pinned: ${title} (run two emits ${String(runTwo.commits.length)} commits)`
+      `known violation pinned: ${title} (run two emits ${String(runTwo.changes.length)} changes)`
     );
   }
 };
@@ -1311,7 +1497,7 @@ const spaces = [
 
 const main = (): void => {
   console.log(
-    "verify-treediff-idempotence: materialize run one, re-run with same inputs, expect zero commits"
+    "verify-treediff-idempotence: apply run one, re-run with same inputs, expect zero changes"
   );
   let total = 0;
   const violations: Violation[] = [];
@@ -1351,7 +1537,7 @@ const main = (): void => {
   console.log(
     `PASS: ${String(total)} scenarios in ${String(
       elapsed.toFixed(1)
-    )}s — run two emitted zero commits for every scenario in the bound`
+    )}s — run two emitted zero changes for every scenario in the bound`
   );
 };
 

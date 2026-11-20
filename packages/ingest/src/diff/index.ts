@@ -1,15 +1,26 @@
 // Pure tree diff between a freshly parsed browser tree and the canonical
-// node store. Emits ready-to-commit LiveStore events and is twice-idempotent:
-// feeding the materialized result back in yields zero commits.
+// bookmark/collection rows. Emits Evolu change-sets built by the schema
+// package's write builders and is twice-idempotent: applying the changes
+// and feeding the materialized state back in yields zero changes.
 import {
   SUPPRESSION_TTL_MS,
   contentHashKey,
   remoteStateHashKey,
 } from "@bookmark/extension-protocol";
-import { makeMappingId, mintNodeId } from "@bookmark/schema/ids";
-import { events } from "@bookmark/schema/livestore/events";
-import type { LiveStoreEvent } from "@livestore/livestore";
-import { generateKeyBetween } from "fractional-indexing";
+import {
+  makeMappingKey,
+  mintMappingId,
+  mintNodeId,
+} from "@bookmark/schema/ids";
+import type { MappingId, NodeId } from "@bookmark/schema/ids";
+import {
+  bookmarkPatch,
+  bookmarkUpsert,
+  collectionPatch,
+  collectionUpsert,
+  mappingUpsert,
+} from "@bookmark/schema/writes";
+import type { SchemaWrite, UpsertWrite } from "@bookmark/schema/writes";
 
 import type {
   CanonicalNode,
@@ -21,29 +32,62 @@ import type {
 } from "../types.ts";
 
 export type {
+  CanonicalKind,
   CanonicalNode,
   LedgerEntry,
   MappingRow,
+  NodeKind,
   ParsedNode,
+  RowChange,
   TreeDiffInput,
   TreeDiffResult,
 } from "../types.ts";
 
-type Commit = LiveStoreEvent.Input.Decoded;
+/**
+ * The builder values' ISO date string type, derived from the authoritative
+ * write builders instead of a direct evolu dependency in this package.
+ */
+type DateIso = UpsertWrite<"mapping">["values"]["lastSeenAt"] extends
+  | (infer T)
+  | null
+  | undefined
+  ? T
+  : never;
+
+type RowChange = SchemaWrite;
+
+/**
+ * A parsed node the diff can store: separators are skipped (no row, no
+ * mapping) and bookmarks need a url — the bookmark table has no url-less
+ * row, and parsers plus the sensor collapse never emit one.
+ */
+type IngestableNode =
+  | (ParsedNode & { kind: "bookmark"; url: string })
+  | (ParsedNode & { kind: "collection" });
+
+const isIngestable = (node: ParsedNode): node is IngestableNode => {
+  if (node.kind === "bookmark") {
+    return node.url !== null;
+  }
+  return node.kind === "collection";
+};
 
 interface ReconcileState {
   readonly canonicalById: Map<string, CanonicalNode>;
   /** nodeId → external id under the current source (hash comparison for
    * parent-unspecified delta nodes). */
   readonly externalIdByNodeId: Map<string, string>;
+  /**
+   * Last reconciled in-run state per nodeId, overlaying `canonicalById` — a
+   * repeated node id in one run races this overlay exactly as the old shadow
+   * map did (see the pinned duplicate-externalId violations).
+   */
+  readonly inRun: Map<string, CanonicalNode>;
   readonly ledgerForSource: LedgerEntry[];
   readonly mappingById: Map<string, MappingRow>;
   readonly mappingIdPrefix: string;
   readonly now: Date;
   readonly parsedByExternalId: Map<string, ParsedNode>;
-  // shadow canonical state updated as events are emitted, so sibling order
-  // keys stay ascending and freshly minted parents resolve for their children
-  readonly shadow: Map<string, CanonicalNode>;
 }
 
 /** Depth of each parsed node (roots 0), tolerating cycles and dangling parents. */
@@ -78,8 +122,7 @@ const depthsFor = (
 
 /**
  * Parents before children, siblings in parsed-index order. This guarantees a
- * minted parent is registered before its children resolve their parentId and
- * inherit ascending order keys.
+ * minted parent is registered before its children resolve their parentId.
  */
 const orderedParsedNodes = (
   parsed: ParsedNode[],
@@ -114,13 +157,13 @@ const resolveParentNodeId = (
   browser: string,
   profile: string,
   parentExternalId: string | null,
-  mintedNodeIds: Map<string, string>
-): string | null => {
+  mintedNodeIds: Map<string, NodeId>
+): NodeId | null => {
   if (parentExternalId === null) {
     return null;
   }
   const mapping = state.mappingById.get(
-    makeMappingId(browser, profile, parentExternalId)
+    mintMappingId(makeMappingKey(browser, profile, parentExternalId))
   );
   if (mapping !== undefined) {
     return mapping.nodeId;
@@ -128,19 +171,19 @@ const resolveParentNodeId = (
   return mintedNodeIds.get(parentExternalId) ?? null;
 };
 
+const toIso = (date: Date): DateIso => date.toISOString() as DateIso;
+
 const canonicalFromParsed = (
-  nodeId: string,
-  parsed: ParsedNode,
-  parentId: string | null,
-  orderKey: string
+  nodeId: NodeId,
+  node: IngestableNode,
+  parentId: NodeId | null
 ): CanonicalNode => ({
   deletedAt: null,
   id: nodeId,
-  kind: parsed.kind,
-  orderKey,
+  kind: node.kind,
   parentId,
-  title: parsed.title,
-  url: parsed.url,
+  title: node.title,
+  url: node.kind === "bookmark" ? node.url : null,
 });
 
 const suppressLedgerEntry = (
@@ -160,7 +203,10 @@ const suppressLedgerEntry = (
 };
 
 /** Whether the parsed content differs from the canonical row at all. */
-const contentDiffers = (canonical: CanonicalNode, node: ParsedNode): boolean =>
+const contentDiffers = (
+  canonical: CanonicalNode,
+  node: IngestableNode
+): boolean =>
   canonical.deletedAt !== null ||
   canonical.kind !== node.kind ||
   canonical.title !== node.title ||
@@ -168,19 +214,49 @@ const contentDiffers = (canonical: CanonicalNode, node: ParsedNode): boolean =>
 
 interface ReconcileArgs {
   readonly browser: string;
-  readonly commits: Commit[];
-  readonly mappingId: string;
-  readonly mintedNodeIds: Map<string, string>;
+  readonly changes: RowChange[];
+  readonly mappingId: MappingId;
+  readonly mappingKey: string;
+  readonly mintedNodeIds: Map<string, NodeId>;
   readonly nowMs: number;
-  readonly parsedParentId: string | null;
-  readonly prevKeyByParent: Map<string | null, string>;
-  readonly prevKey: string | null;
+  readonly parsedParentId: NodeId | null;
   readonly profile: string;
   readonly state: ReconcileState;
-  readonly node: ParsedNode;
+  readonly node: IngestableNode;
 }
 
-/** First sighting: mint node id + mapping (hash-seeded) + node row. */
+/** Full ingest-owned row write into the parsed kind's table. Mapped
+ * reconciles pass the resolved parent (delta nodes keep their canonical
+ * one); mints and repairs resolve it from the parsed tree. */
+const rowUpsertFor = (
+  args: ReconcileArgs,
+  nodeId: NodeId,
+  parentId: NodeId | null = args.parsedParentId
+): RowChange => {
+  if (args.node.kind === "collection") {
+    return collectionUpsert(nodeId, {
+      deletedAt: null,
+      externalId: args.node.externalId,
+      name: args.node.title,
+      originClientId: null,
+      parentId,
+      sourceBrowser: args.browser,
+      sourceProfile: args.profile,
+    });
+  }
+  return bookmarkUpsert(nodeId, {
+    deletedAt: null,
+    externalId: args.node.externalId,
+    originClientId: null,
+    parentId,
+    sourceBrowser: args.browser,
+    sourceProfile: args.profile,
+    title: args.node.title,
+    url: args.node.url,
+  });
+};
+
+/** First sighting: mint node id + mapping (hash-seeded) + row. */
 const emitMint = (args: ReconcileArgs): boolean => {
   // Ledger suppression applies to created bookmarks only.
   if (
@@ -193,44 +269,30 @@ const emitMint = (args: ReconcileArgs): boolean => {
   ) {
     return true;
   }
-  const nodeId = mintNodeId(args.mappingId);
-  const orderKey = generateKeyBetween(args.prevKey, null);
-  args.commits.push(
-    events.mappingUpserted({
+  const nodeId = mintNodeId(args.mappingKey);
+  args.changes.push(
+    mappingUpsert(args.mappingId, {
+      key: args.mappingKey,
+      lastPushedAt: null,
       // Seeds "last known remote state" (content + parent): a later report
       // of exactly this state is a stale echo of what we ingested/minted,
       // not a browser-side edit (three-way rule, see remoteStateHashKey).
-      lastPushedAt: null,
       lastPushedHash: remoteStateHashKey(
         args.node.title,
         args.node.url,
         args.node.parentExternalId
       ),
-      lastSeenAt: args.state.now,
-      mappingId: args.mappingId,
+      lastSeenAt: toIso(args.state.now),
       nodeId,
       removedAt: null,
     }),
-    events.nodeUpserted({
-      externalId: args.node.externalId,
-      happenedAt: args.state.now,
-      kind: args.node.kind,
-      nodeId,
-      orderKey,
-      originClientId: null,
-      parentId: args.parsedParentId,
-      sourceBrowser: args.browser,
-      sourceProfile: args.profile,
-      title: args.node.title,
-      url: args.node.url,
-    })
+    rowUpsertFor(args, nodeId)
   );
   args.mintedNodeIds.set(args.node.externalId, nodeId);
-  args.state.shadow.set(
+  args.state.inRun.set(
     nodeId,
-    canonicalFromParsed(nodeId, args.node, args.parsedParentId, orderKey)
+    canonicalFromParsed(nodeId, args.node, args.parsedParentId)
   );
-  args.prevKeyByParent.set(args.parsedParentId, orderKey);
   return false;
 };
 
@@ -239,44 +301,26 @@ const emitMint = (args: ReconcileArgs): boolean => {
  * seed the mapping's remote-state hash in the same breath.
  */
 const emitRowRepair = (args: ReconcileArgs, mapping: MappingRow): void => {
-  const orderKey = generateKeyBetween(args.prevKey, null);
-  args.commits.push(
-    events.nodeUpserted({
-      externalId: args.node.externalId,
-      happenedAt: args.state.now,
-      kind: args.node.kind,
-      nodeId: mapping.nodeId,
-      orderKey,
-      originClientId: null,
-      parentId: args.parsedParentId,
-      sourceBrowser: args.browser,
-      sourceProfile: args.profile,
-      title: args.node.title,
-      url: args.node.url,
-    }),
-    events.mappingUpserted({
-      lastPushedAt: mapping.lastPushedAt,
+  args.changes.push(
+    rowUpsertFor(args, mapping.nodeId),
+    mappingUpsert(args.mappingId, {
+      key: args.mappingKey,
+      lastPushedAt:
+        mapping.lastPushedAt === null ? null : toIso(mapping.lastPushedAt),
       lastPushedHash: remoteStateHashKey(
         args.node.title,
         args.node.url,
         args.node.parentExternalId
       ),
-      lastSeenAt: args.state.now,
-      mappingId: args.mappingId,
+      lastSeenAt: toIso(args.state.now),
       nodeId: mapping.nodeId,
-      removedAt: mapping.removedAt,
+      removedAt: mapping.removedAt === null ? null : toIso(mapping.removedAt),
     })
   );
-  args.state.shadow.set(
+  args.state.inRun.set(
     mapping.nodeId,
-    canonicalFromParsed(
-      mapping.nodeId,
-      args.node,
-      args.parsedParentId,
-      orderKey
-    )
+    canonicalFromParsed(mapping.nodeId, args.node, args.parsedParentId)
   );
-  args.prevKeyByParent.set(args.parsedParentId, orderKey);
 };
 
 /**
@@ -287,8 +331,8 @@ const emitRowRepair = (args: ReconcileArgs, mapping: MappingRow): void => {
 const isStaleEcho = (
   args: ReconcileArgs,
   canonicalNode: CanonicalNode,
-  node: ParsedNode,
-  parentId: string | null,
+  node: IngestableNode,
+  parentId: NodeId | null,
   parsedHash: string,
   remoteUnchanged: boolean
 ): boolean => {
@@ -307,8 +351,7 @@ const reconcileMappedNode = (
   mapping: MappingRow,
   canonicalNode: CanonicalNode
 ): boolean => {
-  const { commits, node, state } = args;
-  const { prevKey, prevKeyByParent } = args;
+  const { changes, node, state } = args;
 
   // Delta `updated` ops carry no parent field: the canonical parent is
   // unchanged by definition, and such nodes are never repositioned.
@@ -334,15 +377,15 @@ const reconcileMappedNode = (
     mapping.lastPushedHash !== null && parsedHash === mapping.lastPushedHash;
 
   // The node was removed earlier but is visibly back in the browser.
-  const unRemoveEvent = () =>
-    events.mappingUpserted({
-      lastPushedAt: mapping.lastPushedAt,
-      lastPushedHash: mapping.lastPushedHash,
-      lastSeenAt: state.now,
-      mappingId: args.mappingId,
-      nodeId: mapping.nodeId,
-      removedAt: null,
-    });
+  const unRemove = mappingUpsert(args.mappingId, {
+    key: args.mappingKey,
+    lastPushedAt:
+      mapping.lastPushedAt === null ? null : toIso(mapping.lastPushedAt),
+    lastPushedHash: mapping.lastPushedHash,
+    lastSeenAt: toIso(state.now),
+    nodeId: mapping.nodeId,
+    removedAt: null,
+  });
 
   // Stale re-report of the last state we know the browser has (content or
   // parent matches the stored hash while the canonical row moved on): the
@@ -359,75 +402,48 @@ const reconcileMappedNode = (
     )
   ) {
     if (mapping.removedAt !== null) {
-      commits.push(unRemoveEvent());
+      changes.push(unRemove);
     }
-    prevKeyByParent.set(parentId, canonicalNode.orderKey);
+    state.inRun.set(
+      mapping.nodeId,
+      canonicalFromParsed(mapping.nodeId, node, parentId)
+    );
     return true;
   }
 
   const contentChanged = contentDiffers(canonicalNode, node);
-  // Fractional keys sort lexicographically, so keeping the canonical key is
-  // valid exactly when it places the node after the already-placed sibling.
-  const keyReusable =
-    canonicalNode.parentId === parentId &&
-    (prevKey === null || canonicalNode.orderKey > prevKey);
-  let { orderKey } = canonicalNode;
-  if (!parentUnspecified && !keyReusable) {
-    orderKey = generateKeyBetween(prevKey, null);
-  }
 
   // Only emitted when the canonical row actually changed: lastPushedAt stays
   // (this is not a push), and a pending un-remove rides along (the node is
   // visibly back in the browser).
-  const refreshMapping = () =>
-    events.mappingUpserted({
-      lastPushedAt: mapping.lastPushedAt,
-      lastPushedHash: parsedHash,
-      lastSeenAt: state.now,
-      mappingId: args.mappingId,
-      nodeId: mapping.nodeId,
-      removedAt: null,
-    });
+  const refreshMapping = mappingUpsert(args.mappingId, {
+    key: args.mappingKey,
+    lastPushedAt:
+      mapping.lastPushedAt === null ? null : toIso(mapping.lastPushedAt),
+    lastPushedHash: parsedHash,
+    lastSeenAt: toIso(state.now),
+    nodeId: mapping.nodeId,
+    removedAt: null,
+  });
 
   if (contentChanged) {
-    commits.push(
-      events.nodeUpserted({
-        externalId: node.externalId,
-        happenedAt: state.now,
-        kind: node.kind,
-        nodeId: mapping.nodeId,
-        orderKey,
-        originClientId: null,
-        parentId,
-        sourceBrowser: args.browser,
-        sourceProfile: args.profile,
-        title: node.title,
-        url: node.url,
-      }),
-      refreshMapping()
-    );
-  } else if (
-    !parentUnspecified &&
-    (canonicalNode.parentId !== parentId || orderKey !== canonicalNode.orderKey)
-  ) {
-    commits.push(
-      events.nodeMoved({
-        happenedAt: state.now,
-        nodeId: mapping.nodeId,
-        orderKey,
-        parentId,
-      }),
-      refreshMapping()
+    changes.push(rowUpsertFor(args, mapping.nodeId, parentId), refreshMapping);
+  } else if (!parentUnspecified && canonicalNode.parentId !== parentId) {
+    // A move is a parent change only; sibling order is not ingested.
+    changes.push(
+      canonicalNode.kind === "collection"
+        ? collectionPatch(mapping.nodeId, { parentId })
+        : bookmarkPatch(mapping.nodeId, { parentId }),
+      refreshMapping
     );
   } else if (mapping.removedAt !== null) {
-    // No content/position change; just persist the un-remove.
-    commits.push(unRemoveEvent());
+    // No content or parent change; just persist the un-remove.
+    changes.push(unRemove);
   }
-  state.shadow.set(
+  state.inRun.set(
     mapping.nodeId,
-    canonicalFromParsed(mapping.nodeId, node, parentId, orderKey)
+    canonicalFromParsed(mapping.nodeId, node, parentId)
   );
-  prevKeyByParent.set(parentId, orderKey);
   return false;
 };
 
@@ -435,13 +451,13 @@ const reconcileParsedNode = (
   state: ReconcileState,
   browser: string,
   profile: string,
-  node: ParsedNode,
-  mintedNodeIds: Map<string, string>,
-  prevKeyByParent: Map<string | null, string>,
-  commits: Commit[],
+  node: IngestableNode,
+  mintedNodeIds: Map<string, NodeId>,
+  changes: RowChange[],
   nowMs: number
 ): boolean => {
-  const mappingId = makeMappingId(browser, profile, node.externalId);
+  const mappingKey = makeMappingKey(browser, profile, node.externalId);
+  const mappingId = mintMappingId(mappingKey);
   const parsedParentId = resolveParentNodeId(
     state,
     browser,
@@ -451,14 +467,13 @@ const reconcileParsedNode = (
   );
   const args: ReconcileArgs = {
     browser,
-    commits,
+    changes,
     mappingId,
+    mappingKey,
     mintedNodeIds,
     node,
     nowMs,
     parsedParentId,
-    prevKey: prevKeyByParent.get(parsedParentId) ?? null,
-    prevKeyByParent,
     profile,
     state,
   };
@@ -467,7 +482,8 @@ const reconcileParsedNode = (
   if (mapping === undefined) {
     return emitMint(args);
   }
-  const canonicalNode = state.shadow.get(mapping.nodeId);
+  const canonicalNode =
+    state.inRun.get(mapping.nodeId) ?? state.canonicalById.get(mapping.nodeId);
   if (canonicalNode === undefined) {
     emitRowRepair(args, mapping);
     return false;
@@ -477,14 +493,14 @@ const reconcileParsedNode = (
 
 const trashMissingNodes = (
   state: ReconcileState,
-  commits: Commit[],
+  changes: RowChange[],
   nowMs: number
 ): void => {
   for (const mapping of state.mappingById.values()) {
-    if (!mapping.id.startsWith(state.mappingIdPrefix)) {
+    if (!mapping.key.startsWith(state.mappingIdPrefix)) {
       continue;
     }
-    const externalId = mapping.id.slice(state.mappingIdPrefix.length);
+    const externalId = mapping.key.slice(state.mappingIdPrefix.length);
     if (
       state.parsedByExternalId.has(externalId) ||
       mapping.removedAt !== null
@@ -506,8 +522,10 @@ const trashMissingNodes = (
     ) {
       continue;
     }
-    commits.push(
-      events.nodeTrashed({ happenedAt: state.now, nodeId: mapping.nodeId })
+    changes.push(
+      canonicalNode.kind === "collection"
+        ? collectionPatch(mapping.nodeId, { deletedAt: toIso(state.now) })
+        : bookmarkPatch(mapping.nodeId, { deletedAt: toIso(state.now) })
     );
   }
 };
@@ -515,14 +533,16 @@ const trashMissingNodes = (
 /**
  * Diffs a parsed browser tree against the canonical store.
  *
- * - new external nodes: mintNodeId + mappingUpserted (seeding the mapping's
- *   lastPushedHash with the parsed remote state) + nodeUpserted
- * - content changes: nodeUpserted (also restores trashed nodes) + a
- *   mappingUpserted refreshing lastPushedHash to the accepted state
- * - parent/order changes: nodeMoved (fractional-index order keys) + hash
- *   refresh
- * - nodes missing from the parsed tree: nodeTrashed, unless a recent ledger
- *   push of the same content (within SUPPRESSION_TTL_MS) explains the absence
+ * - new external nodes: mintNodeId + mappingUpsert (seeding the mapping's
+ *   lastPushedHash with the parsed remote state) + bookmark/collection upsert
+ * - content changes (including a trashed row seen again): a full upsert plus
+ *   a mappingUpsert refreshing lastPushedHash to the accepted state
+ * - parent changes: bookmark/collection patch {parentId} + hash refresh (a
+ *   move is a parent change only; sibling order is not ingested)
+ * - nodes missing from the parsed tree: a deletedAt patch, unless a recent
+ *   ledger push of the same content (within SUPPRESSION_TTL_MS) explains it
+ * - separators (and url-less bookmarks): no row, no mapping, never trashed as
+ *   "missing" via their own id — they occupy no mapping
  *
  * Three-way conflict rule (see `remoteStateHashKey`): when a source re-reports
  * the exact state stored in the mapping's lastPushedHash while the canonical
@@ -536,8 +556,8 @@ const trashMissingNodes = (
  * callers trash explicitly removed nodes themselves. Delta `updated` nodes
  * set `parentUnspecified` and are never repositioned.
  *
- * Running the same inputs through again after materializing the first
- * result's commits produces zero commits (twice-idempotent).
+ * Running the same inputs through again after applying the first result's
+ * changes produces zero changes (twice-idempotent).
  */
 export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
   const {
@@ -551,41 +571,46 @@ export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
     profile,
   } = input;
   const nowMs = now.getTime();
+  const mappingIdPrefix = `${browser}:${profile}:`;
   const externalIdByNodeId = new Map<string, string>();
   for (const mapping of mappings) {
-    if (mapping.id.startsWith(`${browser}:${profile}:`)) {
+    if (mapping.key.startsWith(mappingIdPrefix)) {
       externalIdByNodeId.set(
         mapping.nodeId,
-        mapping.id.slice(`${browser}:${profile}:`.length)
+        mapping.key.slice(mappingIdPrefix.length)
       );
     }
   }
+  const parsedByExternalId = new Map(
+    parsed.map((node) => [node.externalId, node])
+  );
   const state: ReconcileState = {
     canonicalById: new Map(canonical.map((node) => [node.id, node])),
     externalIdByNodeId,
+    inRun: new Map(),
     ledgerForSource: ledger.filter(
       (entry) => entry.browser === browser && entry.profile === profile
     ),
     mappingById: new Map(mappings.map((mapping) => [mapping.id, mapping])),
-    mappingIdPrefix: `${browser}:${profile}:`,
+    mappingIdPrefix,
     now,
-    parsedByExternalId: new Map(parsed.map((node) => [node.externalId, node])),
-    shadow: new Map(canonical.map((node) => [node.id, node])),
+    parsedByExternalId,
   };
-  const mintedNodeIds = new Map<string, string>();
-  const prevKeyByParent = new Map<string | null, string>();
-  const commits: Commit[] = [];
+  const mintedNodeIds = new Map<string, NodeId>();
+  const changes: RowChange[] = [];
   let suppressedCount = 0;
 
-  for (const node of orderedParsedNodes(parsed, state.parsedByExternalId)) {
+  for (const node of orderedParsedNodes(parsed, parsedByExternalId)) {
+    if (!isIngestable(node)) {
+      continue;
+    }
     const suppressed = reconcileParsedNode(
       state,
       browser,
       profile,
       node,
       mintedNodeIds,
-      prevKeyByParent,
-      commits,
+      changes,
       nowMs
     );
     if (suppressed) {
@@ -593,7 +618,7 @@ export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
     }
   }
   if (delta === false) {
-    trashMissingNodes(state, commits, nowMs);
+    trashMissingNodes(state, changes, nowMs);
   }
-  return { commits, suppressedCount };
+  return { changes, suppressedCount };
 };

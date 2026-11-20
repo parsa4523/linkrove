@@ -1,11 +1,17 @@
-// treeDiff contract tests: mint+mapping, content change, move, trash,
-// ledger suppression TTL, twice-idempotency, collection recursion.
+// treeDiff contract tests: mint+mapping, content change, parent move, trash,
+// ledger suppression TTL, three-way conflict, separators/ordering retirement,
+// twice-idempotency over change-sets.
 import {
   SUPPRESSION_TTL_MS,
   contentHashKey,
   remoteStateHashKey,
 } from "@bookmark/extension-protocol";
-import { makeMappingId, mintNodeId } from "@bookmark/schema/ids";
+import type { MappingId, NodeId } from "@bookmark/schema/ids";
+import {
+  makeMappingKey,
+  mintMappingId,
+  mintNodeId,
+} from "@bookmark/schema/ids";
 import { describe, expect, it } from "vitest";
 
 import type {
@@ -14,17 +20,30 @@ import type {
   MappingRow,
   ParsedNode,
   TreeDiffInput,
+  TreeDiffResult,
 } from "../types.ts";
 import { treeDiff } from "./index.ts";
 
 const NOW = new Date("2026-01-01T00:00:00.000Z");
+const NOW_ISO = "2026-01-01T00:00:00.000Z";
 const BROWSER = "chrome";
 const PROFILE = "Default";
+
+const keyOf = (externalId: string): string =>
+  makeMappingKey(BROWSER, PROFILE, externalId);
+
+const N = {
+  b1: mintNodeId(keyOf("b1")),
+  b2: mintNodeId(keyOf("b2")),
+  f1: mintNodeId(keyOf("f1")),
+  stale: mintNodeId(keyOf("bm-stale")),
+};
 
 const parsedBookmark = (args: {
   externalId: string;
   index?: number;
   parentExternalId?: string | null;
+  parentUnspecified?: boolean;
   title: string;
   url: string | null;
 }): ParsedNode => ({
@@ -32,39 +51,53 @@ const parsedBookmark = (args: {
   index: args.index ?? 0,
   kind: "bookmark",
   parentExternalId: args.parentExternalId ?? null,
+  ...(args.parentUnspecified === true ? { parentUnspecified: true } : {}),
   title: args.title,
   url: args.url,
 });
 
+const parsedCollection = (args: {
+  externalId: string;
+  index?: number;
+  parentExternalId?: string | null;
+  title: string;
+}): ParsedNode => ({
+  externalId: args.externalId,
+  index: args.index ?? 0,
+  kind: "collection",
+  parentExternalId: args.parentExternalId ?? null,
+  title: args.title,
+  url: null,
+});
+
+const parsedSeparator = (externalId: string): ParsedNode => ({
+  externalId,
+  index: 0,
+  kind: "separator",
+  parentExternalId: null,
+  title: "",
+  url: null,
+});
+
 const canonicalNode = (args: {
   deletedAt?: Date | null;
-  id: string;
-  orderKey: string;
-  parentId?: string | null;
+  id: NodeId;
+  kind?: "bookmark" | "collection";
+  parentId?: NodeId | null;
   title: string;
   url?: string | null;
 }): CanonicalNode => ({
   deletedAt: args.deletedAt ?? null,
   id: args.id,
-  kind: "bookmark",
-  orderKey: args.orderKey,
+  kind: args.kind ?? "bookmark",
   parentId: args.parentId ?? null,
   title: args.title,
   url: args.url ?? null,
 });
 
-const collectionNode = (id: string): CanonicalNode => ({
-  deletedAt: null,
-  id,
-  kind: "collection",
-  orderKey: "a0",
-  parentId: null,
-  title: "Work",
-  url: null,
-});
-
-const mappingFor = (externalId: string, nodeId: string): MappingRow => ({
-  id: makeMappingId(BROWSER, PROFILE, externalId),
+const mappingFor = (externalId: string, nodeId: NodeId): MappingRow => ({
+  id: mintMappingId(keyOf(externalId)),
+  key: keyOf(externalId),
   lastPushedAt: null,
   lastPushedHash: null,
   lastSeenAt: new Date(0),
@@ -72,11 +105,11 @@ const mappingFor = (externalId: string, nodeId: string): MappingRow => ({
   removedAt: null,
 });
 
-const ledgerEntry = (hash: string, pushedAtMsBefore: number): LedgerEntry => ({
+const ledgerEntry = (hash: string, ageMs: number): LedgerEntry => ({
   browser: BROWSER,
   hash,
   profile: PROFILE,
-  pushedAt: new Date(NOW.getTime() - pushedAtMsBefore),
+  pushedAt: new Date(NOW.getTime() - ageMs),
 });
 
 const baseInput = (overrides: Partial<TreeDiffInput>): TreeDiffInput => ({
@@ -90,85 +123,108 @@ const baseInput = (overrides: Partial<TreeDiffInput>): TreeDiffInput => ({
   ...overrides,
 });
 
-const namesOf = (commits: { name: string }[]): string[] =>
-  commits.map((commit) => commit.name);
-
-interface MaterializedState {
-  canonical: CanonicalNode[];
-  mappings: MappingRow[];
+/**
+ * Minimal in-memory applier mirroring the schema's applyWrites: an upsert
+ * writes the provided columns, a patch merges into an existing row (missing
+ * row = no-op), anything else throws.
+ */
+interface MirrorState {
+  readonly bookmarks: Map<string, Record<string, unknown>>;
+  readonly collections: Map<string, Record<string, unknown>>;
+  readonly mappings: Map<string, Record<string, unknown>>;
 }
 
-const upsertNode = (state: MaterializedState, node: CanonicalNode): void => {
-  const existing = state.canonical.findIndex(
-    (candidate) => candidate.id === node.id
-  );
-  if (existing !== -1) {
-    state.canonical[existing] = node;
-    return;
-  }
-  state.canonical.push(node);
-};
+const dateToIso = (date: Date | null): string | null =>
+  date === null ? null : date.toISOString();
 
-const upsertMapping = (state: MaterializedState, mapping: MappingRow): void => {
-  const existing = state.mappings.findIndex(
-    (candidate) => candidate.id === mapping.id
-  );
-  if (existing !== -1) {
-    state.mappings[existing] = mapping;
-    return;
-  }
-  state.mappings.push(mapping);
-};
+const rowToValues = (row: CanonicalNode): Record<string, unknown> => ({
+  deletedAt: dateToIso(row.deletedAt),
+  externalId: null,
+  parentId: row.parentId,
+  title: row.title,
+  url: row.url,
+});
 
-type TreeDiffResultCommits = ReturnType<typeof treeDiff>["commits"];
+const mirrorState = (input: TreeDiffInput): MirrorState => ({
+  bookmarks: new Map(
+    input.canonical
+      .filter((row) => row.kind === "bookmark")
+      .map((row) => [row.id, { id: row.id, ...rowToValues(row) }])
+  ),
+  collections: new Map(
+    input.canonical
+      .filter((row) => row.kind === "collection")
+      .map((row) => [row.id, { id: row.id, ...rowToValues(row) }])
+  ),
+  mappings: new Map(
+    input.mappings.map((row) => [
+      row.id,
+      {
+        id: row.id,
+        key: row.key,
+        lastPushedAt: dateToIso(row.lastPushedAt),
+        lastPushedHash: row.lastPushedHash,
+        lastSeenAt: dateToIso(row.lastSeenAt),
+        nodeId: row.nodeId,
+        removedAt: dateToIso(row.removedAt),
+      },
+    ])
+  ),
+});
 
-/** Minimal materializer so the second treeDiff run sees run-one's output. */
-const applyCommits = (
-  state: MaterializedState,
-  commits: TreeDiffResultCommits
+const applyAll = (
+  state: MirrorState,
+  changes: TreeDiffResult["changes"]
 ): void => {
-  for (const commit of commits) {
-    const args: Record<string, unknown> = commit.args;
-    if (commit.name === "v1.nodeUpserted") {
-      upsertNode(state, {
-        deletedAt: null,
-        id: args.nodeId as string,
-        kind: args.kind as CanonicalNode["kind"],
-        orderKey: args.orderKey as string,
-        parentId: args.parentId as string | null,
-        title: args.title as string,
-        url: args.url as string | null,
-      });
+  for (const change of changes) {
+    if (change.kind === "update" && change.table === "mapping") {
+      throw new Error(`mirror does not know ${change.kind} ${change.table}`);
+    }
+    let rows: MirrorState["bookmarks"];
+    if (change.table === "bookmark") {
+      rows = state.bookmarks;
+    } else if (change.table === "collection") {
+      rows = state.collections;
+    } else {
+      rows = state.mappings;
+    }
+    if (change.kind === "update" && !rows.has(change.id)) {
       continue;
     }
-    if (commit.name === "v1.nodeMoved") {
-      const existing = state.canonical.find((node) => node.id === args.nodeId);
-      if (existing !== undefined) {
-        existing.deletedAt = null;
-        existing.orderKey = args.orderKey as string;
-        existing.parentId = args.parentId as string | null;
-      }
-      continue;
-    }
-    if (commit.name === "v1.nodeTrashed") {
-      const existing = state.canonical.find((node) => node.id === args.nodeId);
-      if (existing !== undefined) {
-        existing.deletedAt = NOW;
-      }
-      continue;
-    }
-    if (commit.name === "v1.mappingUpserted") {
-      upsertMapping(state, {
-        id: args.mappingId as string,
-        lastPushedAt: args.lastPushedAt as Date | null,
-        lastPushedHash: args.lastPushedHash as string | null,
-        lastSeenAt: NOW,
-        nodeId: args.nodeId as string,
-        removedAt: args.removedAt as Date | null,
-      });
-    }
+    rows.set(change.id, { ...rows.get(change.id), ...change.values });
   }
 };
+
+const isoToDate = (value: unknown): Date | null =>
+  typeof value === "string" ? new Date(value) : null;
+
+/** Rebuilds TreeDiffInput rows from the mirror (DateIso back to Date). */
+const rowFromMirror =
+  (kind: "bookmark" | "collection") =>
+  ([id, values]: [string, Record<string, unknown>]): CanonicalNode => ({
+    deletedAt: isoToDate(values.deletedAt),
+    id: id as NodeId,
+    kind,
+    parentId: (values.parentId ?? null) as NodeId | null,
+    title: (kind === "collection" ? values.name : values.title) as string,
+    url: kind === "collection" ? null : ((values.url ?? null) as string | null),
+  });
+
+const rowsFromMirror = (state: MirrorState): CanonicalNode[] => [
+  ...[...state.bookmarks.entries()].map(rowFromMirror("bookmark")),
+  ...[...state.collections.entries()].map(rowFromMirror("collection")),
+];
+
+const mappingsFromMirror = (state: MirrorState): MappingRow[] =>
+  [...state.mappings.entries()].map(([id, values]) => ({
+    id: id as MappingId,
+    key: (values.key ?? "") as string,
+    lastPushedAt: isoToDate(values.lastPushedAt),
+    lastPushedHash: (values.lastPushedHash ?? null) as string | null,
+    lastSeenAt: isoToDate(values.lastSeenAt) ?? NOW,
+    nodeId: values.nodeId as NodeId,
+    removedAt: isoToDate(values.removedAt),
+  }));
 
 describe("treeDiff", () => {
   it("mints node id and mapping for a new external node", () => {
@@ -176,7 +232,7 @@ describe("treeDiff", () => {
       baseInput({
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             title: "Docs",
             url: "https://docs.example",
           }),
@@ -185,129 +241,118 @@ describe("treeDiff", () => {
     );
 
     expect(result.suppressedCount).toBe(0);
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.mappingUpserted",
-      "v1.nodeUpserted",
+    expect(result.changes).toStrictEqual([
+      {
+        id: mintMappingId(keyOf("b1")),
+        kind: "upsert",
+        table: "mapping",
+        values: {
+          key: keyOf("b1"),
+          lastPushedAt: null,
+          lastPushedHash: remoteStateHashKey(
+            "Docs",
+            "https://docs.example",
+            null
+          ),
+          lastSeenAt: NOW_ISO,
+          nodeId: N.b1,
+          removedAt: null,
+        },
+      },
+      {
+        id: N.b1,
+        kind: "upsert",
+        table: "bookmark",
+        values: {
+          deletedAt: null,
+          externalId: "b1",
+          originClientId: null,
+          parentId: null,
+          sourceBrowser: BROWSER,
+          sourceProfile: PROFILE,
+          title: "Docs",
+          url: "https://docs.example",
+          urlNormalized: "https://docs.example/",
+        },
+      },
     ]);
-    const mappingId = makeMappingId(BROWSER, PROFILE, "bm-1");
-    const nodeId = mintNodeId(mappingId);
-    // The mint seeds the mapping's remote-state hash so later re-reports of
-    // this exact state are recognized as echoes (three-way rule).
-    expect(result.commits[0]?.args).toStrictEqual({
-      lastPushedAt: null,
-      lastPushedHash: remoteStateHashKey("Docs", "https://docs.example", null),
-      lastSeenAt: NOW,
-      mappingId,
-      nodeId,
-      removedAt: null,
-    });
-    expect(result.commits[1]?.args).toStrictEqual({
-      externalId: "bm-1",
-      happenedAt: NOW,
-      kind: "bookmark",
-      nodeId,
-      orderKey: "a0",
-      originClientId: null,
-      parentId: null,
-      sourceBrowser: BROWSER,
-      sourceProfile: PROFILE,
-      title: "Docs",
-      url: "https://docs.example",
-    });
   });
 
-  it("emits nodeUpserted when content changes and nodeMoved when order changes", () => {
-    const mapping1 = mappingFor("bm-1", "n_1");
-    const mapping2 = mappingFor("bm-2", "n_2");
+  it("emits a bookmark upsert plus hash refresh when content changes", () => {
     const result = treeDiff(
       baseInput({
         canonical: [
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
+            id: N.b1,
             title: "Old title",
             url: "https://a.example",
           }),
-          canonicalNode({
-            id: "n_2",
-            orderKey: "a1",
-            title: "B",
-            url: "https://b.example",
-          }),
         ],
-        mappings: [mapping1, mapping2],
+        mappings: [mappingFor("b1", N.b1)],
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
-            index: 1,
+            externalId: "b1",
             title: "New title",
             url: "https://a.example",
           }),
-          parsedBookmark({
-            externalId: "bm-2",
-            index: 0,
-            title: "B",
-            url: "https://b.example",
-          }),
         ],
       })
     );
 
-    // bm-2 (parsed first) keeps key a1; bm-1 gets a2. Its title change is
-    // folded into a single nodeUpserted carrying the new orderKey, and the
-    // mapping hash is refreshed to the accepted state.
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.nodeUpserted",
-      "v1.mappingUpserted",
+    expect(result.changes).toStrictEqual([
+      {
+        id: N.b1,
+        kind: "upsert",
+        table: "bookmark",
+        values: {
+          deletedAt: null,
+          externalId: "b1",
+          originClientId: null,
+          parentId: null,
+          sourceBrowser: BROWSER,
+          sourceProfile: PROFILE,
+          title: "New title",
+          url: "https://a.example",
+          urlNormalized: "https://a.example/",
+        },
+      },
+      {
+        id: mintMappingId(keyOf("b1")),
+        kind: "upsert",
+        table: "mapping",
+        values: {
+          key: keyOf("b1"),
+          lastPushedAt: null,
+          lastPushedHash: remoteStateHashKey(
+            "New title",
+            "https://a.example",
+            null
+          ),
+          lastSeenAt: NOW_ISO,
+          nodeId: N.b1,
+          removedAt: null,
+        },
+      },
     ]);
-    expect(result.commits[0]?.args).toMatchObject({
-      nodeId: "n_1",
-      orderKey: "a2",
-      parentId: null,
-      title: "New title",
-      url: "https://a.example",
-    });
-    expect(result.commits[1]?.args).toStrictEqual({
-      lastPushedAt: null,
-      lastPushedHash: remoteStateHashKey(
-        "New title",
-        "https://a.example",
-        null
-      ),
-      lastSeenAt: NOW,
-      mappingId: makeMappingId(BROWSER, PROFILE, "bm-1"),
-      nodeId: "n_1",
-      removedAt: null,
-    });
   });
 
-  it("emits nodeMoved for a pure reorder without content change", () => {
+  it("sibling reorder emits nothing: ordering is retired", () => {
     const result = treeDiff(
       baseInput({
         canonical: [
-          canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
-            title: "A",
-            url: "https://a.example",
-          }),
-          canonicalNode({
-            id: "n_2",
-            orderKey: "a1",
-            title: "B",
-            url: "https://b.example",
-          }),
+          canonicalNode({ id: N.b1, title: "A", url: "https://a.example" }),
+          canonicalNode({ id: N.b2, title: "B", url: "https://b.example" }),
         ],
-        mappings: [mappingFor("bm-1", "n_1"), mappingFor("bm-2", "n_2")],
+        mappings: [mappingFor("b1", N.b1), mappingFor("b2", N.b2)],
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             index: 1,
             title: "A",
             url: "https://a.example",
           }),
           parsedBookmark({
-            externalId: "bm-2",
+            externalId: "b2",
             index: 0,
             title: "B",
             url: "https://b.example",
@@ -316,55 +361,21 @@ describe("treeDiff", () => {
       })
     );
 
-    // bm-2 keeps its key a1 (> prevKey null); bm-1's a0 no longer sorts after
-    // it, so bm-1 moves to a fresh key past a1.
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.nodeMoved",
-      "v1.mappingUpserted",
-    ]);
-    expect(result.commits[0]?.args).toStrictEqual({
-      happenedAt: NOW,
-      nodeId: "n_1",
-      orderKey: "a2",
-      parentId: null,
-    });
+    expect(result.changes).toStrictEqual([]);
+    expect(result.suppressedCount).toBe(0);
   });
 
-  it("emits nodeMoved when the parent changes", () => {
-    const collectionMapping = mappingFor("fld-1", "n_folder");
+  it("a move is a parent change: patch parentId plus hash refresh", () => {
     const result = treeDiff(
       baseInput({
         canonical: [
-          {
-            deletedAt: null,
-            id: "n_folder",
-            kind: "collection",
-            orderKey: "a0",
-            parentId: null,
-            title: "Work",
-            url: null,
-          },
-          canonicalNode({
-            id: "n_1",
-            orderKey: "a1",
-            title: "Docs",
-            url: "https://a.example",
-          }),
+          canonicalNode({ id: N.b1, title: "Docs", url: "https://a.example" }),
         ],
-        mappings: [collectionMapping, mappingFor("bm-1", "n_1")],
+        mappings: [mappingFor("b1", N.b1), mappingFor("f1", N.f1)],
         parsed: [
-          {
-            externalId: "fld-1",
-            index: 0,
-            kind: "collection",
-            parentExternalId: null,
-            title: "Work",
-            url: null,
-          },
           parsedBookmark({
-            externalId: "bm-1",
-            index: 0,
-            parentExternalId: "fld-1",
+            externalId: "b1",
+            parentExternalId: "f1",
             title: "Docs",
             url: "https://a.example",
           }),
@@ -372,26 +383,27 @@ describe("treeDiff", () => {
       })
     );
 
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.nodeMoved",
-      "v1.mappingUpserted",
+    expect(result.changes).toStrictEqual([
+      {
+        id: N.b1,
+        kind: "update",
+        table: "bookmark",
+        values: { parentId: N.f1 },
+      },
+      {
+        id: mintMappingId(keyOf("b1")),
+        kind: "upsert",
+        table: "mapping",
+        values: {
+          key: keyOf("b1"),
+          lastPushedAt: null,
+          lastPushedHash: remoteStateHashKey("Docs", "https://a.example", "f1"),
+          lastSeenAt: NOW_ISO,
+          nodeId: N.b1,
+          removedAt: null,
+        },
+      },
     ]);
-    expect(result.commits[0]?.args).toStrictEqual({
-      happenedAt: NOW,
-      nodeId: "n_1",
-      orderKey: "a0",
-      parentId: "n_folder",
-    });
-    // Hash refresh rides along on the accepted parent change, keyed to the
-    // browser's own parent external id.
-    expect(result.commits[1]?.args).toStrictEqual({
-      lastPushedAt: null,
-      lastPushedHash: remoteStateHashKey("Docs", "https://a.example", "fld-1"),
-      lastSeenAt: NOW,
-      mappingId: makeMappingId(BROWSER, PROFILE, "bm-1"),
-      nodeId: "n_1",
-      removedAt: null,
-    });
   });
 
   it("trashes nodes missing from the parsed tree", () => {
@@ -399,50 +411,47 @@ describe("treeDiff", () => {
       baseInput({
         canonical: [
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
+            id: N.stale,
             title: "Gone",
             url: "https://gone.example",
           }),
         ],
-        mappings: [mappingFor("bm-gone", "n_1")],
+        mappings: [mappingFor("bm-stale", N.stale)],
         parsed: [],
       })
     );
 
-    expect(namesOf(result.commits)).toStrictEqual(["v1.nodeTrashed"]);
-    expect(result.commits[0]?.args).toStrictEqual({
-      happenedAt: NOW,
-      nodeId: "n_1",
-    });
+    expect(result.changes).toStrictEqual([
+      {
+        id: N.stale,
+        kind: "update",
+        table: "bookmark",
+        values: { deletedAt: NOW_ISO },
+      },
+    ]);
   });
 
   it("delta mode skips trashing of nodes missing from the parsed input", () => {
     const args = baseInput({
       canonical: [
-        canonicalNode({
-          id: "n_1",
-          orderKey: "a0",
-          title: "Kept",
-          url: "https://kept.example",
-        }),
+        canonicalNode({ id: N.b1, title: "Kept", url: "https://kept.example" }),
       ],
-      mappings: [mappingFor("bm-kept", "n_1")],
+      mappings: [mappingFor("b1", N.b1)],
       parsed: [],
     });
     const delta = treeDiff({ ...args, delta: true });
 
-    expect(delta.commits).toStrictEqual([]);
+    expect(delta.changes).toStrictEqual([]);
   });
 
   it("suppresses created bookmarks matching the ledger within the TTL", () => {
     const hash = contentHashKey("Docs", "https://docs.example");
-    const freshResult = treeDiff(
+    const fresh = treeDiff(
       baseInput({
         ledger: [ledgerEntry(hash, SUPPRESSION_TTL_MS - 1000)],
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             title: "Docs",
             url: "https://docs.example",
           }),
@@ -450,15 +459,15 @@ describe("treeDiff", () => {
       })
     );
 
-    expect(freshResult.commits).toStrictEqual([]);
-    expect(freshResult.suppressedCount).toBe(1);
+    expect(fresh.changes).toStrictEqual([]);
+    expect(fresh.suppressedCount).toBe(1);
 
-    const staleResult = treeDiff(
+    const stale = treeDiff(
       baseInput({
         ledger: [ledgerEntry(hash, SUPPRESSION_TTL_MS + 1000)],
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             title: "Docs",
             url: "https://docs.example",
           }),
@@ -466,11 +475,8 @@ describe("treeDiff", () => {
       })
     );
 
-    expect(staleResult.suppressedCount).toBe(0);
-    expect(namesOf(staleResult.commits)).toStrictEqual([
-      "v1.mappingUpserted",
-      "v1.nodeUpserted",
-    ]);
+    expect(stale.suppressedCount).toBe(0);
+    expect(stale.changes.length).toBe(2);
   });
 
   it("does not suppress ledger hits from other sources", () => {
@@ -487,7 +493,7 @@ describe("treeDiff", () => {
         ],
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             title: "Docs",
             url: "https://docs.example",
           }),
@@ -496,7 +502,7 @@ describe("treeDiff", () => {
     );
 
     expect(result.suppressedCount).toBe(0);
-    expect(result.commits.length).toBe(2);
+    expect(result.changes.length).toBe(2);
   });
 
   it("skips trashing when a recent ledger push explains the removal", () => {
@@ -505,37 +511,36 @@ describe("treeDiff", () => {
       baseInput({
         canonical: [
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
+            id: N.stale,
             title: "Pushed",
             url: "https://pushed.example",
           }),
         ],
         ledger: [ledgerEntry(hash, SUPPRESSION_TTL_MS - 1000)],
-        mappings: [mappingFor("bm-x", "n_1")],
+        mappings: [mappingFor("bm-stale", N.stale)],
         parsed: [],
       })
     );
 
-    expect(fresh.commits).toStrictEqual([]);
+    expect(fresh.changes).toStrictEqual([]);
 
     const stale = treeDiff(
       baseInput({
         canonical: [
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
+            id: N.stale,
             title: "Pushed",
             url: "https://pushed.example",
           }),
         ],
         ledger: [ledgerEntry(hash, SUPPRESSION_TTL_MS + 1000)],
-        mappings: [mappingFor("bm-x", "n_1")],
+        mappings: [mappingFor("bm-stale", N.stale)],
         parsed: [],
       })
     );
 
-    expect(namesOf(stale.commits)).toStrictEqual(["v1.nodeTrashed"]);
+    expect(stale.changes.length).toBe(1);
+    expect(stale.changes[0]?.table).toBe("bookmark");
   });
 
   it("restores a trashed node that reappears in the browser", () => {
@@ -544,49 +549,67 @@ describe("treeDiff", () => {
         canonical: [
           canonicalNode({
             deletedAt: new Date("2025-12-01T00:00:00.000Z"),
-            id: "n_1",
-            orderKey: "a0",
+            id: N.b1,
             title: "Back",
             url: "https://back.example",
           }),
         ],
-        mappings: [mappingFor("bm-back", "n_1")],
+        mappings: [mappingFor("b1", N.b1)],
         parsed: [
           parsedBookmark({
-            externalId: "bm-back",
+            externalId: "b1",
             title: "Back",
-            url: "https://back.example",
+            url: "https://browser-back.example",
           }),
         ],
       })
     );
 
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.nodeUpserted",
-      "v1.mappingUpserted",
+    expect(result.changes).toStrictEqual([
+      {
+        id: N.b1,
+        kind: "upsert",
+        table: "bookmark",
+        values: {
+          deletedAt: null,
+          externalId: "b1",
+          originClientId: null,
+          parentId: null,
+          sourceBrowser: BROWSER,
+          sourceProfile: PROFILE,
+          title: "Back",
+          url: "https://browser-back.example",
+          urlNormalized: "https://browser-back.example/",
+        },
+      },
+      {
+        id: mintMappingId(keyOf("b1")),
+        kind: "upsert",
+        table: "mapping",
+        values: {
+          key: keyOf("b1"),
+          lastPushedAt: null,
+          lastPushedHash: remoteStateHashKey(
+            "Back",
+            "https://browser-back.example",
+            null
+          ),
+          lastSeenAt: NOW_ISO,
+          nodeId: N.b1,
+          removedAt: null,
+        },
+      },
     ]);
-    expect(result.commits[0]?.args).toMatchObject({
-      nodeId: "n_1",
-      orderKey: "a0",
-      parentId: null,
-    });
   });
 
-  it("recurses into collections and mints parents before children", () => {
+  it("mints collections before their children with the parentId chain", () => {
     const result = treeDiff(
       baseInput({
         parsed: [
-          {
-            externalId: "fld-1",
-            index: 0,
-            kind: "collection",
-            parentExternalId: null,
-            title: "Work",
-            url: null,
-          },
+          parsedCollection({ externalId: "f1", title: "Work" }),
           parsedBookmark({
-            externalId: "bm-1",
-            parentExternalId: "fld-1",
+            externalId: "b1",
+            parentExternalId: "f1",
             title: "Inside",
             url: "https://inside.example",
           }),
@@ -594,134 +617,206 @@ describe("treeDiff", () => {
       })
     );
 
-    const collectionNodeId = mintNodeId(
-      makeMappingId(BROWSER, PROFILE, "fld-1")
-    );
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.mappingUpserted",
-      "v1.nodeUpserted",
-      "v1.mappingUpserted",
-      "v1.nodeUpserted",
+    expect(result.changes.map((change) => change.table)).toStrictEqual([
+      "mapping",
+      "collection",
+      "mapping",
+      "bookmark",
     ]);
-    expect(result.commits[1]?.args).toMatchObject({
-      nodeId: collectionNodeId,
-      orderKey: "a0",
+    expect(result.changes[1]?.id).toBe(N.f1);
+    expect(result.changes[1]?.values).toMatchObject({
+      name: "Work",
       parentId: null,
     });
-    expect(result.commits[3]?.args).toMatchObject({
-      nodeId: mintNodeId(makeMappingId(BROWSER, PROFILE, "bm-1")),
-      orderKey: "a0",
-      parentId: collectionNodeId,
-    });
+    expect(result.changes[3]?.id).toBe(N.b1);
+    expect(result.changes[3]?.values).toMatchObject({ parentId: N.f1 });
   });
 
-  it("suppresses a stale re-report of pushed state so desktop edits survive re-ingest", () => {
-    // Desktop renamed n_1 to "Edited" but the push has not landed (or was
-    // lost), so the stored hash still describes the browser's state ("Docs"
-    // under fld-1, from the last ack/mint). The browser re-reports exactly
-    // that: without the three-way rule this reverts the desktop edit.
-    const storedHash = remoteStateHashKey("Docs", "https://a.example", "fld-1");
-    const mapping1: MappingRow = {
-      ...mappingFor("bm-1", "n_1"),
-      lastPushedAt: new Date(NOW.getTime() - 2000),
-      lastPushedHash: storedHash,
-    };
+  it("repairs a missing row for an existing mapping and seeds the hash", () => {
+    const result = treeDiff(
+      baseInput({
+        canonical: [],
+        mappings: [mappingFor("b1", N.b1)],
+        parsed: [
+          parsedBookmark({
+            externalId: "b1",
+            title: "Repaired",
+            url: "https://repaired.example",
+          }),
+        ],
+      })
+    );
+
+    expect(result.changes).toStrictEqual([
+      {
+        id: N.b1,
+        kind: "upsert",
+        table: "bookmark",
+        values: {
+          deletedAt: null,
+          externalId: "b1",
+          originClientId: null,
+          parentId: null,
+          sourceBrowser: BROWSER,
+          sourceProfile: PROFILE,
+          title: "Repaired",
+          url: "https://repaired.example",
+          urlNormalized: "https://repaired.example/",
+        },
+      },
+      {
+        id: mintMappingId(keyOf("b1")),
+        kind: "upsert",
+        table: "mapping",
+        values: {
+          key: keyOf("b1"),
+          lastPushedAt: null,
+          lastPushedHash: remoteStateHashKey(
+            "Repaired",
+            "https://repaired.example",
+            null
+          ),
+          lastSeenAt: NOW_ISO,
+          nodeId: N.b1,
+          removedAt: null,
+        },
+      },
+    ]);
+  });
+
+  it("un-removes a mapping whose node is visibly back in the browser", () => {
     const result = treeDiff(
       baseInput({
         canonical: [
-          collectionNode("n_folder"),
+          canonicalNode({ id: N.b1, title: "A", url: "https://a.example" }),
+        ],
+        mappings: [
+          {
+            ...mappingFor("b1", N.b1),
+            lastPushedAt: new Date(NOW.getTime() - 2000),
+            lastPushedHash: remoteStateHashKey("A", "https://a.example", null),
+            removedAt: new Date(NOW.getTime() - 3_600_000),
+          },
+        ],
+        parsed: [
+          parsedBookmark({
+            externalId: "b1",
+            title: "A",
+            url: "https://a.example",
+          }),
+        ],
+      })
+    );
+
+    expect(result.changes.length).toBe(1);
+    expect(result.changes[0]?.table).toBe("mapping");
+    expect(result.changes[0]?.values).toMatchObject({ removedAt: null });
+  });
+
+  it("suppresses a stale re-report of pushed state so desktop edits survive re-ingest", () => {
+    // Desktop renamed b1 to "Edited" but the push has not landed (or was
+    // lost), so the stored hash still describes the browser's state ("Docs"
+    // under f1, from the last ack/mint). The browser re-reports exactly
+    // that: without the three-way rule this reverts the desktop edit.
+    const storedHash = remoteStateHashKey("Docs", "https://a.example", "f1");
+    const result = treeDiff(
+      baseInput({
+        canonical: [
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
-            parentId: "n_folder",
+            id: N.f1,
+            kind: "collection",
+            title: "Work",
+          }),
+          canonicalNode({
+            id: N.b1,
+            parentId: N.f1,
             title: "Edited",
             url: "https://a.example",
           }),
         ],
-        mappings: [mappingFor("fld-1", "n_folder"), mapping1],
-        parsed: [
+        mappings: [
+          mappingFor("f1", N.f1),
           {
-            externalId: "fld-1",
-            index: 0,
-            kind: "collection",
-            parentExternalId: null,
-            title: "Work",
-            url: null,
+            ...mappingFor("b1", N.b1),
+            lastPushedAt: new Date(NOW.getTime() - 2000),
+            lastPushedHash: storedHash,
           },
+        ],
+        parsed: [
+          parsedCollection({ externalId: "f1", title: "Work" }),
           parsedBookmark({
-            externalId: "bm-1",
-            index: 0,
-            parentExternalId: "fld-1",
+            externalId: "b1",
+            parentExternalId: "f1",
             title: "Docs",
             url: "https://a.example",
           }),
         ],
       })
     );
-    expect(result.commits).toStrictEqual([]);
+
+    expect(result.changes).toStrictEqual([]);
     expect(result.suppressedCount).toBe(1);
   });
 
   it("suppresses a stale parent re-report after a desktop move", () => {
-    // Desktop moved n_1 into collection fld-1 but the move push has not landed,
-    // so the stored hash still carries the browser's real parent (root). A
-    // scan re-reports that root parent: suppressed, the move survives.
-    const mapping1: MappingRow = {
-      ...mappingFor("bm-1", "n_1"),
-      lastPushedAt: new Date(NOW.getTime() - 2000),
-      lastPushedHash: remoteStateHashKey("Docs", "https://a.example", null),
-    };
+    // Desktop moved b1 into f1 but the move push has not landed, so the
+    // stored hash still carries the browser's real parent (root). A scan
+    // re-reports that root parent: suppressed, the move survives.
     const result = treeDiff(
       baseInput({
         canonical: [
-          collectionNode("n_folder"),
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
-            parentId: "n_folder",
+            id: N.f1,
+            kind: "collection",
+            title: "Work",
+          }),
+          canonicalNode({
+            id: N.b1,
+            parentId: N.f1,
             title: "Docs",
             url: "https://a.example",
           }),
         ],
-        mappings: [mappingFor("fld-1", "n_folder"), mapping1],
-        parsed: [
+        mappings: [
+          mappingFor("f1", N.f1),
           {
-            externalId: "fld-1",
-            index: 0,
-            kind: "collection",
-            parentExternalId: null,
-            title: "Work",
-            url: null,
+            ...mappingFor("b1", N.b1),
+            lastPushedAt: new Date(NOW.getTime() - 2000),
+            lastPushedHash: remoteStateHashKey(
+              "Docs",
+              "https://a.example",
+              null
+            ),
           },
+        ],
+        parsed: [
+          parsedCollection({ externalId: "f1", title: "Work" }),
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             title: "Docs",
             url: "https://a.example",
           }),
         ],
       })
     );
-    expect(result.commits).toStrictEqual([]);
+
+    expect(result.changes).toStrictEqual([]);
   });
 
   it("accepts a browser-side edit that differs from both canonical and stored hash", () => {
-    // Browser user renamed the bookmark: parsed differs from the canonical
-    // row AND from the stored hash -> accepted (last-writer-wins) with a
-    // hash refresh to the accepted state.
     const pushedAt = new Date(NOW.getTime() - 2000);
     const result = treeDiff(
       baseInput({
         canonical: [
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
+            id: N.b1,
             title: "Desktop title",
             url: "https://a.example",
           }),
         ],
         mappings: [
           {
-            ...mappingFor("bm-1", "n_1"),
+            ...mappingFor("b1", N.b1),
             lastPushedAt: pushedAt,
             lastPushedHash: remoteStateHashKey(
               "Desktop title",
@@ -732,50 +827,57 @@ describe("treeDiff", () => {
         ],
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             title: "Browser title",
             url: "https://a.example",
           }),
         ],
       })
     );
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.nodeUpserted",
-      "v1.mappingUpserted",
-    ]);
-    expect(result.commits[1]?.args).toStrictEqual({
-      lastPushedAt: pushedAt,
-      lastPushedHash: remoteStateHashKey(
-        "Browser title",
-        "https://a.example",
-        null
-      ),
-      lastSeenAt: NOW,
-      mappingId: makeMappingId(BROWSER, PROFILE, "bm-1"),
-      nodeId: "n_1",
-      removedAt: null,
+
+    expect(result.changes.length).toBe(2);
+    expect(result.changes[0]).toMatchObject({
+      id: N.b1,
+      table: "bookmark",
+      values: { title: "Browser title" },
+    });
+    expect(result.changes[1]).toMatchObject({
+      id: mintMappingId(keyOf("b1")),
+      table: "mapping",
+      values: {
+        lastPushedAt: pushedAt.toISOString(),
+        lastPushedHash: remoteStateHashKey(
+          "Browser title",
+          "https://a.example",
+          null
+        ),
+        removedAt: null,
+      },
     });
   });
 
   it("delta updated ops never reposition the node (no root move)", () => {
     // A sensor `updated` op alone has no parent info: the canonical parent is
-    // unchanged and no nodeMoved to the root may fire.
+    // unchanged and no parent patch to the root may fire.
     const result = treeDiff({
       ...baseInput({
         canonical: [
-          collectionNode("n_folder"),
           canonicalNode({
-            id: "n_1",
-            orderKey: "a1",
-            parentId: "n_folder",
+            id: N.f1,
+            kind: "collection",
+            title: "Work",
+          }),
+          canonicalNode({
+            id: N.b1,
+            parentId: N.f1,
             title: "A",
             url: "https://a.example",
           }),
         ],
-        mappings: [mappingFor("fld-1", "n_folder"), mappingFor("bm-1", "n_1")],
+        mappings: [mappingFor("f1", N.f1), mappingFor("b1", N.b1)],
         parsed: [
           {
-            externalId: "bm-1",
+            externalId: "b1",
             index: 0,
             kind: "bookmark",
             parentExternalId: null,
@@ -787,17 +889,15 @@ describe("treeDiff", () => {
       }),
       delta: true,
     });
-    // Content accepted (url differs), position untouched, parent kept.
-    expect(namesOf(result.commits)).toStrictEqual([
-      "v1.nodeUpserted",
-      "v1.mappingUpserted",
-    ]);
-    expect(result.commits[0]?.args).toMatchObject({
-      nodeId: "n_1",
-      orderKey: "a1",
-      parentId: "n_folder",
-      url: "https://a.example/v2",
+
+    // Content accepted (url differs), parent kept, no repositioning.
+    expect(result.changes.length).toBe(2);
+    expect(result.changes[0]).toMatchObject({
+      id: N.b1,
+      table: "bookmark",
+      values: { parentId: N.f1, url: "https://a.example/v2" },
     });
+    expect(result.changes[1]?.table).toBe("mapping");
   });
 
   it("suppresses an in-flight update echo via the ledger", () => {
@@ -808,87 +908,183 @@ describe("treeDiff", () => {
       baseInput({
         canonical: [
           canonicalNode({
-            id: "n_1",
-            orderKey: "a0",
+            id: N.b1,
             title: "Edited",
             url: "https://a.example",
           }),
         ],
         ledger: [ledgerEntry(echoHash, SUPPRESSION_TTL_MS - 1000)],
-        mappings: [mappingFor("bm-1", "n_1")],
+        mappings: [mappingFor("b1", N.b1)],
         parsed: [
           parsedBookmark({
-            externalId: "bm-1",
+            externalId: "b1",
             title: "Edited",
             url: "https://a.example",
           }),
         ],
       })
     );
-    expect(result.commits).toStrictEqual([]);
+
+    expect(result.changes).toStrictEqual([]);
   });
 
-  it("is twice-idempotent: materializing run one makes run two emit nothing", () => {
-    const parsed: ParsedNode[] = [
+  it("a separator alone emits nothing", () => {
+    const result = treeDiff(
+      baseInput({
+        parsed: [parsedSeparator("sep-1")],
+      })
+    );
+
+    expect(result.changes).toStrictEqual([]);
+    expect(result.suppressedCount).toBe(0);
+  });
+
+  it("separators between bookmarks do not disturb their ingestion", () => {
+    const result = treeDiff(
+      baseInput({
+        parsed: [
+          parsedBookmark({
+            externalId: "b1",
+            title: "A",
+            url: "https://a.example",
+          }),
+          parsedSeparator("sep-1"),
+          parsedBookmark({
+            externalId: "b2",
+            title: "B",
+            url: "https://b.example",
+          }),
+        ],
+      })
+    );
+
+    expect(result.changes.map((change) => change.table)).toStrictEqual([
+      "mapping",
+      "bookmark",
+      "mapping",
+      "bookmark",
+    ]);
+    expect(
+      result.changes.some(
+        (change) =>
+          change.table === "bookmark" && change.values.externalId === "sep-1"
+      )
+    ).toBe(false);
+  });
+
+  it("a separator id spares its mapped row from the trash pass", () => {
+    const result = treeDiff(
+      baseInput({
+        canonical: [
+          canonicalNode({ id: N.b1, title: "S", url: "https://a.example" }),
+        ],
+        mappings: [mappingFor("b1", N.b1)],
+        parsed: [parsedSeparator("b1")],
+      })
+    );
+
+    expect(result.changes).toStrictEqual([]);
+  });
+
+  it("a parsed bookmark without a url is not ingested", () => {
+    const result = treeDiff(
+      baseInput({
+        canonical: [
+          canonicalNode({ id: N.b1, title: "A", url: "https://a.example" }),
+        ],
+        mappings: [mappingFor("b1", N.b1)],
+        parsed: [
+          parsedBookmark({
+            externalId: "b1",
+            title: "A",
+            url: null,
+          }),
+        ],
+      })
+    );
+
+    expect(result.changes).toStrictEqual([]);
+  });
+
+  it("the trash pass only touches the diffed source's mappings", () => {
+    const otherNodeId = mintNodeId("firefox:Default:fx1");
+    const result = treeDiff(
+      baseInput({
+        canonical: [
+          canonicalNode({ id: N.b1, title: "A", url: "https://a.example" }),
+          canonicalNode({
+            id: otherNodeId,
+            title: "Fx",
+            url: "https://fx.example",
+          }),
+        ],
+        mappings: [
+          mappingFor("b1", N.b1),
+          {
+            ...mappingFor("fx1", otherNodeId),
+            id: mintMappingId("firefox:Default:fx1"),
+            key: "firefox:Default:fx1",
+          },
+        ],
+        parsed: [],
+      })
+    );
+
+    expect(result.changes).toStrictEqual([
       {
-        externalId: "fld-1",
-        index: 0,
-        kind: "collection",
-        parentExternalId: null,
-        title: "Work",
-        url: null,
+        id: N.b1,
+        kind: "update",
+        table: "bookmark",
+        values: { deletedAt: NOW_ISO },
       },
+    ]);
+  });
+
+  it("is twice-idempotent: applying run one makes run two emit nothing", () => {
+    const parsed: ParsedNode[] = [
+      parsedCollection({ externalId: "f1", title: "Work" }),
       parsedBookmark({
-        externalId: "bm-1",
-        parentExternalId: "fld-1",
+        externalId: "b1",
+        parentExternalId: "f1",
         title: "A",
         url: "https://a.example",
       }),
       parsedBookmark({
-        externalId: "bm-2",
-        parentExternalId: "fld-1",
+        externalId: "b2",
+        parentExternalId: "f1",
         title: "B",
         url: "https://b.example",
       }),
       parsedBookmark({
-        externalId: "bm-3",
-        index: 1,
+        externalId: "b3",
         title: "Top",
         url: "https://top.example",
       }),
     ];
     // A stale node the browser no longer has, to exercise the trash pass too.
-    const staleMapping = mappingFor("bm-stale", "n_stale");
-    const state: MaterializedState = {
+    const input = baseInput({
       canonical: [
         canonicalNode({
-          id: "n_stale",
-          orderKey: "a1",
+          id: N.stale,
           title: "Stale",
           url: "https://stale.example",
         }),
       ],
-      mappings: [staleMapping],
-    };
+      mappings: [mappingFor("bm-stale", N.stale)],
+      parsed,
+    });
 
-    const firstRun = treeDiff(
-      baseInput({
-        canonical: state.canonical,
-        mappings: state.mappings,
-        parsed,
-      })
-    );
-    expect(firstRun.commits.length).toBeGreaterThan(0);
-    applyCommits(state, firstRun.commits);
+    const firstRun = treeDiff(input);
+    expect(firstRun.changes.length).toBeGreaterThan(0);
+    const state = mirrorState(input);
+    applyAll(state, firstRun.changes);
 
-    const secondRun = treeDiff(
-      baseInput({
-        canonical: state.canonical,
-        mappings: state.mappings,
-        parsed,
-      })
-    );
-    expect(secondRun.commits).toStrictEqual([]);
+    const secondRun = treeDiff({
+      ...input,
+      canonical: rowsFromMirror(state),
+      mappings: mappingsFromMirror(state),
+    });
+    expect(secondRun.changes).toStrictEqual([]);
     expect(secondRun.suppressedCount).toBe(0);
   });
 });
