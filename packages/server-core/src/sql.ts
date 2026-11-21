@@ -1,8 +1,9 @@
 /* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
-// SqlClient service: better-sqlite3 wrapper persisting the relay event log
-// (`eventlog_v1_<storeId>` rows + `meta` kv) and the page-metadata cache
-// (`page_metadata`, 7-day TTL), plus a driver-compatible surface for
-// @bookmark/sync/server (see docs/implementation-notes.md relay contract).
+// SqlClient service: better-sqlite3 wrapper over the desktop capture-cache
+// database (`<userData>/desktop-cache.db`): page metadata (7-day TTL), image
+// blobs, image captures and page covers. The sync eventlog lives in Evolu's
+// own relay db (`evolu-relay.db`, owned by the EvoluRelay service); bytes stay
+// in files under `<userData>/captures/` (see docs/implementation-notes.md).
 import type { PageMetadata } from "@bookmark/extension-protocol";
 import BetterSqlite3 from "better-sqlite3";
 import type Database from "better-sqlite3";
@@ -10,13 +11,6 @@ import { Context, Effect, Layer, Schema } from "effect";
 
 import { Config } from "./config.ts";
 
-export const STORE_ID_PATTERN = /^[\w-]+$/u;
-export const EVENTLOG_TABLE_PREFIX = "eventlog_v1_";
-const META_TABLE_SQL =
-  "CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)";
-const META_GET_SQL = "SELECT value FROM meta WHERE key = ?";
-const META_SET_SQL =
-  "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value";
 const PAGE_METADATA_TABLE_SQL =
   "CREATE TABLE IF NOT EXISTS page_metadata (url TEXT PRIMARY KEY, title TEXT, description TEXT, image TEXT, logo TEXT, fetched_at INTEGER NOT NULL)";
 const PAGE_METADATA_GET_SQL =
@@ -45,44 +39,10 @@ const PAGE_COVER_GET_SQL =
   "SELECT content_hash, remote_url, source, updated_at FROM page_cover WHERE page_url = ?";
 const PAGE_COVER_SET_SQL =
   "INSERT INTO page_cover (content_hash, page_url, remote_url, source, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(page_url) DO UPDATE SET content_hash = excluded.content_hash, remote_url = excluded.remote_url, source = excluded.source, updated_at = excluded.updated_at";
-const EMPTY_HEAD = -1;
-const HEAD_COLUMN = "head";
 
 export type SqlValue = null | Buffer | bigint | number | string;
 
 export type SqlRow = Record<string, SqlValue>;
-
-export interface SqlRunResult {
-  readonly changes: number | bigint;
-  readonly lastInsertRowid: number | bigint;
-}
-
-export interface SqliteStatement {
-  readonly all: (...params: SqlValue[]) => SqlRow[];
-  readonly get: (...params: SqlValue[]) => SqlRow | undefined;
-  readonly run: (...params: SqlValue[]) => SqlRunResult;
-}
-
-/**
- * Minimal driver interface @bookmark/sync/server consumes:
- * { prepare, run, all, transaction } — caller owns the Database.
- */
-export interface SqliteDriver {
-  readonly all: (sql: string, ...params: SqlValue[]) => SqlRow[];
-  readonly prepare: (sql: string) => SqliteStatement;
-  readonly run: (sql: string, ...params: SqlValue[]) => SqlRunResult;
-  readonly transaction: <A>(fn: () => A) => A;
-}
-
-/** One relay event row; mirrors LiveStoreEvent.Global.Encoded with args as JSON. */
-export interface RelayEventRow {
-  readonly args: unknown;
-  readonly clientId: string;
-  readonly name: string;
-  readonly parentSeqNum: number;
-  readonly seqNum: number;
-  readonly sessionId: string;
-}
 
 /** One cached page-metadata row keyed by bookmark URL. */
 export interface PageMetadataRow {
@@ -122,60 +82,13 @@ export class SqlError extends Schema.TaggedError<SqlError>()("SqlError", {
   message: Schema.String,
 }) {}
 
-/** Store ids become table names — restrict to table-safe characters. */
-export const eventlogTableName = (storeId: string): string => {
-  if (!STORE_ID_PATTERN.test(storeId)) {
-    throw new Error(`invalid storeId: ${storeId}`);
-  }
-  return `${EVENTLOG_TABLE_PREFIX}${storeId}`;
-};
-
-const eventlogTableSql = (table: string): string =>
-  `CREATE TABLE IF NOT EXISTS ${table} (
-  args TEXT NOT NULL,
-  client_id TEXT NOT NULL,
-  name TEXT NOT NULL,
-  parent_seq_num INTEGER NOT NULL,
-  seq_num INTEGER PRIMARY KEY,
-  session_id TEXT NOT NULL
-)`;
-
-const insertSql = (table: string): string =>
-  `INSERT OR REPLACE INTO ${table} (args, client_id, name, parent_seq_num, seq_num, session_id) VALUES (?, ?, ?, ?, ?, ?)`;
-
 /** Nullable TEXT column -> string | null. */
 const textOrNullColumn = (value: SqlValue | undefined): string | null =>
   value === undefined || value === null ? null : String(value);
 
-const rowFromDb = (raw: SqlRow): RelayEventRow => ({
-  args: JSON.parse(String(raw.args)) as unknown,
-  clientId: String(raw.client_id),
-  name: String(raw.name),
-  parentSeqNum: Number(raw.parent_seq_num),
-  seqNum: Number(raw.seq_num),
-  sessionId: String(raw.session_id),
-});
-
-const rowToParams = (event: RelayEventRow): SqlValue[] => [
-  JSON.stringify(event.args),
-  event.clientId,
-  event.name,
-  event.parentSeqNum,
-  event.seqNum,
-  event.sessionId,
-];
-
 /** Synchronous, throwing core — trivially testable; the service wraps it. */
 export interface SqliteCore {
   readonly close: () => void;
-  readonly driver: () => SqliteDriver;
-  readonly ensureEventlogTable: (storeId: string) => void;
-  readonly eventsSince: (
-    storeId: string,
-    cursor: number,
-    limit: number
-  ) => RelayEventRow[];
-  readonly head: (storeId: string) => number;
   readonly imageBlobGet: (contentHash: string) => ImageBlobRow | null;
   readonly imageBlobSet: (
     contentHash: string,
@@ -198,9 +111,6 @@ export interface SqliteCore {
     nowMs: number
   ) => void;
   readonly init: () => void;
-  readonly insertEvents: (storeId: string, events: RelayEventRow[]) => number;
-  readonly metaGet: (key: string) => string | null;
-  readonly metaSet: (key: string, value: string) => void;
   readonly pageCoverGet: (pageUrl: string) => PageCoverRow | null;
   readonly pageCoverSet: (
     pageUrl: string,
@@ -222,7 +132,6 @@ export interface SqliteCore {
 
 const initSchema = (db: Database.Database): void => {
   db.pragma("journal_mode = WAL");
-  db.exec(META_TABLE_SQL);
   db.exec(PAGE_METADATA_TABLE_SQL);
   db.exec(IMAGE_BLOB_TABLE_SQL);
   db.exec(IMAGE_CAPTURE_TABLE_SQL);
@@ -231,47 +140,9 @@ const initSchema = (db: Database.Database): void => {
 
 export const makeSqliteCore = (db: Database.Database): SqliteCore => {
   initSchema(db);
-  const ensureEventlogTable = (storeId: string): void => {
-    const table = eventlogTableName(storeId);
-    db.exec(eventlogTableSql(table));
-  };
-
   const core: SqliteCore = {
     close: () => {
       db.close();
-    },
-    driver: () => ({
-      all: (sql, ...params) => db.prepare(sql).all(...params) as SqlRow[],
-      prepare: (sql) => {
-        const statement = db.prepare(sql);
-        return {
-          all: (...params) => statement.all(...params) as SqlRow[],
-          get: (...params) => statement.get(...params) as SqlRow | undefined,
-          run: (...params) => statement.run(...params),
-        };
-      },
-      run: (sql, ...params) => db.prepare(sql).run(...params),
-      transaction: (fn) => db.transaction(fn)(),
-    }),
-    ensureEventlogTable,
-    eventsSince: (storeId, cursor, limit) => {
-      ensureEventlogTable(storeId);
-      const table = eventlogTableName(storeId);
-      const rows = db
-        .prepare(
-          `SELECT args, client_id, name, parent_seq_num, seq_num, session_id FROM ${table} WHERE seq_num > ? ORDER BY seq_num ASC LIMIT ?`
-        )
-        .all(cursor, limit) as SqlRow[];
-      return rows.map(rowFromDb);
-    },
-    head: (storeId) => {
-      ensureEventlogTable(storeId);
-      const table = eventlogTableName(storeId);
-      const row = db
-        .prepare(`SELECT MAX(seq_num) AS ${HEAD_COLUMN} FROM ${table}`)
-        .get() as SqlRow | undefined;
-      const head = row?.[HEAD_COLUMN];
-      return head === null || head === undefined ? EMPTY_HEAD : Number(head);
     },
     imageBlobGet: (contentHash) => {
       const row = db.prepare(IMAGE_BLOB_GET_SQL).get(contentHash) as
@@ -330,26 +201,6 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
     },
     init: () => {
       initSchema(db);
-    },
-    insertEvents: (storeId, events) => {
-      const inserted = db.transaction(() => {
-        ensureEventlogTable(storeId);
-        const table = eventlogTableName(storeId);
-        const statement = db.prepare(insertSql(table));
-        for (const event of events) {
-          statement.run(...rowToParams(event));
-        }
-        return events.length;
-      })();
-      return inserted;
-    },
-    metaGet: (key) => {
-      const row = db.prepare(META_GET_SQL).get(key) as SqlRow | undefined;
-      const value = row?.value;
-      return value === undefined || value === null ? null : String(value);
-    },
-    metaSet: (key, value) => {
-      db.prepare(META_SET_SQL).run(key, value);
     },
     pageCoverGet: (pageUrl) => {
       const row = db.prepare(PAGE_COVER_GET_SQL).get(pageUrl) as
@@ -419,16 +270,6 @@ const attempt = <A>(
 
 export interface SqlClientService {
   readonly close: () => Effect.Effect<void, SqlError>;
-  readonly driver: () => SqliteDriver;
-  readonly ensureEventlogTable: (
-    storeId: string
-  ) => Effect.Effect<void, SqlError>;
-  readonly eventsSince: (
-    storeId: string,
-    cursor: number,
-    limit: number
-  ) => Effect.Effect<RelayEventRow[], SqlError>;
-  readonly head: (storeId: string) => Effect.Effect<number, SqlError>;
   readonly imageBlobGet: (
     contentHash: string
   ) => Effect.Effect<ImageBlobRow | null, SqlError>;
@@ -455,15 +296,6 @@ export interface SqlClientService {
     nowMs: number
   ) => Effect.Effect<void, SqlError>;
   readonly init: () => Effect.Effect<void, SqlError>;
-  readonly insertEvents: (
-    storeId: string,
-    events: RelayEventRow[]
-  ) => Effect.Effect<number, SqlError>;
-  readonly metaGet: (key: string) => Effect.Effect<string | null, SqlError>;
-  readonly metaSet: (
-    key: string,
-    value: string
-  ) => Effect.Effect<void, SqlError>;
   readonly pageCoverGet: (
     pageUrl: string
   ) => Effect.Effect<PageCoverRow | null, SqlError>;
@@ -491,19 +323,9 @@ export class SqlClient extends Context.Service<SqlClient, SqlClientService>()(
 
 export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
   close: () =>
-    attempt("close relay database", () => {
+    attempt("close cache database", () => {
       core.close();
     }),
-  driver: () => core.driver(),
-  ensureEventlogTable: (storeId) =>
-    attempt("ensure eventlog table", () => {
-      core.ensureEventlogTable(storeId);
-    }),
-  eventsSince: (storeId, cursor, limit) =>
-    attempt("read eventlog page", () =>
-      core.eventsSince(storeId, cursor, limit)
-    ),
-  head: (storeId) => attempt("read eventlog head", () => core.head(storeId)),
   imageBlobGet: (contentHash) =>
     attempt("read image blob row", () => core.imageBlobGet(contentHash)),
   imageBlobSet: (contentHash, mime, byteSize, nowMs) =>
@@ -521,15 +343,8 @@ export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
       core.imageCaptureSetFailed(remoteUrl, kind, failedReason, nowMs);
     }),
   init: () =>
-    attempt("init relay database", () => {
+    attempt("init cache database", () => {
       core.init();
-    }),
-  insertEvents: (storeId, events) =>
-    attempt("insert eventlog batch", () => core.insertEvents(storeId, events)),
-  metaGet: (key) => attempt("read meta key", () => core.metaGet(key)),
-  metaSet: (key, value) =>
-    attempt("write meta key", () => {
-      core.metaSet(key, value);
     }),
   pageCoverGet: (pageUrl) =>
     attempt("read page cover row", () => core.pageCoverGet(pageUrl)),
@@ -545,14 +360,14 @@ export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
     }),
 });
 
-/** Opens relay.db from Config.paths.relayDbPath (WAL) and closes it on scope exit. */
+/** Opens the cache db from Config.paths.cacheDbPath (WAL); closes on scope exit. */
 export const SqlClientLive: Layer.Layer<SqlClient, never, Config> =
   Layer.effect(
     SqlClient,
     Effect.gen(function* SqlClientLive() {
       const config = yield* Config;
       const db = yield* Effect.acquireRelease(
-        Effect.sync(() => new BetterSqlite3(config.paths.relayDbPath)),
+        Effect.sync(() => new BetterSqlite3(config.paths.cacheDbPath)),
         (opened) =>
           Effect.sync(() => {
             opened.close();

@@ -1,5 +1,5 @@
-// Pure + layer tests for the Config service (token lifecycle, relay flag).
-import { mkdtempSync, existsSync, readFileSync, rmSync } from "node:fs";
+// Pure + layer tests for the Config service (token lifecycle, derived paths).
+import { mkdtempSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -99,28 +99,6 @@ describe("makeConfigLayer", () => {
     }
   });
 
-  it("toggles the relay-enabled flag file", async () => {
-    const dir = makeTmpDir();
-    try {
-      await runWithConfig(
-        dir,
-        Effect.gen(function* named() {
-          const config = yield* Config;
-          expect(yield* config.isRelayEnabled()).toBe(false);
-          yield* config.setRelayEnabled(true);
-          expect(yield* config.isRelayEnabled()).toBe(true);
-          expect(
-            readFileSync(config.paths.relayEnabledFlagPath, "utf-8").length
-          ).toBeGreaterThan(0);
-          yield* config.setRelayEnabled(false);
-          expect(yield* config.isRelayEnabled()).toBe(false);
-        })
-      );
-    } finally {
-      rmSync(dir, { force: true, recursive: true });
-    }
-  });
-
   it("exposes protocol-default ports and derived paths", async () => {
     const dir = makeTmpDir();
     try {
@@ -130,9 +108,8 @@ describe("makeConfigLayer", () => {
           const config = yield* Config;
           expect(config.ports.extension).toBe(49_871);
           expect(config.ports.relay).toBe(49_872);
-          expect(config.paths.relayDataDir).toBe(path.join(dir, "relay-data"));
-          expect(config.paths.relayDbPath).toBe(
-            path.join(dir, "relay-data", "relay.db")
+          expect(config.paths.cacheDbPath).toBe(
+            path.join(dir, "desktop-cache.db")
           );
           expect(config.paths.pairedClientsPath).toBe(
             path.join(dir, "paired-clients.json")

@@ -70,6 +70,10 @@ export default defineConfig(({ command }) => {
                 // (CJS tree, main-only) is external by pattern so its whole
                 // transitive tree never enters the bundle.
                 external: [
+                  // Evolu stays external in the main bundle so the native addon
+                  // loads from the package (evolu-spike gotcha 11).
+                  "@evolu/common",
+                  "@evolu/nodejs",
                   "better-sqlite3",
                   "electron",
                   "effect",

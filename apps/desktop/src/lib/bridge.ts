@@ -60,6 +60,7 @@ export interface BookmarkBridge {
   onSourceSnapshot: (
     handler: (snapshot: SourceSnapshot) => void
   ) => Unsubscribe;
+  registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   requestReingest: (sourceId: string) => Promise<void>;
   resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   rotatePairingToken: () => Promise<string>;
@@ -86,6 +87,7 @@ const devStub: BookmarkBridge = {
   onOpAck: () => noop,
   onSensorBatch: () => noop,
   onSourceSnapshot: () => noop,
+  registerEvoluOwnerId: () => Promise.resolve(),
   requestReingest: () => Promise.resolve(),
   resolveCover: () => Promise.resolve(null),
   rotatePairingToken: () => Promise.resolve(""),
@@ -102,6 +104,7 @@ const BRIDGE_METHODS = [
   "onOpAck",
   "onSensorBatch",
   "onSourceSnapshot",
+  "registerEvoluOwnerId",
   "requestReingest",
   "resolveCover",
   "rotatePairingToken",

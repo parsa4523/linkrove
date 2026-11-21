@@ -1,7 +1,8 @@
 // Layer compositions:
-// - AppLive: full Electron main runtime (Config, Logger, SqlClient, gateway,
-//   ingest watch, host sync server).
-// - RelayLive: relay-only runtime (Config, Logger, SqlClient, host sync server).
+// - AppLive: full Electron main runtime (Config, Logger, SqlClient, capture
+//   store, extension gateway, ingest watch, embedded Evolu relay).
+// - The standalone relay runtime (RelayLive) died with apps/relay; the relay
+//   now boots inside the app itself (see evolu-relay.ts).
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -11,10 +12,10 @@ import { CaptureStoreLive } from "./capture-store.ts";
 import type { CaptureStore } from "./capture-store.ts";
 import { makeConfigLayer } from "./config.ts";
 import type { Config, ConfigLayerArgs } from "./config.ts";
+import type { EvoluRelay } from "./evolu-relay.ts";
+import { EvoluRelayLive } from "./evolu-relay.ts";
 import type { ExtensionGateway } from "./extension-gateway.ts";
 import { ExtensionGatewayLive } from "./extension-gateway.ts";
-import type { HostSyncServer } from "./host-sync-server.ts";
-import { HostSyncServerLive } from "./host-sync-server.ts";
 import type { IngestWatch } from "./ingest-watch.ts";
 import { IngestWatchLive } from "./ingest-watch.ts";
 import { LoggerLive } from "./logger.ts";
@@ -29,7 +30,7 @@ export type AppServices =
   | CaptureStore
   | ExtensionGateway
   | IngestWatch
-  | HostSyncServer;
+  | EvoluRelay;
 
 const coreFromConfig = (
   configLayer: Layer.Layer<Config>
@@ -45,9 +46,6 @@ const coreFromConfig = (
 const defaultUserDataDir = (): string =>
   process.env.BOOKMARK_USER_DATA_DIR ?? path.join(homedir(), ".bookmark");
 
-const defaultRelayDataDir = (): string =>
-  process.env.BOOKMARK_RELAY_DATA ?? "./relay-data";
-
 export const makeAppLive = (
   args: ConfigLayerArgs
 ): Layer.Layer<AppServices> => {
@@ -56,24 +54,10 @@ export const makeAppLive = (
     core,
     ExtensionGatewayLive.pipe(Layer.provide(core)),
     IngestWatchLive.pipe(Layer.provide(core)),
-    HostSyncServerLive.pipe(Layer.provide(core))
+    EvoluRelayLive.pipe(Layer.provide(core))
   );
-};
-
-export const makeRelayLive = (
-  args: ConfigLayerArgs
-): Layer.Layer<Config | Logger | SqlClient | HostSyncServer> => {
-  const core = coreFromConfig(makeConfigLayer(args));
-  return Layer.mergeAll(core, HostSyncServerLive.pipe(Layer.provide(core)));
 };
 
 export const AppLive: Layer.Layer<AppServices> = makeAppLive({
   userDataDir: defaultUserDataDir(),
-});
-
-export const RelayLive: Layer.Layer<
-  Config | Logger | SqlClient | HostSyncServer
-> = makeRelayLive({
-  relayDataDir: defaultRelayDataDir(),
-  userDataDir: defaultRelayDataDir(),
 });

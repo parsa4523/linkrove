@@ -21,7 +21,6 @@ bun run fix                # ultracite fix (format + autofix)
 - **Boot forensics**: `apps/desktop/scripts/boot-forensics.ts` — runbook for diagnosing Electron boot hangs (expect `pkill -9` of Electron, sandbox off).
 - **Extension dev**: `cd apps/extension && bun run dev` — WXT opens a throwaway Chrome on port 5555; its profile persists at `.wxt/chrome-data` (stale state lives there).
 - **CDP debugging**: `REMOTE_DEBUGGING_PORT` passes through turbo `dev` to the Electron main process (see `turbo.json` `passThroughEnv`).
-- **Relay** runs Electron as plain Node (`ELECTRON_RUN_AS_NODE=1 electron src/main.ts`) so `better-sqlite3` uses the Electron ABI.
 - **Pre-commit**: husky + lint-staged run `bunx ultracite fix` on staged files.
 
 ## Environment (Varlock)
@@ -40,17 +39,15 @@ Extension sensor ──WS :49871──> ExtensionGateway ──IPC────�
                                                             │        ▼ (actuator: diff store vs browser)
 Extension actuator <──────WS :49871 (ActuatorBatch/OpAck)───┘   ActuatorBatch -> extension applies ops
 
-LiveStore store <──sync──> Relay :49872 (eventlog SQLite, pairing token, tailscale-exposed)
+LiveStore store <──sync──> Evolu relay (embedded in Electron MAIN; encrypted blobs only; bound on all interfaces at :49872, tailnet-exposed; owner-gated via `bookmark:registerEvoluOwnerId`)
 ```
 
 - **`apps/desktop`** — Electron app. Main process: ExtensionGateway (pairing, sensor fan-out to renderer, actuator fan-out back, replay buffer), ingest file-watchers. Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, theme) hosting the LiveStore store via a web worker. IPC contract: preload exposes `window.bookmark` (`bookmark:sourceSnapshot`, `bookmark:sensorBatch`, `bookmark:opAck`, `bookmark:extensionStatus` down; `sendSensorBatchAck`, `sendActuatorBatch`, `requestReingest`, `getConfig`, `rotatePairingToken` up).
 - **`apps/extension`** — WXT extension. Sensor watches browser bookmarks → `SensorBatch` frames; actuator applies `ActuatorBatch` ops from the app. Renderer-side echo suppression (store lives in the app).
-- **`apps/relay`** — LiveStore sync backend. Persists `LiveStoreEvent.Global.Encoded` rows in `eventlog_v1{storeId}` SQLite; ascending-seqNum validation, single-transaction push (Semaphore(1) per store), LIMIT 500 pull pages, notify broadcast; pairing-token auth at WS connect.
-- **`packages/schema`** — LiveStore schema: events, tables, materializers, queries, node-id minting (`ids.ts`), tree bridge.
+- **`packages/schema`** — Evolu schema (branch `evolu`): tables, queries, write builders, deterministic ids (`ids.ts`), Evolu node polyfills (`polyfill.ts`).
 - **`packages/extension-protocol`** — wire protocol v1 (Effect Schema tagged structs, JSON frames): SensorOp/ActuatorOp unions, `parseFrame`/`encodeFrame`, `contentHashKey`, ports 49871 (extension) / 49872 (relay), `SUPPRESSION_TTL_MS`.
 - **`packages/ingest`** — browser parsers (Chromium/Firefox/Safari), browser-source registry, and `treeDiff` (parsed vs canonical vs mappings vs ledger → LiveStore commits; must be idempotent — second run emits zero events).
-- **`packages/sync`** — custom LiveStore SyncBackend: protocol frames, worker-safe client, server.
-- **`packages/server-core`** — shared Effect layers/services: extension gateway, host sync server, ingest-watch, config, sql, logger.
+- **`packages/server-core`** — shared Effect layers/services: extension gateway, embedded Evolu relay (`evolu-relay.ts`), ingest-watch, config, sql (capture cache), logger.
 
 ### Key invariants
 

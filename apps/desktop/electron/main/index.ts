@@ -1,6 +1,7 @@
 import os from "node:os";
 import path from "node:path";
 
+import { installEvoluNodePolyfills } from "@bookmark/schema/polyfill";
 import { makeAppLive } from "@bookmark/server-core/layers";
 import { ManagedRuntime } from "effect";
 import { app, dialog, protocol } from "electron";
@@ -79,6 +80,10 @@ const ready = async (): Promise<void> => {
   await app.whenReady();
   await start();
 };
+
+// Evolu's Map upsert methods are missing on Electron main's node 24; the
+// relay's Evolu imports are dynamic, so top-of-entry ordering suffices.
+installEvoluNodePolyfills();
 
 void ready();
 

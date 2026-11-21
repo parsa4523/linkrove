@@ -1,16 +1,9 @@
 /* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
-// Config service: file-backed paths, ports and pairing-token management shared
-// by the Electron main process and the relay app. All state lives under a
-// caller-supplied userData directory (Electron `app.getPath("userData")` or a
-// plain directory for the relay).
+// Config service: file-backed paths, ports and pairing-token management for
+// the Electron main process. All state lives under a caller-supplied userData
+// directory (Electron `app.getPath("userData")`).
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 
@@ -26,13 +19,11 @@ const MAX_PORT = 65_535;
 const DECIMAL_RADIX = 10;
 
 export interface ConfigPaths {
+  readonly cacheDbPath: string;
   readonly capturesDir: string;
   readonly logsDir: string;
   readonly pairedClientsPath: string;
   readonly pairingTokenPath: string;
-  readonly relayDataDir: string;
-  readonly relayDbPath: string;
-  readonly relayEnabledFlagPath: string;
   readonly sourcesConfigPath: string;
   readonly userDataDir: string;
 }
@@ -52,11 +43,7 @@ export interface ConfigService {
   readonly paths: ConfigPaths;
   readonly ports: ConfigPorts;
   readonly getToken: () => Effect.Effect<string, ConfigError>;
-  readonly isRelayEnabled: () => Effect.Effect<boolean, ConfigError>;
   readonly rotateToken: () => Effect.Effect<string, ConfigError>;
-  readonly setRelayEnabled: (
-    enabled: boolean
-  ) => Effect.Effect<void, ConfigError>;
 }
 
 export class Config extends Context.Service<Config, ConfigService>()(
@@ -114,7 +101,6 @@ const readToken = (tokenPath: string): string => {
 
 export interface ConfigLayerArgs {
   readonly deviceName?: string;
-  readonly relayDataDir?: string;
   readonly userDataDir: string;
 }
 
@@ -123,22 +109,17 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
     Config,
     Effect.sync(() => {
       mkdirSync(args.userDataDir, { recursive: true });
-      const relayDataDir =
-        args.relayDataDir ?? path.join(args.userDataDir, "relay-data");
-      mkdirSync(relayDataDir, { recursive: true });
       const logsDir = path.join(args.userDataDir, "logs");
       mkdirSync(logsDir, { recursive: true });
       const capturesDir = path.join(args.userDataDir, "captures");
       mkdirSync(capturesDir, { recursive: true });
 
       const paths: ConfigPaths = {
+        cacheDbPath: path.join(args.userDataDir, "desktop-cache.db"),
         capturesDir,
         logsDir,
         pairedClientsPath: path.join(args.userDataDir, "paired-clients.json"),
         pairingTokenPath: path.join(args.userDataDir, "pairing-token"),
-        relayDataDir,
-        relayDbPath: path.join(relayDataDir, "relay.db"),
-        relayEnabledFlagPath: path.join(args.userDataDir, "relay-enabled"),
         sourcesConfigPath: path.join(args.userDataDir, "sources.json"),
         userDataDir: args.userDataDir,
       };
@@ -147,7 +128,7 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
           process.env.BOOKMARK_EXTENSION_PORT,
           EXTENSION_WS_PORT
         ),
-        relay: envPort(process.env.BOOKMARK_RELAY_PORT, RELAY_PORT),
+        relay: RELAY_PORT,
       };
       const deviceName = args.deviceName ?? hostname();
 
@@ -156,10 +137,6 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
         getToken: () =>
           attempt("read pairing token", () =>
             readToken(paths.pairingTokenPath)
-          ),
-        isRelayEnabled: () =>
-          attempt("check relay flag", () =>
-            existsSync(paths.relayEnabledFlagPath)
           ),
         paths,
         ports,
@@ -170,14 +147,6 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
               mode: 0o600,
             });
             return token;
-          }),
-        setRelayEnabled: (enabled) =>
-          attempt("set relay flag", () => {
-            if (enabled) {
-              writeFileSync(paths.relayEnabledFlagPath, "enabled\n", "utf-8");
-              return;
-            }
-            rmSync(paths.relayEnabledFlagPath, { force: true });
           }),
       });
     })

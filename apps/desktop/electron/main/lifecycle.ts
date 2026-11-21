@@ -8,12 +8,12 @@ import { ActuatorBatch, SensorBatchAck } from "@bookmark/extension-protocol";
 import type { PageMetadata } from "@bookmark/extension-protocol";
 import { CaptureStore } from "@bookmark/server-core/capture-store";
 import { Config } from "@bookmark/server-core/config";
+import { EvoluRelay } from "@bookmark/server-core/evolu-relay";
 import { ExtensionGateway } from "@bookmark/server-core/extension-gateway";
 import type {
   GatewayBridge,
   GatewayError,
 } from "@bookmark/server-core/extension-gateway";
-import { HostSyncServer } from "@bookmark/server-core/host-sync-server";
 import { IngestWatch } from "@bookmark/server-core/ingest-watch";
 import type {
   IngestWatchBridge,
@@ -47,6 +47,7 @@ const CHANNELS = {
   fetchPageMetadata: "bookmark:fetchPageMetadata",
   getConfig: "bookmark:getConfig",
   opAck: "bookmark:opAck",
+  registerEvoluOwnerId: "bookmark:registerEvoluOwnerId",
   requestReingest: "bookmark:requestReingest",
   rotatePairingToken: "bookmark:rotatePairingToken",
   sendActuatorBatch: "bookmark:sendActuatorBatch",
@@ -78,8 +79,8 @@ const sendToAllWindows = (channel: string, payload: unknown): void => {
 interface LifecycleDeps {
   readonly captureStore: CaptureStore["Service"];
   readonly config: Config["Service"];
+  readonly evoluRelay: EvoluRelay["Service"];
   readonly gateway: ExtensionGateway["Service"];
-  readonly hostSync: HostSyncServer["Service"];
   readonly ingest: IngestWatch["Service"];
   readonly logger: Logger["Service"];
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
@@ -88,7 +89,6 @@ interface LifecycleDeps {
 
 interface TrayDeps {
   readonly config: Config["Service"];
-  readonly hostSync: HostSyncServer["Service"];
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
 }
 
@@ -185,23 +185,6 @@ const trayIcon = (): NativeImage => {
     : nativeImage.createEmpty();
 };
 
-const toggleRelay = (deps: TrayDeps, enabled: boolean): Effect.Effect<void> =>
-  Effect.gen(function* toggleRelayEffect() {
-    if (enabled) {
-      yield* deps.hostSync
-        .start()
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning(`relay start failed: ${error.message}`)
-          )
-        );
-      yield* deps.config.setRelayEnabled(true).pipe(Effect.ignore);
-      return;
-    }
-    yield* deps.hostSync.stop().pipe(Effect.ignore);
-    yield* deps.config.setRelayEnabled(false).pipe(Effect.ignore);
-  });
-
 export const createTray = (deps: TrayDeps): void => {
   if (tray !== null) {
     tray.destroy();
@@ -229,18 +212,6 @@ export const createTray = (deps: TrayDeps): void => {
       label: "Sync now",
     },
     {
-      checked: deps.hostSync.isRunning(),
-      click: (item) => {
-        const apply = async (): Promise<void> => {
-          await deps.runtime.runPromise(toggleRelay(deps, item.checked));
-          createTray(deps);
-        };
-        void apply();
-      },
-      label: "Host relay",
-      type: "checkbox",
-    },
-    {
       click: () => {
         app.quit();
       },
@@ -252,7 +223,8 @@ export const createTray = (deps: TrayDeps): void => {
 };
 
 const registerIpcHandlers = (deps: LifecycleDeps): void => {
-  const { captureStore, config, gateway, ingest, runtime, sql } = deps;
+  const { captureStore, config, evoluRelay, gateway, ingest, runtime, sql } =
+    deps;
   const captureManager = makeCaptureManager({
     fetchBytes: fetchImageBytes,
     log: (message) => {
@@ -283,24 +255,30 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
     runtime.runPromise(
       Effect.gen(function* getConfig() {
         const token = yield* config.getToken();
-        const relayEnabled = yield* config.isRelayEnabled();
         return {
           deviceName: config.deviceName,
           extensionPort: config.ports.extension,
           hasPairingToken: token.length > 0,
-          relayEnabled,
+          relayEnabled: true,
           relayPort: config.ports.relay,
         };
       })
     )
   );
 
+  ipcMain.handle(CHANNELS.registerEvoluOwnerId, (_event, payload: unknown) => {
+    if (typeof payload !== "string") {
+      return Promise.resolve(false);
+    }
+    return runtime.runPromise(evoluRelay.registerOwner(payload));
+  });
+
   ipcMain.handle(CHANNELS.rotatePairingToken, () =>
     runtime.runPromise(config.rotateToken())
   );
 
   // Full page metadata for a bookmark URL (title/description/image/logo),
-  // persisted in relay.db's page_metadata cache (7-day TTL); null only on
+  // persisted in desktop-cache.db's page_metadata cache (7-day TTL); null only on
   // invalid input. Fetches happen in the main process (renderer fetches are
   // CORS-bound). SQLite errors degrade to fetch-without-persistence. After a
   // valid page resolves, a detached resolveCover kick warms page_cover (the
@@ -380,9 +358,9 @@ export const bootstrap = (
   Effect.gen(function* bootstrapEffect() {
     const captureStore = yield* CaptureStore;
     const config = yield* Config;
+    const evoluRelay = yield* EvoluRelay;
     const gateway = yield* ExtensionGateway;
     const ingest = yield* IngestWatch;
-    const hostSync = yield* HostSyncServer;
     const logger = yield* Logger;
     const sql = yield* SqlClient;
 
@@ -417,8 +395,8 @@ export const bootstrap = (
     const deps: LifecycleDeps = {
       captureStore,
       config,
+      evoluRelay,
       gateway,
-      hostSync,
       ingest,
       logger,
       runtime,
@@ -426,7 +404,7 @@ export const bootstrap = (
     };
     registerIpcHandlers(deps);
     createWindow();
-    createTray({ config, hostSync, runtime });
+    createTray({ config, runtime });
 
     yield* Effect.log(
       `bookmark desktop ready (extension port ${String(config.ports.extension)}, relay port ${String(config.ports.relay)})`

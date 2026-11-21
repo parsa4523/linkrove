@@ -176,6 +176,7 @@ export interface BookmarkPreload {
   readonly onSourceSnapshot: (
     handler: (snapshot: SourceSnapshot) => void
   ) => Unsubscribe;
+  readonly registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   readonly requestReingest: (sourceId: string) => Promise<void>;
   readonly resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   readonly rotatePairingToken: () => Promise<string>;
@@ -192,6 +193,7 @@ const CHANNELS = {
   fetchPageMetadata: "bookmark:fetchPageMetadata",
   getConfig: "bookmark:getConfig",
   opAck: "bookmark:opAck",
+  registerEvoluOwnerId: "bookmark:registerEvoluOwnerId",
   requestReingest: "bookmark:requestReingest",
   resolveCover: "bookmark:resolveCover",
   rotatePairingToken: "bookmark:rotatePairingToken",
@@ -231,6 +233,8 @@ const api: BookmarkPreload = {
   onOpAck: (handler) => subscribe(CHANNELS.opAck, handler),
   onSensorBatch: (handler) => subscribe(CHANNELS.sensorBatch, handler),
   onSourceSnapshot: (handler) => subscribe(CHANNELS.sourceSnapshot, handler),
+  registerEvoluOwnerId: (ownerId) =>
+    ipcRenderer.invoke(CHANNELS.registerEvoluOwnerId, ownerId) as Promise<void>,
   requestReingest: (sourceId) =>
     ipcRenderer.invoke(CHANNELS.requestReingest, sourceId) as Promise<void>,
   resolveCover: (pageUrl) =>
