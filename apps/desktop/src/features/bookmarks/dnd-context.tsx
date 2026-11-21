@@ -1,10 +1,8 @@
 // Drag & drop for the whole app surface (sidebar tree + masonry wall). Drop
 // decision tree:
 //   - tree collection/root rows -> onMoveNode(nodeId, collectionId|null)
-//   - collection-kind cards     -> 30/40/30 zone (into / before / after)
-//   - plain cards               -> live preview: the wall host splices the
-//                                  session order on dragOver, and the drop
-//                                  commits once through commitIntent
+//   - collection-kind cards     -> into (move into the collection)
+//   - plain cards               -> not drop targets (manual order is retired)
 // Plan math lives in move-rules.ts; this shell only translates events.
 import {
   DndContext,
@@ -28,14 +26,11 @@ import { createContext, useContext, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { DragCardClone, WallRegistrationProvider } from "./dnd-wall";
-import type { DragCardData, WallDragHost, WallRegistration } from "./dnd-wall";
-import type { ReorderIntent } from "./move-rules";
-import { collectionCardZone } from "./move-rules";
+import type { DragCardData, WallRegistration } from "./dnd-wall";
 
 /** Data attached to every draggable/droppable; tree ids are `collection:`-prefixed. */
 export interface DndPayload {
   readonly kind?: string;
-  readonly index?: number;
   readonly nodeId: string;
   readonly title?: string;
   readonly type: "card" | "collection" | "root";
@@ -49,7 +44,7 @@ export const collectionDroppableId = (collectionId: string): string =>
 /** Droppable id of the tree root ("All bookmarks") row. */
 export const ROOT_DROPPABLE_ID = "collection:root";
 
-export type DndEdge = "after" | "before" | "into-over" | null;
+export type DndEdge = "into-over" | null;
 
 interface DndEdgeContextValue {
   readonly edgeFor: (rowId: string) => DndEdge;
@@ -59,7 +54,7 @@ const DndEdgeContext = createContext<DndEdgeContextValue>({
   edgeFor: () => null,
 });
 
-/** Insertion-ring state for the hovered card during an active drag. */
+/** Insertion-ring state for the hovered collection card during a drag. */
 export const useDndEdge = (rowId: string): DndEdge =>
   useContext(DndEdgeContext).edgeFor(rowId);
 
@@ -86,7 +81,6 @@ const payloadOf = (data: unknown): DndPayload | null => {
   }
   const { type } = record;
   return {
-    index: typeof record.index === "number" ? record.index : undefined,
     kind: typeof record.kind === "string" ? record.kind : undefined,
     nodeId,
     title: typeof record.title === "string" ? record.title : undefined,
@@ -95,62 +89,20 @@ const payloadOf = (data: unknown): DndPayload | null => {
   };
 };
 
-/** Live pointer Y (activator + delta); null for keyboard-driven drags. */
-const pointerYOf = (event: DragOverEvent | DragEndEvent): number | null => {
-  const activator = event.activatorEvent as { clientY?: unknown };
-  const y0 = activator?.clientY;
-  if (typeof y0 !== "number") {
-    return null;
-  }
-  return y0 + event.delta.y;
-};
-
-/** Collection-card zone / plain-card edge for one drop position. */
-const dropIntentOf = (
-  activePayload: DndPayload,
-  overPayload: DndPayload,
-  overRect: { readonly height: number; readonly top: number },
-  pointerY: number | null
-): { readonly edge: "after" | "before" | "into-over" } => {
-  if (overPayload.kind === "collection") {
-    if (pointerY === null) {
-      return { edge: "into-over" };
-    }
-    const ratio = (pointerY - overRect.top) / overRect.height;
-    const zone = collectionCardZone(ratio);
-    return { edge: zone === "into" ? "into-over" : zone };
-  }
-  if (pointerY !== null) {
-    return {
-      edge: pointerY < overRect.top + overRect.height / 2 ? "before" : "after",
-    };
-  }
-  // Keyboard: moving up targets before, moving down targets after.
-  return {
-    edge:
-      (overPayload.index ?? 0) < (activePayload.index ?? 0)
-        ? "before"
-        : "after",
-  };
-};
-
 interface BookmarkDndContextProps {
   readonly children: ReactNode;
   readonly onMoveNode: (nodeId: string, collectionId: string | null) => void;
-  readonly onReorder: (intent: ReorderIntent) => void;
 }
 
 /** Wall facts the drag events need; written by the grid via registration. */
 interface WallState {
   cardDataOf: ((nodeId: string) => DragCardData | null) | null;
   columnWidth: number | null;
-  host: WallDragHost | null;
 }
 
 export const BookmarkDndContext = ({
   children,
   onMoveNode,
-  onReorder,
 }: BookmarkDndContextProps) => {
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -160,17 +112,13 @@ export const BookmarkDndContext = ({
   );
   const [active, setActive] = useState<ActiveDrag | null>(null);
   const [edge, setEdge] = useState<{
-    readonly edge: "after" | "before" | "into-over";
     readonly id: string;
+    readonly into: boolean;
   } | null>(null);
   const wallRef = useRef<WallState>({
     cardDataOf: null,
     columnWidth: null,
-    host: null,
   });
-  // Whether a wall host existed when this drag started; the dragEnd
-  // edge-intent fallback fires only for drags that never saw one (list view).
-  const hostWasAttachedRef = useRef<boolean>(false);
 
   const registration = useMemo<WallRegistration>(
     () => ({
@@ -182,9 +130,6 @@ export const BookmarkDndContext = ({
       registerColumnWidth: (width: number | null): void => {
         wallRef.current.columnWidth = width;
       },
-      registerHost: (host: WallDragHost | null): void => {
-        wallRef.current.host = host;
-      },
     }),
     []
   );
@@ -192,7 +137,7 @@ export const BookmarkDndContext = ({
   const edgeFor = useMemo(
     () =>
       (rowId: string): DndEdge =>
-        edge?.id === rowId ? edge.edge : null,
+        edge?.id === rowId && edge.into ? "into-over" : null,
     [edge]
   );
   const edgeContext = useMemo(() => ({ edgeFor }), [edgeFor]);
@@ -208,10 +153,6 @@ export const BookmarkDndContext = ({
       return;
     }
     setActive({ id: String(event.active.id), payload });
-    if (payload.type === "card") {
-      wallRef.current.host?.begin(payload.nodeId);
-      hostWasAttachedRef.current = wallRef.current.host !== null;
-    }
   };
 
   const handleDragOver = (event: DragOverEvent): void => {
@@ -224,51 +165,17 @@ export const BookmarkDndContext = ({
       setEdge(null);
       return;
     }
-    // Plain-card pairs: the moving gap replaces the insertion ring.
-    const { host } = wallRef.current;
-    const draggedId = active.payload.nodeId;
-    if (
-      host !== null &&
-      active.payload.type === "card" &&
-      overPayload.type === "card" &&
-      overPayload.nodeId !== draggedId
-    ) {
-      host.moveTo(overPayload.nodeId);
-      setEdge(null);
-      return;
-    }
-    const { edge: nextEdge } = dropIntentOf(
-      active.payload,
-      overPayload,
-      over.rect,
-      pointerYOf(event)
-    );
+    // Only collection-kind targets keep a drop affordance: the ring.
+    const into =
+      overPayload.kind === "collection" || overPayload.type !== "card";
+    const id = String(over.id);
     setEdge((previous) =>
-      previous?.edge === nextEdge && previous.id === String(over.id)
-        ? previous
-        : { edge: nextEdge, id: String(over.id) }
+      previous?.id === id && previous.into === into ? previous : { id, into }
     );
   };
 
   const handleDragEnd = (event: DragEndEvent): void => {
     const current = active;
-    const { host } = wallRef.current;
-    let committed = false;
-    // One commit site: the intent is read from the host's final arrangement
-    // and dispatched once; committed flips only after the callback returns.
-    const dispatchCommit = (draggedId: string): void => {
-      const intent = host?.commitIntent(draggedId) ?? null;
-      if (intent !== null) {
-        onReorder({
-          draggedId: intent.draggedId,
-          hoverId: intent.hoverId,
-          placeBefore: intent.placeBefore,
-        });
-        // Flag set only after onReorder returns: a throwing callback reverts
-        // the wall instead of stranding a preview.
-        committed = true;
-      }
-    };
     try {
       if (current === null) {
         return;
@@ -279,55 +186,25 @@ export const BookmarkDndContext = ({
         return;
       }
       const draggedId = current.payload.nodeId;
-      // Tree rows: move into the collection (null = root); dropping a collection row
-      // hover on itself is a no-op.
-      if (overPayload.type === "collection" || overPayload.type === "root") {
-        if (draggedId !== overPayload.nodeId) {
-          onMoveNode(
-            draggedId,
-            overPayload.type === "root" ? null : overPayload.nodeId
-          );
-        }
-        return;
-      }
-      if (overPayload.nodeId === draggedId) {
-        // Release inside the moving gap: the pointer sits on the dragged
-        // card's own reflowed slot, and an open preview IS the drop intent
-        // (springboard semantics). A pristine session yields null and the
-        // finally discards, so pickup-plus-putback still reverts.
-        dispatchCommit(draggedId);
-        return;
-      }
-      const { edge: intentEdge } = dropIntentOf(
-        current.payload,
-        overPayload,
-        over.rect,
-        pointerYOf(event)
-      );
-      if (overPayload.kind === "collection" && intentEdge === "into-over") {
-        onMoveNode(draggedId, overPayload.nodeId);
-        return;
-      }
-      if (!hostWasAttachedRef.current) {
-        // No wall host ever attached (list-view drags): fall back to edge intent.
-        onReorder({
+      // Tree rows and collection-kind cards move into the target (null =
+      // root). Dropping on the dragged node itself is a no-op.
+      if (
+        (overPayload.type === "collection" ||
+          overPayload.type === "root" ||
+          overPayload.kind === "collection") &&
+        draggedId !== overPayload.nodeId
+      ) {
+        onMoveNode(
           draggedId,
-          hoverId: overPayload.nodeId,
-          placeBefore: intentEdge === "before",
-        });
-        return;
+          overPayload.type === "root" ? null : overPayload.nodeId
+        );
       }
-      dispatchCommit(draggedId);
     } finally {
       clearDrag();
-      if (!committed) {
-        wallRef.current.host?.discard();
-      }
     }
   };
 
   const handleDragCancel = (): void => {
-    wallRef.current.host?.discard();
     clearDrag();
   };
 

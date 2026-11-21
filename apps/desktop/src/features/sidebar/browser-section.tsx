@@ -1,23 +1,14 @@
 // BrowserSection: the sidebar's BROWSERS rows (design BrowserRow) — brand
 // icon (mask-tinted), name, last-seen label and a live/stale status dot fed
 // by the ingest source table.
+import type { SourceView } from "../../lib/library";
 import chromeIcon from "./icons/chrome.svg";
 import firefoxIcon from "./icons/firefox.svg";
 import safariIcon from "./icons/safari.svg";
 import { SectionLabel } from "./section-label";
 
-/** One ingest source row (browser_sources table shape). */
-export interface BrowserSourceRow {
-  readonly enabled: boolean;
-  readonly error: string | null;
-  readonly id: string;
-  readonly lastIngestAt: Date | null;
-  readonly path: string;
-  readonly status: string;
-}
-
 interface BrowserSectionProps {
-  readonly rows: readonly BrowserSourceRow[];
+  readonly rows: readonly SourceView[];
 }
 
 const BRAND_ICONS: Record<string, string> = {

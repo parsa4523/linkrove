@@ -1,0 +1,56 @@
+// ui_prefs: read the single prefs row (plain strings in SQLite), narrow to
+// the UI unions at this one edge, and write whole-row upserts.
+import { UiPrefRowId } from "@bookmark/schema/ids";
+import { uiPrefUpsert } from "@bookmark/schema/writes";
+
+import { applyLibraryWrites } from "../evolu/apply";
+import type { AppEvolu } from "../evolu/store";
+import type { SortMode } from "../features/bookmarks/sort-rows";
+import type { ThemeSetting } from "../features/theme/use-theme";
+
+/** The raw _uiPref row shape (all columns nullable, per the Evolu contract). */
+interface RawPrefsRow {
+  readonly showTrashed: number | null;
+  readonly sortMode: string | null;
+  readonly theme: string | null;
+  readonly viewMode: string | null;
+}
+
+export interface UiPrefs {
+  readonly sortMode: SortMode;
+  readonly theme: ThemeSetting;
+  readonly viewMode: "grid" | "list";
+}
+
+const narrowSortMode = (value: string): SortMode =>
+  value === "title" || value === "url" ? value : "added";
+
+const narrowTheme = (value: string): ThemeSetting =>
+  value === "dark" || value === "light" ? value : "system";
+
+const narrowViewMode = (value: string): "grid" | "list" =>
+  value === "list" ? "list" : "grid";
+
+/** The row before any write (fresh start), and unknown stored values. */
+export const prefsOf = (row: RawPrefsRow | undefined): UiPrefs => ({
+  sortMode: row === undefined ? "added" : narrowSortMode(row.sortMode ?? ""),
+  theme: row === undefined ? "system" : narrowTheme(row.theme ?? ""),
+  viewMode: row === undefined ? "grid" : narrowViewMode(row.viewMode ?? ""),
+});
+
+/** Whole-row upsert merged from the narrowed current prefs. */
+export const writePrefs = (
+  evolu: AppEvolu,
+  current: UiPrefs,
+  patch: Partial<UiPrefs>
+): void => {
+  const next = { ...current, ...patch };
+  applyLibraryWrites(evolu, [
+    uiPrefUpsert(UiPrefRowId, {
+      showTrashed: false,
+      sortMode: next.sortMode,
+      theme: next.theme,
+      viewMode: next.viewMode,
+    }),
+  ]);
+};

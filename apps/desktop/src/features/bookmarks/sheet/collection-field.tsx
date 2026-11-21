@@ -24,10 +24,10 @@ const titleOf = (
     return "No collection";
   }
   const match = treeRows.find((row) => row.id === collectionId);
-  if (match === undefined || match.title === "") {
+  if (match === undefined || (match.title ?? "") === "") {
     return "Untitled";
   }
-  return match.title;
+  return match.title ?? "";
 };
 
 export const CollectionField = ({
@@ -38,13 +38,9 @@ export const CollectionField = ({
   onPick,
 }: CollectionFieldProps) => {
   const [open, setOpen] = useState(false);
-  const count = treeRows.filter(
-    (row) => row.parentId === collectionId && row.kind === "bookmark"
-  ).length;
   return (
     <div className="relative">
       <CollectionPicker
-        count={count === 0 ? undefined : count}
         label={titleOf(collectionId, treeRows)}
         onClick={() => {
           setOpen((previous) => !previous);

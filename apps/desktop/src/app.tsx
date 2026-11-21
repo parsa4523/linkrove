@@ -1,31 +1,36 @@
+import { newNodeId } from "@bookmark/schema/ids";
 // App shell (Doop redesign): transparent sidebar rail over the canvas —
 // wordmark, ⌘K search, Library/Collections/Browsers/Tags sections, sync footer —
 // beside a floating white panel (toolbar + masonry wall or settings). Wires
-// the IPC bridge to the ingest pipeline; dnd spans sidebar + wall.
-import { newId } from "@bookmark/schema/ids";
-import { events } from "@bookmark/schema/livestore/events";
-import { tables } from "@bookmark/schema/livestore/tables";
-import { appendOrderKey } from "@bookmark/schema/order";
+// the IPC bridge to the ingest pipeline; dnd spans sidebar + wall. Reads and
+// writes go through the Evolu binding and the schema's write builders.
 import {
   bookmarks as bookmarkQueries,
   sources as sourceQueries,
   tags as tagQueries,
+  prefs as prefQueries,
 } from "@bookmark/schema/queries";
+import {
+  bookmarkPatch,
+  bookmarkTagUpsert,
+  collectionPatch,
+  collectionUpsert,
+  nowIso,
+  tagPatch,
+} from "@bookmark/schema/writes";
 import { MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { applyLibraryWrites } from "./evolu/apply";
+import { collectionsAllIncludingTrashed } from "./evolu/queries";
+import { useEvolu, useQuery, setActiveEvolu } from "./evolu/store";
 import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
 import { BookmarkSheet } from "./features/bookmarks/bookmark-sheet";
 import type { SheetRequest } from "./features/bookmarks/bookmark-sheet";
 import type { CardRow } from "./features/bookmarks/cards/bookmark-card";
 import { BookmarkDndContext } from "./features/bookmarks/dnd-context";
 import { ListView } from "./features/bookmarks/list-view";
-import {
-  descendantIdsOf,
-  planMove,
-  planReorder,
-} from "./features/bookmarks/move-rules";
-import type { ReorderIntent } from "./features/bookmarks/move-rules";
+import { descendantIdsOf, planMove } from "./features/bookmarks/move-rules";
 import { sortRows } from "./features/bookmarks/sort-rows";
 import type { SortMode } from "./features/bookmarks/sort-rows";
 import { Toolbar } from "./features/bookmarks/toolbar";
@@ -41,7 +46,6 @@ import { useTheme } from "./features/theme/use-theme";
 import {
   flushUnackedBatches,
   handleOpAck,
-  pushCollectionOrder,
   pushNodes,
   reconcileBrowsers,
 } from "./lib/actuator";
@@ -53,7 +57,15 @@ import {
   handleSensorBatch,
   handleSourceSnapshot,
 } from "./lib/diff-apply";
-import { useAppStore } from "./livestore/store";
+import {
+  asBookmarkTagId,
+  asNodeId,
+  asTagId,
+  liteOfBookmark,
+  liteOfCollection,
+  sourceViewOf,
+} from "./lib/library";
+import { prefsOf, writePrefs } from "./lib/ui-prefs";
 import { Button } from "./ui/button";
 import { EmptyState } from "./ui/empty-state";
 import { ArchiveGlyph, FolderGlyph, InboxGlyph, StarGlyph } from "./ui/glyphs";
@@ -65,7 +77,7 @@ const COMMAND_KEY = "k";
 
 interface RowLite {
   readonly id: string;
-  readonly kind: string;
+  readonly kind: "bookmark" | "collection";
   readonly parentId: string | null;
   readonly title: string;
 }
@@ -104,29 +116,60 @@ const buildCollections = (rows: readonly RowLite[]): SidebarCollection[] => {
   return attach(null);
 };
 
+/** Narrows a bookmark row to the wall/list CardRow (Dates at the edge). */
+const toCardRow = (row: {
+  readonly aspect: string | null;
+  readonly createdAt: string | null;
+  readonly deletedAt: string | null;
+  readonly favoritedAt?: string | null;
+  readonly id: string;
+  readonly lastSeenAt: string | null;
+  readonly parentId: string | null;
+  readonly tagNames?: string | null;
+  readonly title: string | null;
+  readonly url: string | null;
+}): CardRow => ({
+  aspect: row.aspect,
+  createdAt: row.createdAt === null ? null : new Date(row.createdAt),
+  deletedAt: row.deletedAt === null ? null : new Date(row.deletedAt),
+  favoritedAt:
+    row.favoritedAt === undefined || row.favoritedAt === null
+      ? null
+      : new Date(row.favoritedAt),
+  id: row.id,
+  kind: "bookmark",
+  lastSeenAt: row.lastSeenAt === null ? null : new Date(row.lastSeenAt),
+  parentId: row.parentId,
+  ...(row.tagNames === undefined || row.tagNames === null
+    ? {}
+    : { tagNames: row.tagNames }),
+  title: row.title ?? "",
+  url: row.url ?? "",
+});
+
 const pushTargetOf = (
-  sourceId: string
+  sourceKey: string
 ): { browser: string; profile: string } | null => {
-  const separator = sourceId.indexOf(":");
-  if (separator <= 0 || separator === sourceId.length - 1) {
+  const separator = sourceKey.indexOf(":");
+  if (separator <= 0 || separator === sourceKey.length - 1) {
     return null;
   }
   return {
-    browser: sourceId.slice(0, separator),
-    profile: sourceId.slice(separator + 1),
+    browser: sourceKey.slice(0, separator),
+    profile: sourceKey.slice(separator + 1),
   };
 };
 
 export default function App() {
-  const store = useAppStore();
-  const treeRows = store.useQuery(bookmarkQueries.tree());
-  const allRows = store.useQuery(bookmarkQueries.allIncludingTrashed());
-  const sourceRows = store.useQuery(sourceQueries.status());
-  const tagRows = store.useQuery(tagQueries.listWithCounts());
-  const usageRows = store.useQuery(tagQueries.usage());
-  const [countsRow] = store.useQuery(bookmarkQueries.libraryCounts());
-  const favoriteRows = store.useQuery(bookmarkQueries.favorites());
-  const [prefs, setPrefs] = store.useClientDocument(tables.ui_prefs);
+  const evolu = useEvolu();
+  const allBookmarkRows = useQuery(bookmarkQueries.allIncludingTrashed());
+  const allCollectionRows = useQuery(collectionsAllIncludingTrashed());
+  const sourceRows = useQuery(sourceQueries.status());
+  const tagRows = useQuery(tagQueries.listWithCounts());
+  const usageRows = useQuery(tagQueries.usage());
+  const [countsRow] = useQuery(bookmarkQueries.libraryCounts());
+  const favoriteRows = useQuery(bookmarkQueries.favorites());
+  const [prefsRow] = useQuery(prefQueries.current());
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
   const [currentCollectionId, setCurrentCollectionId] = useState<string | null>(
     null
@@ -139,16 +182,51 @@ export default function App() {
   const [mainView, setMainView] = useState<MainView>("bookmarks");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
-  const collectionRows = store.useQuery(
-    bookmarkQueries.inCollection(currentCollectionId)
+  const collectionRows = useQuery(
+    bookmarkQueries.inCollection(asNodeId(currentCollectionId ?? ""))
   );
-  const tagFlatRows = store.useQuery(bookmarkQueries.inTag(activeTagId ?? ""));
+  const tagFlatRows = useQuery(
+    bookmarkQueries.inTag(asTagId(activeTagId ?? ""))
+  );
   useTheme();
 
-  const collections = useMemo(() => buildCollections(treeRows), [treeRows]);
+  const prefs = prefsOf(prefsRow);
+  const liveBookmarks = useMemo(
+    () => allBookmarkRows.filter((row) => row.deletedAt === null),
+    [allBookmarkRows]
+  );
+  const allRows = useMemo(
+    () => [
+      ...allBookmarkRows.map(liteOfBookmark),
+      ...allCollectionRows.map(liteOfCollection),
+    ],
+    [allBookmarkRows, allCollectionRows]
+  );
+
+  const collections = useMemo(
+    () =>
+      buildCollections([
+        ...allCollectionRows.map((row) => ({
+          deletedAt: row.deletedAt,
+          id: row.id,
+          kind: "collection" as const,
+          parentId: row.parentId,
+          title: row.name ?? "",
+        })),
+        ...liveBookmarks.map((row) => ({
+          deletedAt: null,
+          id: row.id,
+          kind: "bookmark" as const,
+          parentId: row.parentId,
+          title: row.title ?? "",
+        })),
+      ]),
+    [allCollectionRows, liveBookmarks]
+  );
   const collectionTitles = useMemo(
-    () => new Map(treeRows.map((row) => [row.id, row.title])),
-    [treeRows]
+    (): Map<string, string> =>
+      new Map(allCollectionRows.map((row) => [row.id, row.name ?? ""])),
+    [allCollectionRows]
   );
   const collectionNameOf = (collectionId: string | null): string => {
     if (collectionId === null) {
@@ -157,32 +235,45 @@ export default function App() {
     const title = collectionTitles.get(collectionId);
     return title === undefined || title === "" ? "Untitled" : title;
   };
+  const sourceViews = useMemo(() => sourceRows.map(sourceViewOf), [sourceRows]);
+  const tagViews = useMemo(
+    () =>
+      tagRows.map((row) => ({
+        count: row.count,
+        name: row.name ?? "",
+        tagId: row.tagId,
+      })),
+    [tagRows]
+  );
   const activeTag = useMemo(
-    () => tagRows.find((row) => row.tagId === activeTagId) ?? null,
-    [activeTagId, tagRows]
+    () => tagViews.find((row) => row.tagId === activeTagId) ?? null,
+    [activeTagId, tagViews]
   );
   const sortMode: SortMode = prefs.sortMode;
-  const viewMode = prefs.viewMode ?? "grid";
+  const { viewMode } = prefs;
 
   // A deleted tag must not keep filtering the grid.
   useEffect(() => {
     if (
       activeTagId !== null &&
-      !tagRows.some((row) => row.tagId === activeTagId)
+      !tagViews.some((row) => row.tagId === activeTagId)
     ) {
       setActiveTagId(null);
     }
-  }, [activeTagId, tagRows]);
+  }, [activeTagId, tagViews]);
 
   useEffect(() => {
+    setActiveEvolu(evolu);
     const bridge = bookmarkBridge();
     const unsubscribes = [
       bridge.onExtensionStatus(setExtensionStatus),
-      bridge.onOpAck((ack) => handleOpAck(store, ack)),
-      bridge.onSensorBatch((batch) => handleSensorBatch(store, batch)),
-      bridge.onSourceSnapshot((snapshot: SourceSnapshot) =>
-        handleSourceSnapshot(store, snapshot)
-      ),
+      bridge.onOpAck((ack) => handleOpAck(evolu, ack)),
+      bridge.onSensorBatch((batch) => {
+        void handleSensorBatch(evolu, batch);
+      }),
+      bridge.onSourceSnapshot((snapshot: SourceSnapshot) => {
+        void handleSourceSnapshot(evolu, snapshot);
+      }),
     ];
     const loadDeviceName = async (): Promise<void> => {
       try {
@@ -194,11 +285,12 @@ export default function App() {
     };
     void loadDeviceName();
     return () => {
+      setActiveEvolu(null);
       for (const unsubscribe of unsubscribes) {
         unsubscribe();
       }
     };
-  }, [store]);
+  }, [evolu]);
 
   // Reconnect retry: an extension socket appearing after a dry spell re-sends
   // every batch whose ops were never acked (offline pushes survive).
@@ -215,10 +307,10 @@ export default function App() {
   const actuatorTargets = useMemo<ActuatorTarget[]>(() => {
     const targets: ActuatorTarget[] = [];
     for (const source of sourceRows) {
-      if (!source.enabled) {
+      if (source.enabled !== 1) {
         continue;
       }
-      const target = pushTargetOf(source.id);
+      const target = pushTargetOf(source.sourceKey ?? "");
       if (target !== null && target.profile === SENSOR_PROFILE) {
         targets.push(target);
       }
@@ -228,71 +320,14 @@ export default function App() {
 
   const pushToTargets = (nodeIds: readonly string[]): void => {
     for (const target of actuatorTargets) {
-      pushNodes(store, target, nodeIds);
+      void pushNodes(evolu, target, nodeIds);
     }
   };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const commandHeld = event.metaKey || event.ctrlKey;
-      if (commandHeld && event.key.toLowerCase() === COMMAND_KEY) {
-        event.preventDefault();
-        setPaletteOpen(true);
-        return;
-      }
-      // ⌘N opens the add sheet; ⇧⌘N creates a collection (also in the ⌘K
-      // Commands section).
-      if (commandHeld && event.key.toLowerCase() === "n") {
-        event.preventDefault();
-        if (event.shiftKey) {
-          const nodeId = newId("n");
-          store.commit(
-            events.nodeUpserted({
-              externalId: null,
-              happenedAt: new Date(),
-              kind: "collection",
-              nodeId,
-              orderKey: appendOrderKey(
-                treeRows
-                  .filter((row) => row.parentId === null)
-                  .map((row) => row.orderKey)
-              ),
-              originClientId: store.clientId,
-              parentId: null,
-              sourceBrowser: null,
-              sourceProfile: null,
-              title: "New collection",
-              url: null,
-            })
-          );
-          pushToTargets([nodeId]);
-          return;
-        }
-        setSheet({ mode: "add" });
-        return;
-      }
-      // ⌘G toggles grid/list; ⌘, opens settings (⌘K Commands section too).
-      if (commandHeld && event.key.toLowerCase() === "g") {
-        event.preventDefault();
-        setPrefs((previous) => ({
-          ...previous,
-          viewMode: (previous.viewMode ?? "grid") === "grid" ? "list" : "grid",
-        }));
-        return;
-      }
-      if (commandHeld && event.key === ",") {
-        event.preventDefault();
-        setMainView("settings");
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  });
 
   /** Full push pass: creates for unmapped, updates/moves for divergence. */
   const reconcileAll = (): void => {
     for (const target of actuatorTargets) {
-      reconcileBrowsers(store, target);
+      void reconcileBrowsers(evolu, target);
     }
   };
 
@@ -301,91 +336,60 @@ export default function App() {
     title: string;
     url: string | null;
   }): void => {
-    store.commit(
-      events.nodeRenamed({
-        happenedAt: new Date(),
-        nodeId: args.nodeId,
+    applyLibraryWrites(evolu, [
+      bookmarkPatch(asNodeId(args.nodeId), {
         title: args.title,
-        url: args.url,
-      })
-    );
-    pushToTargets([args.nodeId]);
+        url: args.url === null ? undefined : args.url,
+      }),
+    ]);
   };
 
   const renameCollection = (collectionId: string, title: string): void => {
-    commitEdit({ nodeId: collectionId, title, url: null });
+    applyLibraryWrites(evolu, [
+      collectionPatch(asNodeId(collectionId), { name: title }),
+    ]);
   };
 
   const createCollection = (parentId: string | null, title: string): void => {
-    const nodeId = newId("n");
-    store.commit(
-      events.nodeUpserted({
-        externalId: null,
-        happenedAt: new Date(),
-        kind: "collection",
-        nodeId,
-        orderKey: appendOrderKey(
-          treeRows
-            .filter((row) => row.parentId === parentId)
-            .map((row) => row.orderKey)
-        ),
-        originClientId: store.clientId,
-        parentId,
-        sourceBrowser: null,
-        sourceProfile: null,
-        title,
-        url: null,
-      })
-    );
+    const nodeId = newNodeId();
+    applyLibraryWrites(evolu, [
+      collectionUpsert(nodeId, {
+        deletedAt: null,
+        name: title,
+        parentId: parentId === null ? null : asNodeId(parentId),
+      }),
+    ]);
     pushToTargets([nodeId]);
   };
 
-  // nodeMoved un-trashes, so trashed rows must never be moved; drops onto the
-  // node's own subtree are rejected too (guards live in move-rules.planMove).
+  // A parentId patch never un-trashes (unlike the old nodeMoved), so trashed
+  // rows must never be moved; drops onto the node's own subtree are rejected
+  // too (guards live in move-rules.planMove).
   const moveNode = (nodeId: string, collectionId: string | null): void => {
     const plan = planMove({ collectionId, nodeId, rows: allRows });
     if (plan === null) {
       return;
     }
-    store.commit(
-      events.nodeMoved({
-        happenedAt: new Date(),
-        nodeId: plan.draggedId,
-        orderKey: plan.orderKey,
-        parentId: plan.parentId,
-      })
-    );
-    pushToTargets([nodeId]);
-  };
-
-  const reorder = (intent: ReorderIntent): void => {
-    const plan = planReorder({
-      draggedId: intent.draggedId,
-      hoverId: intent.hoverId,
-      placeBefore: intent.placeBefore,
-      rows: allRows,
-    });
-    if (plan === null) {
+    const node = allRows.find((row) => row.id === plan.draggedId);
+    if (node === undefined) {
       return;
     }
-    store.commit(
-      events.nodeMoved({
-        happenedAt: new Date(),
-        nodeId: plan.draggedId,
-        orderKey: plan.orderKey,
-        parentId: plan.parentId,
-      })
-    );
-    for (const target of actuatorTargets) {
-      pushCollectionOrder(store, target, plan.parentId);
-    }
+    applyLibraryWrites(evolu, [
+      node.kind === "collection"
+        ? collectionPatch(asNodeId(plan.draggedId), {
+            parentId: plan.parentId === null ? null : asNodeId(plan.parentId),
+          })
+        : bookmarkPatch(asNodeId(plan.draggedId), {
+            parentId: plan.parentId === null ? null : asNodeId(plan.parentId),
+          }),
+    ]);
+    pushToTargets([plan.draggedId]);
   };
 
-  // No FK cascade: a trashed collection takes every live descendant with it — one
-  // atomic batch, then the whole set is pushed as remove ops.
+  // No FK cascade: a trashed collection takes every live descendant with it —
+  // one batch, then the whole set is pushed as remove ops.
   const trashNode = (nodeId: string): void => {
     const subtree = descendantIdsOf(allRows, nodeId);
-    const happenedAt = new Date();
     const ids = [...subtree].filter((id) => {
       const row = allRows.find((candidate) => candidate.id === id);
       return row !== undefined && row.deletedAt === null;
@@ -393,46 +397,64 @@ export default function App() {
     if (ids.length === 0) {
       return;
     }
-    store.commit(
-      ...ids.map((id) => events.nodeTrashed({ happenedAt, nodeId: id }))
+    applyLibraryWrites(
+      evolu,
+      ids.map((id) => {
+        const node = allRows.find((row) => row.id === id);
+        const patch = { deletedAt: nowIso() };
+        return node?.kind === "collection"
+          ? collectionPatch(asNodeId(id), patch)
+          : bookmarkPatch(asNodeId(id), { deletedAt: nowIso() });
+      })
     );
     pushToTargets(ids);
   };
 
   const restoreNode = (nodeId: string): void => {
-    const happenedAt = new Date();
     const ids = [...descendantIdsOf(allRows, nodeId)];
     if (ids.length === 0) {
       return;
     }
-    store.commit(
-      ...ids.map((id) => events.nodeRestored({ happenedAt, nodeId: id }))
-    );
-  };
-
-  const toggleFavorite = (nodeId: string, next: boolean): void => {
-    store.commit(
-      events.nodeFavoriteSet({
-        favorited: next,
-        happenedAt: new Date(),
-        nodeId,
+    applyLibraryWrites(
+      evolu,
+      ids.map((id) => {
+        const node = allRows.find((row) => row.id === id);
+        const patch = { deletedAt: null };
+        return node?.kind === "collection"
+          ? collectionPatch(asNodeId(id), patch)
+          : bookmarkPatch(asNodeId(id), { deletedAt: null });
       })
     );
   };
 
-  const renameTag = (tagId: string, name: string): void => {
-    store.commit(events.tagRenamed({ happenedAt: new Date(), name, tagId }));
+  const toggleFavorite = (nodeId: string, next: boolean): void => {
+    applyLibraryWrites(evolu, [
+      bookmarkPatch(asNodeId(nodeId), {
+        favoritedAt: next ? nowIso() : null,
+      }),
+    ]);
   };
 
-  // No FK cascade: untag every active join row, then trash — one atomic batch.
+  const renameTag = (tagId: string, name: string): void => {
+    applyLibraryWrites(evolu, [tagPatch(asTagId(tagId), { name })]);
+  };
+
+  // No FK cascade: untag every active join row, then trash the tag — one batch.
   const deleteTag = (tagId: string): void => {
-    const happenedAt = new Date();
-    const untagEvents = usageRows
+    const now = nowIso();
+    const untagWrites = usageRows
       .filter((row) => row.tagId === tagId)
       .map((row) =>
-        events.nodeUntagged({ bookmarkTagsId: row.id, happenedAt })
+        bookmarkTagUpsert(asBookmarkTagId(row.id ?? ""), {
+          bookmarkId: asNodeId(row.bookmarkId ?? ""),
+          removedAt: now,
+          tagId: asTagId(row.tagId ?? ""),
+        })
       );
-    store.commit(...untagEvents, events.tagTrashed({ happenedAt, tagId }));
+    applyLibraryWrites(evolu, [
+      ...untagWrites,
+      tagPatch(asTagId(tagId), { deletedAt: now }),
+    ]);
   };
 
   const selectCollection = (collectionId: string | null): void => {
@@ -456,20 +478,20 @@ export default function App() {
   // tag = flat tag filter; collection = children; all = every live bookmark.
   const rawRows: readonly CardRow[] = (() => {
     if (libraryView === "archive") {
-      return allRows.filter(
-        (row) => row.deletedAt !== null && row.kind !== "collection"
-      );
+      return allBookmarkRows
+        .filter((row) => row.deletedAt !== null)
+        .map(toCardRow);
     }
     if (libraryView === "favorites") {
-      return favoriteRows;
+      return favoriteRows.map(toCardRow);
     }
     if (activeTagId !== null) {
-      return tagFlatRows;
+      return tagFlatRows.map(toCardRow);
     }
     if (currentCollectionId !== null) {
-      return collectionRows.filter((row) => row.kind !== "collection");
+      return collectionRows.map(toCardRow);
     }
-    return treeRows.filter((row) => row.kind === "bookmark");
+    return liveBookmarks.map(toCardRow);
   })();
 
   const rows = sortRows(rawRows, sortMode);
@@ -565,10 +587,53 @@ export default function App() {
     toneColorOf,
   };
 
+  const setSortMode = (mode: SortMode): void => {
+    writePrefs(evolu, prefs, { sortMode: mode });
+  };
+  const setViewMode = (mode: "grid" | "list"): void => {
+    writePrefs(evolu, prefs, { viewMode: mode });
+  };
+
+  // Global keys: ⌘K palette, ⌘N add sheet, ⇧⌘N new root collection, ⌘G
+  // grid/list, ⌘, settings. Registered without deps so every render's
+  // closures are current.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const commandHeld = event.metaKey || event.ctrlKey;
+      if (commandHeld && event.key.toLowerCase() === COMMAND_KEY) {
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+      if (commandHeld && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        if (event.shiftKey) {
+          createCollection(null, "New collection");
+          return;
+        }
+        setSheet({ mode: "add" });
+        return;
+      }
+      if (commandHeld && event.key.toLowerCase() === "g") {
+        event.preventDefault();
+        setViewMode(viewMode === "grid" ? "list" : "grid");
+        return;
+      }
+      if (commandHeld && event.key === ",") {
+        event.preventDefault();
+        setMainView("settings");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  });
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="text-ink flex h-screen min-w-0">
-        <BookmarkDndContext onMoveNode={moveNode} onReorder={reorder}>
+        <BookmarkDndContext onMoveNode={moveNode}>
           <Sidebar
             activeCollectionId={currentCollectionId}
             activeTagId={activeTagId}
@@ -589,8 +654,8 @@ export default function App() {
             onSelectCollection={selectCollection}
             onSelectTag={selectTag}
             onSelectView={selectView}
-            sourceRows={sourceRows}
-            tagRows={tagRows}
+            sourceRows={sourceViews}
+            tagRows={tagViews}
           />
           <main className="bg-canvas flex min-w-0 flex-1 flex-col pt-2 pr-2 pb-2">
             <div className="border-line bg-surface shadow-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
@@ -608,18 +673,8 @@ export default function App() {
                     onCreate={() => {
                       setSheet({ mode: "add" });
                     }}
-                    onSortMode={(mode) => {
-                      setPrefs((previous) => ({
-                        ...previous,
-                        sortMode: mode,
-                      }));
-                    }}
-                    onViewMode={(mode) => {
-                      setPrefs((previous) => ({
-                        ...previous,
-                        viewMode: mode,
-                      }));
-                    }}
+                    onSortMode={setSortMode}
+                    onViewMode={setViewMode}
                     sortMode={sortMode}
                     tagName={activeTag?.name ?? null}
                     title={title}
@@ -688,11 +743,7 @@ export default function App() {
             setMainView("settings");
           }}
           onToggleView={() => {
-            setPrefs((previous) => ({
-              ...previous,
-              viewMode:
-                (previous.viewMode ?? "grid") === "grid" ? "list" : "grid",
-            }));
+            setViewMode(viewMode === "grid" ? "list" : "grid");
           }}
           open={paletteOpen}
         />

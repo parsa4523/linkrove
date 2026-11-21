@@ -1,7 +1,15 @@
-// Client-side sort per the ui_prefs sortMode (query order = manual orderKey).
+// Client-side sort per the ui_prefs sortMode. Query order (createdAt desc)
+// is the baseline; "added" keeps it. Manual ordering is retired with the
+// fractional orderKey, so "manual" no longer exists.
 import type { CardRow } from "./cards/bookmark-card";
 
-export type SortMode = "manual" | "recently-added" | "title" | "url";
+export type SortMode = "added" | "title" | "url";
+
+export const SORT_MODES: readonly SortMode[] = [
+  "added",
+  "title",
+  "url",
+] as const;
 
 const domainOf = (row: CardRow): string => {
   try {
@@ -11,7 +19,7 @@ const domainOf = (row: CardRow): string => {
   }
 };
 
-/** Stable copy sorted per mode; manual = query order (orderKey). */
+/** Stable copy sorted per mode; "added" = createdAt desc (newest first). */
 export const sortRows = (
   rows: readonly CardRow[],
   sortMode: SortMode
@@ -19,7 +27,7 @@ export const sortRows = (
   if (rows.length === 0) {
     return [...rows];
   }
-  if (sortMode === "recently-added") {
+  if (sortMode === "added") {
     return rows.toSorted(
       (a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0)
     );

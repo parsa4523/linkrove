@@ -25,18 +25,12 @@ interface ToolbarProps {
 }
 
 const SORT_LABELS: Record<SortMode, string> = {
-  manual: "Manual order",
-  "recently-added": "Recently added",
+  added: "Recently added",
   title: "Title",
   url: "URL",
 };
 
-const SORT_ORDER: readonly SortMode[] = [
-  "manual",
-  "recently-added",
-  "title",
-  "url",
-];
+const SORT_ORDER: readonly SortMode[] = ["added", "title", "url"];
 
 export const Toolbar = ({
   countLabel,

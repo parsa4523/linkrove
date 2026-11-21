@@ -1,10 +1,8 @@
-// Root error boundary. Offers "Reset local store": the adapter is rebuilt
-// with resetPersistence (wipes app DB + eventlog on boot) and the app tree is
-// remounted via `onReset` so the cached StoreRegistry/store are discarded too.
+// Root error boundary. Offers "Reload" — the OPFS database persists, so a
+// reload discards only in-memory state (the Evolu instance is owned by the
+// module-scope Run, not the React tree).
 import { Component } from "react";
 import type { ReactNode } from "react";
-
-import { resetLocalStore } from "../livestore/store";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -42,13 +40,11 @@ export class ErrorBoundary extends Component<
         <button
           className="rounded bg-neutral-800 px-4 py-2 text-sm hover:bg-neutral-700"
           onClick={() => {
-            resetLocalStore();
-            this.props.onReset?.();
-            this.setState({ error: null });
+            location.reload();
           }}
           type="button"
         >
-          Reset local store
+          Reload
         </button>
       </div>
     );

@@ -1,4 +1,4 @@
-import type { NodeAspectValue } from "@bookmark/schema/livestore/tables";
+import type { NodeAspectValue } from "@bookmark/schema/schema";
 // AspectRatioPicker — Bencho's segmented control ported onto the schema's
 // NodeAspect values: one track, three shape tabs, one thumb sliding behind
 // the checked tab. ASPECT_CSS + DEFAULT_COVER_RATIO stay the shared token

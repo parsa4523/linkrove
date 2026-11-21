@@ -5,13 +5,15 @@ import type { PageMetadata } from "@bookmark/extension-protocol";
 // own components. Replaces the add/edit/move-to/tag-picker dialogs.
 import {
   bookmarks as bookmarkQueries,
+  collections as collectionQueries,
   tags as tagQueries,
 } from "@bookmark/schema/queries";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useAppStore } from "../../livestore/store";
+import { useEvolu, useQuery } from "../../evolu/store";
+import { asNodeId } from "../../lib/library";
 import { AspectRatioPicker } from "../../ui/aspect-ratio";
 import { FieldRow } from "../../ui/field-row";
 import { SCRIM_FADE } from "../../ui/motion";
@@ -38,6 +40,32 @@ import { SheetFooter } from "./sheet/sheet-footer";
 import { TagField } from "./sheet/tag-field";
 
 export type SheetRequest = { mode: "add" } | { mode: "edit"; nodeId: string };
+
+/** Narrows a bookmark query row to the sheet's edit shape. */
+const sheetNodeOf = (
+  row:
+    | {
+        readonly aspect: string | null;
+        readonly createdAt: string | null;
+        readonly id: string;
+        readonly parentId: string | null;
+        readonly title: string | null;
+        readonly url: string | null;
+      }
+    | undefined
+): NodeRow | null => {
+  if (row === undefined) {
+    return null;
+  }
+  return {
+    aspect: row.aspect,
+    createdAt: row.createdAt,
+    id: row.id,
+    parentId: row.parentId,
+    title: row.title ?? "",
+    url: row.url ?? "",
+  };
+};
 
 const mediaOf = (metadata: PageMetadata | null): ReactNode => {
   const image =
@@ -89,7 +117,6 @@ interface SheetBodyProps {
   readonly onMove: (nodeId: string, collectionId: string | null) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly request: SheetRequest;
-  readonly store: ReturnType<typeof useAppStore>;
   readonly treeRows: readonly TreeRow[];
 }
 
@@ -102,9 +129,9 @@ export const SheetBody = ({
   onMove,
   onTrash,
   request,
-  store,
   treeRows,
 }: SheetBodyProps) => {
+  const evolu = useEvolu();
   const isEdit = request.mode === "edit";
   const [collectionId, setCollectionId] = useState<string | null>(
     node?.parentId ?? currentCollectionId
@@ -116,11 +143,8 @@ export const SheetBody = ({
   const [autoTitle, setAutoTitle] = useState(false);
   const [urlFocused, setUrlFocused] = useState(false);
 
-  const allNames = store.useQuery(tagQueries.allNames());
-  const nodeTagRows = store.useQuery(tagQueries.forNode(node?.id ?? ""));
-  const targetRows = store.useQuery(
-    bookmarkQueries.inCollection(collectionId ?? "")
-  );
+  const allNames = useQuery(tagQueries.allNames());
+  const nodeTagRows = useQuery(tagQueries.forNode(asNodeId(node?.id ?? "")));
 
   const effectiveUrl = isValidUrl(url) ? url : null;
   const metadata = usePageMetadata(effectiveUrl);
@@ -152,6 +176,7 @@ export const SheetBody = ({
   const handleAddTag = (rawName: string): void => {
     addTagByName({
       allNames,
+      evolu,
       mode: request.mode,
       nodeId: node?.id ?? null,
       nodeTagRows,
@@ -165,10 +190,9 @@ export const SheetBody = ({
         setError(null);
       },
       onToggle: (tagId) => {
-        toggleTag(store, nodeTagRows, node?.id ?? "", tagId);
+        toggleTag(evolu, nodeTagRows, node?.id ?? "", tagId);
       },
       rawName,
-      store,
     });
   };
 
@@ -189,13 +213,12 @@ export const SheetBody = ({
             isEdit={isEdit}
             node={node}
             onAdd={() => {
-              commitAdd(store, {
+              commitAdd({
                 allNames,
-                clientId: store.clientId,
                 collectionId,
+                evolu,
                 onClose,
                 pendingTags,
-                siblingOrderKeys: targetRows.map((row) => row.orderKey),
                 title,
                 url,
               });
@@ -266,7 +289,12 @@ export const SheetBody = ({
                   (row) => row.name === label && row.removedAt === null
                 );
                 if (match !== undefined) {
-                  toggleTag(store, nodeTagRows, node?.id ?? "", match.tagId);
+                  toggleTag(
+                    evolu,
+                    nodeTagRows,
+                    node?.id ?? "",
+                    match.tagId ?? ""
+                  );
                 }
               } else {
                 setPendingTags((previous) =>
@@ -283,7 +311,7 @@ export const SheetBody = ({
               <AspectRatioPicker
                 aspect={node.aspect}
                 onPick={(picked) => {
-                  commitAspect(store, node.id, picked);
+                  commitAspect(evolu, node.id, picked);
                 }}
               />
             </FieldRow>
@@ -303,16 +331,27 @@ export const BookmarkSheet = ({
   onTrash,
   request,
 }: BookmarkSheetProps) => {
-  const store = useAppStore();
-  const nodeId = request?.mode === "edit" ? request.nodeId : "";
-  const [row] = store.useQuery(bookmarkQueries.byId(nodeId));
-  const treeRows = store.useQuery(bookmarkQueries.tree());
+  const [row] = useQuery(
+    bookmarkQueries.byId(
+      asNodeId(request?.mode === "edit" ? request.nodeId : "")
+    )
+  );
+  const collectionRows = useQuery(collectionQueries.tree());
+  const treeRows = useMemo(
+    () =>
+      collectionRows.map((row2) => ({
+        id: row2.id,
+        parentId: row2.parentId,
+        title: row2.name,
+      })),
+    [collectionRows]
+  );
   const collections = useMemo(() => buildCollectionTree(treeRows), [treeRows]);
 
   // AnimatePresence persists across close so the sheet's exit slide plays.
   const mounted =
     request !== null &&
-    (request.mode === "add" || (nodeId !== "" && row !== undefined));
+    (request.mode === "add" || (request.nodeId !== "" && row !== undefined));
 
   return (
     <AnimatePresence>
@@ -321,13 +360,12 @@ export const BookmarkSheet = ({
           collections={collections}
           currentCollectionId={currentCollectionId}
           key={request.mode === "edit" ? request.nodeId : "add"}
-          node={request.mode === "edit" ? row : null}
+          node={request.mode === "edit" ? sheetNodeOf(row) : null}
           onClose={onClose}
           onCommitEdit={onCommitEdit}
           onMove={onMove}
           onTrash={onTrash}
           request={request}
-          store={store}
           treeRows={treeRows}
         />
       ) : null}

@@ -1,12 +1,13 @@
-// Theme controller: reads the ui_prefs client document (`theme: system | light
-// | dark`) and mirrors the resolved theme on <html> via the `dark` class so
-// the token overrides in index.css apply. `system` follows the OS with a live
+// Theme controller: reads the ui_prefs row (narrowed at the ui-prefs edge)
+// and mirrors the resolved theme on <html> via the `dark` class so the token
+// overrides in index.css apply. `system` follows the OS with a live
 // matchMedia listener; the header toggle cycles light → dark → system.
-import { tables } from "@bookmark/schema/livestore/tables";
+import { prefs as prefQueries } from "@bookmark/schema/queries";
 import { useEffect } from "react";
 
+import { useEvolu, useQuery } from "../../evolu/store";
 import { bookmarkBridge } from "../../lib/bridge";
-import { useAppStore } from "../../livestore/store";
+import { prefsOf, writePrefs } from "../../lib/ui-prefs";
 
 const MEDIA_QUERY = "(prefers-color-scheme: dark)";
 
@@ -23,8 +24,9 @@ export const useTheme = (): {
   cycleTheme: () => void;
   theme: ThemeSetting;
 } => {
-  const store = useAppStore();
-  const [prefs, setPrefs] = store.useClientDocument(tables.ui_prefs);
+  const evolu = useEvolu();
+  const [prefsRow] = useQuery(prefQueries.current());
+  const prefs = prefsOf(prefsRow);
   const { theme } = prefs;
 
   useEffect(() => {
@@ -48,10 +50,7 @@ export const useTheme = (): {
 
   return {
     cycleTheme: () => {
-      setPrefs((previous) => ({
-        ...previous,
-        theme: NEXT_THEME[previous.theme],
-      }));
+      writePrefs(evolu, prefs, { theme: NEXT_THEME[theme] });
     },
     theme,
   };

@@ -21,8 +21,6 @@ export type { CardRow } from "./save-card";
 
 interface BookmarkCardProps {
   readonly collectionName: string;
-  /** Position in the grid's SortableContext (keyboard intent derivation). */
-  readonly index?: number;
   readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
@@ -62,7 +60,6 @@ const slotClassNameOf = (
 
 export const BookmarkCard = ({
   collectionName,
-  index,
   onEdit,
   onRestore,
   onToggleFavorite,
@@ -76,7 +73,6 @@ export const BookmarkCard = ({
   const live = row.deletedAt === null;
   const { attributes, isDragging, listeners, setNodeRef } = useSortable({
     data: {
-      index,
       kind: row.kind,
       nodeId: row.id,
       title: row.title,
@@ -87,6 +83,8 @@ export const BookmarkCard = ({
     id: row.id,
   });
   const dropEdge = useDndEdge(row.id);
+  // Only collection-kind cards take the drop ring (move-into target); plain
+  // cards are no longer reorder targets.
   const ringEdge = row.kind === "collection" ? dropEdge : null;
   const setSlotRef = (element: HTMLDivElement | null): void => {
     setNodeRef(element);

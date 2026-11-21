@@ -1,9 +1,9 @@
-// Collection tree model shared by the move-to dialog (pure, no React).
+// Collection tree model shared by the sheet's collection picker (pure, no
+// React). Input rows are live collection rows (the picker shows no bookmarks).
 export interface TreeNodeRow {
   readonly id: string;
-  readonly kind: string;
   readonly parentId: string | null;
-  readonly title: string;
+  readonly title: string | null;
 }
 
 export interface CollectionNode {
@@ -17,9 +17,6 @@ export const buildCollectionTree = (
 ): CollectionNode[] => {
   const byParent = new Map<string, TreeNodeRow[]>();
   for (const row of rows) {
-    if (row.kind !== "collection") {
-      continue;
-    }
     const key = row.parentId ?? "";
     const children = byParent.get(key) ?? [];
     children.push(row);
@@ -29,7 +26,7 @@ export const buildCollectionTree = (
     (byParent.get(parentId ?? "") ?? []).map((row) => ({
       children: attach(row.id),
       id: row.id,
-      title: row.title,
+      title: row.title ?? "",
     }));
   return attach(null);
 };

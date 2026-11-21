@@ -15,47 +15,42 @@ export default defineConfig(({ command }) => {
   const sourcemap = isServe || !!process.env.VSCODE_DEBUG;
 
   return {
+    base: "./",
     clearScreen: false,
-    // LiveStore ships wa-sqlite as a wasm loader that must not be pre-bundled
-    // (docs-mandated exclusion; the package must be a direct dependency so
-    // the exclusion resolves from the config root).
+    // The whole Evolu family stays un-prebundled: their workers load via
+    // `new URL(...worker)` file references that prebundling rewrites, and the
+    // prebundled @evolu/common chunk emits a bare `import "kysely"` that
+    // cannot resolve once kysely itself is excluded (proven live: a
+    // half-excluded graph dies in vite:import-analysis before mount). Kysely
+    // resolves per-instance under bun's isolated linker. Mirrors the
+    // evolu-spike renderer config, proven for dev and built file:// output.
     //
-    // The `include` list is load-bearing: every bare specifier imported from
-    // first-party/workspace source must be pre-registered so dev boots without
-    // runtime dep discovery. Late discovery re-optimizes deps mid-boot and the
-    // signaled full-reload never reaches module workers — realms keep dep URLs
-    // from superseded optimize passes, splitting Effect/Schema instances
-    // across realms ("Expected an integer at seqNum.global"). Bare imports
-    // from inside node_modules dists need no entries. rolldown-vite resolves
-    // include entries from the config root, so packages without a root-level
-    // symlink (bun isolated linker keeps them as siblings inside
-    // node_modules/.bun instance dirs) are reached via `parent > child`, which
-    // resolves the child from the parent package's directory — one canonical
-    // parent per subpath (duplicate parents create redundant dep entries).
+    // The remaining `include` list is load-bearing: bare specifiers imported
+    // from first-party/workspace source that ARE prebundled must be
+    // pre-registered so dev boots without runtime dep discovery. Late
+    // discovery re-optimizes deps mid-boot and the signaled full-reload never
+    // reaches module workers.
     optimizeDeps: {
-      exclude: ["@livestore/wa-sqlite"],
+      exclude: [
+        "@evolu/common",
+        "@evolu/common/local-first",
+        "@evolu/react",
+        "@evolu/react-web",
+        "@evolu/sqlite-wasm",
+        "@evolu/web",
+        "kysely",
+      ],
       include: [
         // bare imports from desktop src (root-resolvable)
         "@dnd-kit/core",
         "@dnd-kit/sortable",
         "@dnd-kit/utilities",
-        "@livestore/react",
-        "@livestore/adapter-web",
-        "@livestore/adapter-web/worker",
-        "@livestore/livestore",
         "effect",
         "react",
         "react-dom",
         "react-dom/client",
         "react/jsx-runtime",
         "cmdk",
-        "fractional-indexing",
-        // @livestore/common has no root-level symlink → resolve via
-        // adapter-web's sibling. One canonical parent per subpath (duplicate
-        // parents create redundant dep entries).
-        "@livestore/adapter-web > @livestore/common",
-        "@livestore/adapter-web > @livestore/common/schema",
-        "@livestore/adapter-web > @livestore/common/sync",
       ],
     },
     plugins: [
@@ -110,7 +105,9 @@ export default defineConfig(({ command }) => {
         "@": path.join(import.meta.dirname, "src"),
       },
     },
-    // LiveStore's leader worker uses top-level await, so workers must be ESM.
+    // Evolu's workers come bundled inside its packages (@evolu/web), which the
+    // optimizeDeps excludes keep as real files; the LiveStore leader worker
+    // (which needed ESM workers for top-level await) is gone.
     worker: { format: "es" },
   };
 });

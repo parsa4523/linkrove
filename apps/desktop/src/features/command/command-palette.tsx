@@ -4,10 +4,10 @@
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { Command } from "cmdk";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactElement } from "react";
 
-import { useAppStore } from "../../livestore/store";
+import { useQuery } from "../../evolu/store";
 import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
 
 interface PaletteEntry {
@@ -83,18 +83,29 @@ export const CommandPalette = ({
   onToggleView,
   open,
 }: CommandPaletteProps) => {
-  const store = useAppStore();
-  const rows = store.useQuery(bookmarkQueries.tree());
-  const entries = useMemo<PaletteEntry[]>(() => {
-    const result: PaletteEntry[] = [];
-    for (const row of rows) {
-      if (row.kind !== "bookmark" || row.url === null) {
-        continue;
-      }
-      result.push({ id: row.id, title: row.title, url: row.url });
-    }
-    return result;
-  }, [rows]);
+  const [rawTerm, setRawTerm] = useState("");
+  const [term, setTerm] = useState("");
+  // cmdk owns per-keystroke filtering of the command list; the query term
+  // debounces so each keystroke does not re-run the LIKE search.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setTerm(rawTerm.trim());
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [rawTerm]);
+
+  const rows = useQuery(bookmarkQueries.search(term));
+  const entries = useMemo<PaletteEntry[]>(
+    () =>
+      rows.map((row) => ({
+        id: row.id,
+        title: row.title ?? "",
+        url: row.url ?? "",
+      })),
+    [rows]
+  );
 
   return (
     <AnimatePresence>
@@ -128,7 +139,10 @@ export const CommandPalette = ({
                 }
               }}
             >
-              <Command.Input placeholder="Search or run a command…" />
+              <Command.Input
+                onValueChange={setRawTerm}
+                placeholder="Search or run a command…"
+              />
               <Command.List className="p-list max-h-96 overflow-auto">
                 <Command.Empty>No matching bookmarks.</Command.Empty>
                 {entries.map((entry) => (

@@ -3,7 +3,7 @@
 import { FieldRow } from "../../../ui/field-row";
 import { TextField } from "../../../ui/text-field";
 import type { NodeRow } from "./commits";
-import { savedLabelOf, sourceLabelOf } from "./commits";
+import { savedLabelOf } from "./commits";
 
 interface SheetFieldsProps {
   readonly autoTitle: boolean;
@@ -106,10 +106,5 @@ export const SheetMeta = ({ node }: { readonly node: NodeRow | null }) => {
   if (node === null) {
     return null;
   }
-  return (
-    <div className="meta">
-      {savedLabelOf(node.createdAt)}
-      {sourceLabelOf(node)}
-    </div>
-  );
+  return <div className="meta">{savedLabelOf(node.createdAt)}</div>;
 };

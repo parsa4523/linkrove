@@ -1,8 +1,9 @@
-// AppearancePanel: light / dark / system selector backed by the ui_prefs
-// theme client document (useTheme applies the class + keeps state).
-import { tables } from "@bookmark/schema/livestore/tables";
+import { prefs as prefQueries } from "@bookmark/schema/queries";
 
-import { useAppStore } from "../../livestore/store";
+// AppearancePanel: light / dark / system selector backed by the ui_prefs
+// row (useTheme applies the class + keeps state).
+import { useEvolu, useQuery } from "../../evolu/store";
+import { prefsOf, writePrefs } from "../../lib/ui-prefs";
 import type { ThemeSetting } from "../theme/use-theme";
 
 const OPTIONS: readonly {
@@ -15,8 +16,9 @@ const OPTIONS: readonly {
 ];
 
 export const AppearancePanel = () => {
-  const store = useAppStore();
-  const [prefs, setPrefs] = store.useClientDocument(tables.ui_prefs);
+  const evolu = useEvolu();
+  const [prefsRow] = useQuery(prefQueries.current());
+  const prefs = prefsOf(prefsRow);
   const current = prefs.theme;
   return (
     <section className="flex flex-col gap-3">
@@ -33,10 +35,7 @@ export const AppearancePanel = () => {
             }`}
             key={option.value}
             onClick={() => {
-              setPrefs((previous) => ({
-                ...previous,
-                theme: option.value,
-              }));
+              writePrefs(evolu, prefs, { theme: option.value });
             }}
             type="button"
           >

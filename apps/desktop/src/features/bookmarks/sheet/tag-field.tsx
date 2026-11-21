@@ -1,7 +1,7 @@
 // Tags field of the bookmark sheet — active chips (click = untag), the dashed
 // add chip opening an inline input, and the error line. Commits flow through
 // sheet/commits.ts helpers.
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { TagChip } from "../../../ui/tag-chip";
 
@@ -23,10 +23,22 @@ export const TagField = ({
 }: TagFieldProps) => {
   const [inputOpen, setInputOpen] = useState(false);
   const [draft, setDraft] = useState("");
+  // Enter and the blur that follows it can both reach closeInput before the
+  // state update unmounts the input; submit once per draft.
+  const submittedRef = useRef(false);
   const closeInput = (): void => {
+    if (submittedRef.current) {
+      setInputOpen(false);
+      return;
+    }
+    submittedRef.current = true;
     onAddByName(draft);
     setInputOpen(false);
     setDraft("");
+  };
+  const openInput = (): void => {
+    submittedRef.current = false;
+    setInputOpen(true);
   };
 
   const input = inputOpen ? (
@@ -50,13 +62,7 @@ export const TagField = ({
       value={draft}
     />
   ) : (
-    <TagChip
-      label="+ Add tag"
-      onClick={() => {
-        setInputOpen(true);
-      }}
-      variant="add"
-    />
+    <TagChip label="+ Add tag" onClick={openInput} variant="add" />
   );
 
   return (

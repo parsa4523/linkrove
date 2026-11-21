@@ -7,14 +7,12 @@ import {
   remoteStateHashKey,
 } from "@bookmark/extension-protocol";
 import type { MappingRow } from "@bookmark/ingest/diff";
-import { newId } from "@bookmark/schema/ids";
 
-/** Minimal node row the builders need (subset of the `nodes` table). */
+/** Minimal node row the builders need (bookmark or collection). */
 export interface NodeRow {
   readonly deletedAt: Date | null;
   readonly id: string;
-  readonly kind: string;
-  readonly orderKey: string;
+  readonly kind: "bookmark" | "collection";
   readonly parentId: string | null;
   readonly title: string;
   readonly url: string | null;
@@ -57,7 +55,7 @@ const mappingByNodeId = (
 ): Map<string, MappingRow> => {
   const byNode = new Map<string, MappingRow>();
   for (const row of mappings) {
-    if (!row.id.startsWith(prefix) || row.removedAt !== null) {
+    if (!row.key.startsWith(prefix) || row.removedAt !== null) {
       continue;
     }
     if (!byNode.has(row.nodeId)) {
@@ -77,7 +75,7 @@ export const externalIdOf = (
     return null;
   }
   const row = byNode.get(nodeId);
-  return row === undefined ? null : row.id.slice(prefix.length);
+  return row === undefined ? null : row.key.slice(prefix.length);
 };
 
 const nodeOp = (
@@ -94,15 +92,10 @@ const nodeOp = (
 ): void => {
   const row = args.liveRowsById.get(nodeId);
   const mapping = args.byNode.get(nodeId);
-  const opId = newId("op");
+  const opId = crypto.randomUUID();
   if (mapping === undefined) {
     if (row === undefined) {
       // Trashed/unknown and never mapped: the browser never saw it.
-      return;
-    }
-    if (row.kind === "separator") {
-      // Separators have no browser representation; the diff keeps them
-      // desktop-local.
       return;
     }
     // Unmapped ancestors first, so their acks map the chain top-down.
@@ -151,7 +144,7 @@ const nodeOp = (
     // Mapped but absent from live rows: the desktop trashed it — remove.
     args.ops.push({
       _tag: "remove",
-      externalId: mapping.id.slice(args.prefix.length),
+      externalId: mapping.key.slice(args.prefix.length),
       opId,
     });
     args.pendings.push({
@@ -164,19 +157,16 @@ const nodeOp = (
     });
     return;
   }
-  if (row.kind === "separator") {
-    return;
-  }
   // Mapped + live: push whatever diverges from the last known remote state.
   const parentExternalId = externalIdOf(args.byNode, args.prefix, row.parentId);
   const desiredHash = remoteStateHashKey(row.title, row.url, parentExternalId);
   if (mapping.lastPushedHash === desiredHash) {
     return;
   }
-  const updateOpId = newId("update");
+  const updateOpId = crypto.randomUUID();
   args.ops.push({
     _tag: "update",
-    externalId: mapping.id.slice(args.prefix.length),
+    externalId: mapping.key.slice(args.prefix.length),
     opId: updateOpId,
     title: row.title,
     url: row.url,
@@ -193,10 +183,10 @@ const nodeOp = (
   // wire cannot say "move to root"); moves to a mapped parent carry no index
   // (append into the target collection).
   if (row.parentId !== null && parentExternalId !== null) {
-    const moveOpId = newId("move");
+    const moveOpId = crypto.randomUUID();
     args.ops.push({
       _tag: "move",
-      externalId: mapping.id.slice(args.prefix.length),
+      externalId: mapping.key.slice(args.prefix.length),
       index: null,
       opId: moveOpId,
       parentExternalId,
@@ -217,7 +207,8 @@ const nodeOp = (
  * toward one target source. Unmapped live rows become create ops (unmapped
  * ancestor collections emitted first); mapped rows whose remote-state hash
  * diverges become update (+ move) ops; mapped rows missing from the live
- * rows become remove ops.
+ * rows become remove ops. Creates and moves append (index null); ordering
+ * is retired, so no op carries an explicit sibling index.
  */
 export const buildNodePushOps = (
   input: BuildNodePushOpsInput
@@ -237,60 +228,4 @@ export const buildNodePushOps = (
     nodeOp(args, nodeId);
   }
   return { ops: args.ops, pendings: args.pendings };
-};
-
-export interface BuildReorderOpsInput {
-  readonly batchId: string;
-  /** Live rows of the canonical store, ordered (bookmarks.tree()). */
-  readonly liveRows: readonly NodeRow[];
-  readonly mappings: readonly MappingRow[];
-  readonly prefix: string;
-  /** Collection whose children get resequenced; null = roots. */
-  readonly targetCollectionId: string | null;
-}
-
-/**
- * Builds sequential move ops for every mapped live child of the collection at
- * its canonical index — self-correcting against browser-side drift, since
- * the whole collection is resequenced from the canonical order.
- */
-export const buildReorderOps = (input: BuildReorderOpsInput): NodePushPlan => {
-  const byNode = mappingByNodeId(input.mappings, input.prefix);
-  const collectionExternalId =
-    input.targetCollectionId === null
-      ? null
-      : externalIdOf(byNode, input.prefix, input.targetCollectionId);
-  if (input.targetCollectionId !== null && collectionExternalId === null) {
-    // Target collection itself unmapped: nothing to resequence against yet.
-    return { ops: [], pendings: [] };
-  }
-  const children = input.liveRows
-    .filter((row) => row.parentId === input.targetCollectionId)
-    .toSorted((a, b) => (a.orderKey < b.orderKey ? -1 : 1));
-  const ops: ActuatorOp[] = [];
-  const pendings: PushPending[] = [];
-  for (const [index, row] of children.entries()) {
-    const mapping = byNode.get(row.id);
-    if (mapping === undefined || row.kind === "separator") {
-      continue;
-    }
-    const opId = newId("op");
-    ops.push({
-      _tag: "move",
-      externalId: mapping.id.slice(input.prefix.length),
-      index,
-      opId,
-      parentExternalId: collectionExternalId,
-    });
-    const hash = remoteStateHashKey(row.title, row.url, collectionExternalId);
-    pendings.push({
-      batchId: input.batchId,
-      echoHash: hash,
-      hash,
-      kind: "move",
-      nodeId: row.id,
-      opId,
-    });
-  }
-  return { ops, pendings };
 };

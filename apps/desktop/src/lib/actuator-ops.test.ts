@@ -3,15 +3,14 @@ import { remoteStateHashKey } from "@bookmark/extension-protocol";
 import type { MappingRow } from "@bookmark/ingest/diff";
 import { describe, expect, it } from "vitest";
 
-import { buildNodePushOps, buildReorderOps } from "./actuator-ops";
+import { buildNodePushOps } from "./actuator-ops";
 import type { NodeRow } from "./actuator-ops";
 
 const PREFIX = "chrome:ext:";
 
 const row = (args: {
   readonly id: string;
-  readonly kind?: string;
-  readonly orderKey?: string;
+  readonly kind?: "bookmark" | "collection";
   readonly parentId?: string | null;
   readonly title?: string;
   readonly url?: string | null;
@@ -19,7 +18,6 @@ const row = (args: {
   deletedAt: null,
   id: args.id,
   kind: args.kind ?? "bookmark",
-  orderKey: args.orderKey ?? "a0",
   parentId: args.parentId ?? null,
   title: args.title ?? `T-${args.id}`,
   url: args.url ?? null,
@@ -30,11 +28,12 @@ const mapping = (args: {
   readonly lastPushedHash?: string | null;
   readonly nodeId: string;
 }): MappingRow => ({
-  id: `${PREFIX}${args.externalId}`,
+  id: `mapping-${args.externalId}` as MappingRow["id"],
+  key: `${PREFIX}${args.externalId}`,
   lastPushedAt: args.lastPushedHash === undefined ? null : new Date(0),
   lastPushedHash: args.lastPushedHash ?? null,
   lastSeenAt: new Date(0),
-  nodeId: args.nodeId,
+  nodeId: args.nodeId as MappingRow["nodeId"],
   removedAt: null,
 });
 
@@ -176,55 +175,5 @@ describe("buildNodePushOps", () => {
       kind: "remove",
       nodeId: "n1",
     });
-  });
-});
-
-describe("buildReorderOps", () => {
-  it("moves mapped children at canonical indexes", () => {
-    const liveRows = [
-      row({ id: "n2", orderKey: "a1", title: "B", url: "https://b.example" }),
-      row({ id: "n1", orderKey: "a0", title: "A", url: "https://a.example" }),
-    ];
-    const mappings = [
-      mapping({ externalId: "aExt", nodeId: "n1" }),
-      mapping({ externalId: "bExt", nodeId: "n2" }),
-    ];
-    const plan = buildReorderOps({
-      batchId: "batch-1",
-      liveRows,
-      mappings,
-      prefix: PREFIX,
-      targetCollectionId: null,
-    });
-    expect(plan.ops.map((op) => op._tag)).toStrictEqual(["move", "move"]);
-    // Canonical order (a0 < a1): n1 at index 0, n2 at index 1.
-    expect(plan.ops[0]).toMatchObject({ externalId: "aExt", index: 0 });
-    expect(plan.ops[1]).toMatchObject({ externalId: "bExt", index: 1 });
-  });
-
-  it("returns no ops when the target collection is unmapped", () => {
-    const plan = buildReorderOps({
-      batchId: "batch-1",
-      liveRows: [
-        row({
-          id: "f1",
-          kind: "collection",
-          orderKey: "a0",
-          title: "W",
-          url: null,
-        }),
-        row({
-          id: "n1",
-          orderKey: "a1",
-          parentId: "f1",
-          title: "A",
-          url: "https://a.example",
-        }),
-      ],
-      mappings: [mapping({ externalId: "aExt", nodeId: "n1" })],
-      prefix: PREFIX,
-      targetCollectionId: "f1",
-    });
-    expect(plan.ops).toStrictEqual([]);
   });
 });

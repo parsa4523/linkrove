@@ -1,24 +1,27 @@
 // Actuator: pushes canonical store state toward paired browser sources.
 // Echo suppression: every pushed op records an echo-ledger hash at send time
 // (contentHashKey for creates, remoteStateHashKey for updates/moves) so the
-// ingest diff can drop the extension's apply-echo; acks commit mappingUpserted
-// so the durable mapping row carries the same remote-state hash (the
-// three-way rule's durable half). Unacked batches are kept and re-sent when
-// an extension reconnects; reconcileBrowsers is the durable safety net for
-// anything else (lost pushes, ack failures).
-import { makeMappingId, newId } from "@bookmark/schema/ids";
-import { events } from "@bookmark/schema/livestore/events";
+// ingest diff can drop the extension's apply-echo; acks commit the mapping
+// row (keyed by the literal correlation key) so the durable mapping carries
+// the same remote-state hash. Unacked batches are kept and re-sent when an
+// extension reconnects; reconcileBrowsers is the durable safety net.
+import type { MappingRow } from "@bookmark/ingest/diff";
+import { makeMappingKey, mintMappingId } from "@bookmark/schema/ids";
 import {
   bookmarks as bookmarkQueries,
   mappings as mappingQueries,
 } from "@bookmark/schema/queries";
+import { mappingUpsert, nowIso } from "@bookmark/schema/writes";
 
-import type { AppStore } from "../livestore/store";
-import { buildNodePushOps, buildReorderOps } from "./actuator-ops";
-import type { NodePushPlan, PushPending } from "./actuator-ops";
+import { applyLibraryWrites } from "../evolu/apply";
+import { collectionsAllIncludingTrashed } from "../evolu/queries";
+import type { AppEvolu } from "../evolu/store";
+import { buildNodePushOps } from "./actuator-ops";
+import type { NodePushPlan, NodeRow, PushPending } from "./actuator-ops";
 import type { ActuatorBatchMessage, OpAckMessage } from "./bridge";
 import { bookmarkBridge } from "./bridge";
 import { recordEcho } from "./echo-ledger";
+import { asNodeId, ingestMappingsOf, liveNodesOf } from "./library";
 
 export interface ActuatorTarget {
   browser: string;
@@ -58,7 +61,7 @@ const sendBatch = (
   if (plan.ops.length === 0) {
     return { batchId: null, opCount: 0 };
   }
-  const batchId = plan.pendings[0]?.batchId ?? newId("batch");
+  const batchId = plan.pendings[0]?.batchId ?? crypto.randomUUID();
   const now = new Date();
   for (const pending of plan.pendings) {
     pendingOps.set(pending.opId, pending);
@@ -99,48 +102,42 @@ const sendBatch = (
   return { batchId, opCount: plan.ops.length };
 };
 
+/** Live canonical rows (bookmark + collection merged) for one query pass. */
+const liveNodes = async (evolu: AppEvolu): Promise<NodeRow[]> => {
+  const [bookmarkRows, collectionRows] = await Promise.all([
+    evolu.loadQuery(bookmarkQueries.allIncludingTrashed()),
+    evolu.loadQuery(collectionsAllIncludingTrashed()),
+  ]);
+  return liveNodesOf(bookmarkRows, collectionRows);
+};
+
+const mappingsOf = async (evolu: AppEvolu): Promise<MappingRow[]> => {
+  const rows = await evolu.loadQuery(mappingQueries.all());
+  return ingestMappingsOf(rows);
+};
+
 /**
  * Pushes the given nodes toward one target source: creates for unmapped
  * nodes, updates/moves for mapped nodes whose remote-state hash diverges,
  * removes for mapped nodes that are no longer live (trash).
  */
-export const pushNodes = (
-  store: AppStore,
+export const pushNodes = async (
+  evolu: AppEvolu,
   target: ActuatorTarget,
   nodeIds: readonly string[]
-): PushOutcome => {
+): Promise<PushOutcome> => {
   if (nodeIds.length === 0) {
     return { batchId: null, opCount: 0 };
   }
-  const batchId = newId("batch");
+  const batchId = crypto.randomUUID();
   const plan = buildNodePushOps({
     batchId,
-    liveRows: store.query(bookmarkQueries.tree()),
-    mappings: store.query(mappingQueries.all()),
+    liveRows: await liveNodes(evolu),
+    mappings: await mappingsOf(evolu),
     nodeIds: [...nodeIds],
     prefix: prefixOf(target),
   });
-  return sendBatch(target, plan, store.clientId);
-};
-
-/**
- * Resequence one collection's children in the browser to the canonical order
- * (after a desktop reorder).
- */
-export const pushCollectionOrder = (
-  store: AppStore,
-  target: ActuatorTarget,
-  collectionId: string | null
-): PushOutcome => {
-  const batchId = newId("batch");
-  const plan = buildReorderOps({
-    batchId,
-    liveRows: store.query(bookmarkQueries.tree()),
-    mappings: store.query(mappingQueries.all()),
-    prefix: prefixOf(target),
-    targetCollectionId: collectionId,
-  });
-  return sendBatch(target, plan, store.clientId);
+  return sendBatch(target, plan, evolu.appOwner.id);
 };
 
 /**
@@ -149,20 +146,20 @@ export const pushCollectionOrder = (
  * the mapping's stored hash. The durable safety net for lost pushes, ack
  * failures, and offline edits.
  */
-export const reconcileBrowsers = (
-  store: AppStore,
+export const reconcileBrowsers = async (
+  evolu: AppEvolu,
   target: ActuatorTarget
-): PushOutcome => {
-  const liveRows = store.query(bookmarkQueries.tree());
-  const batchId = newId("batch");
+): Promise<PushOutcome> => {
+  const liveRows = await liveNodes(evolu);
+  const batchId = crypto.randomUUID();
   const plan = buildNodePushOps({
     batchId,
     liveRows,
-    mappings: store.query(mappingQueries.all()),
+    mappings: await mappingsOf(evolu),
     nodeIds: liveRows.map((row) => row.id),
     prefix: prefixOf(target),
   });
-  return sendBatch(target, plan, store.clientId);
+  return sendBatch(target, plan, evolu.appOwner.id);
 };
 
 /** Re-sends every batch whose ops have not all been acked (reconnect path). */
@@ -197,7 +194,7 @@ export const resetActuatorState = (): void => {
  * mapped a new collection, its children (pushed at the bookmark bar) need one
  * follow-up pass to relocate. No-ops once hashes converge.
  */
-const scheduleReconcile = (store: AppStore, target: ActuatorTarget): void => {
+const scheduleReconcile = (evolu: AppEvolu, target: ActuatorTarget): void => {
   const key = targetKey(target);
   const existing = followUpTimers.get(key);
   if (existing !== undefined) {
@@ -205,17 +202,19 @@ const scheduleReconcile = (store: AppStore, target: ActuatorTarget): void => {
   }
   const timer = setTimeout(() => {
     followUpTimers.delete(key);
-    reconcileBrowsers(store, target);
+    void reconcileBrowsers(evolu, target);
   }, RECONCILE_DELAY_MS);
   followUpTimers.set(key, timer);
 };
 
 /**
- * Records an extension OpAck: commits mappingUpserted (with the pushed
+ * Records an extension OpAck: upserts the mapping row (with the pushed
  * remote-state hash) so later ingest runs recognize the pushed state as a
- * stale echo; create acks additionally schedule a follow-up reconcile.
+ * stale echo; create acks additionally schedule a follow-up reconcile. The
+ * upsert keys off the deterministic hash of the correlation key, so it
+ * creates the row on a create ack and patches fields on later ones.
  */
-export const handleOpAck = (store: AppStore, ack: OpAckMessage): void => {
+export const handleOpAck = (evolu: AppEvolu, ack: OpAckMessage): void => {
   const pending = pendingOps.get(ack.opId);
   if (pending === undefined) {
     return;
@@ -237,20 +236,22 @@ export const handleOpAck = (store: AppStore, ack: OpAckMessage): void => {
     // committed, so reconcileBrowsers re-attempts the push later.
     return;
   }
-  const now = new Date();
-  store.commit(
-    events.mappingUpserted({
-      lastPushedAt: now,
+  const key = makeMappingKey(target.browser, target.profile, ack.externalId);
+  applyLibraryWrites(evolu, [
+    mappingUpsert(mintMappingId(key), {
+      key,
+      lastPushedAt: nowIso(),
       lastPushedHash: pending.hash,
-      lastSeenAt: now,
-      mappingId: makeMappingId(target.browser, target.profile, ack.externalId),
-      nodeId: pending.nodeId,
-      ...(pending.kind === "remove" ? { removedAt: now } : { removedAt: null }),
-    })
-  );
+      lastSeenAt: nowIso(),
+      nodeId: asNodeId(pending.nodeId),
+      ...(pending.kind === "remove"
+        ? { removedAt: nowIso() }
+        : { removedAt: null }),
+    }),
+  ]);
   if (pending.kind === "create") {
     // A newly mapped collection/node may have landed at the bookmark bar with
     // children attached — one follow-up pass fixes positions.
-    scheduleReconcile(store, target);
+    scheduleReconcile(evolu, target);
   }
 };

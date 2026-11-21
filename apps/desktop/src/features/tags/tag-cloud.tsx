@@ -3,7 +3,7 @@
 import { tags as tagQueries } from "@bookmark/schema/queries";
 import { useState } from "react";
 
-import { useAppStore } from "../../livestore/store";
+import { useQuery } from "../../evolu/store";
 import { SectionLabel } from "../sidebar/section-label";
 
 export interface TagRow {
@@ -32,8 +32,7 @@ export const TagCloud = ({
   onSelectTag,
   rows,
 }: TagCloudProps) => {
-  const store = useAppStore();
-  const allNames = store.useQuery(tagQueries.allNames());
+  const allNames = useQuery(tagQueries.allNames());
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null
   );
@@ -47,7 +46,7 @@ export const TagCloud = ({
     allNames.some(
       (row) =>
         row.id !== renamingId &&
-        row.name.toLowerCase() === draft.trim().toLowerCase()
+        (row.name ?? "").toLowerCase() === draft.trim().toLowerCase()
     );
   const draftInvalid = draft.trim() === "" || draftTaken;
 
@@ -147,7 +146,7 @@ export const TagCloud = ({
                   aria-label={`Rename tag ${row.name}`}
                   className="bg-surface text-ink-faint hover:text-ink border-line rounded-full border p-0.5"
                   onClick={() => {
-                    setDraft(row.name);
+                    setDraft(row.name ?? "");
                     setRenamingId(row.tagId);
                   }}
                   type="button"

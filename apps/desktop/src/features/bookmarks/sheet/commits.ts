@@ -1,45 +1,48 @@
 // Commit helpers for the bookmark sheet — pure functions with explicit deps
-// so the sheet container stays a thin layout shell.
-import { newId } from "@bookmark/schema/ids";
-import { events } from "@bookmark/schema/livestore/events";
-import type { NodeAspectValue } from "@bookmark/schema/livestore/tables";
-import { appendOrderKey } from "@bookmark/schema/order";
+// so the sheet container stays a thin layout shell. All writes go through
+// the schema's write builders via applyLibraryWrites.
+import { mintBookmarkTagId, newTagId, newNodeId } from "@bookmark/schema/ids";
+import type { NodeAspectValue } from "@bookmark/schema/schema";
+import {
+  bookmarkTagUpsert,
+  bookmarkUpsert,
+  bookmarkPatch,
+  nowIso,
+  tagUpsert,
+} from "@bookmark/schema/writes";
+import type { SchemaWrite } from "@bookmark/schema/writes";
 
-import type { useAppStore } from "../../../livestore/store";
+import { applyLibraryWrites } from "../../../evolu/apply";
+import type { AppEvolu } from "../../../evolu/store";
+import { asBookmarkTagId, asNodeId, asTagId } from "../../../lib/library";
 import { descendantIdsOf } from "../move-rules";
-
-export type SheetStore = ReturnType<typeof useAppStore>;
 
 export interface NodeRow {
   readonly aspect: string | null;
-  readonly createdAt: Date | null;
+  readonly createdAt: string | null;
   readonly id: string;
-  readonly kind: string;
   readonly parentId: string | null;
-  readonly sourceBrowser: string | null;
-  readonly sourceProfile: string | null;
   readonly title: string;
-  readonly url: string | null;
+  readonly url: string;
 }
 
 export interface TagNameRow {
-  readonly deletedAt: Date | null;
+  readonly deletedAt: string | null;
   readonly id: string;
-  readonly name: string;
+  readonly name: string | null;
 }
 
 export interface NodeTagRow {
-  readonly bookmarkTagsId: string;
-  readonly name: string;
-  readonly removedAt: Date | null;
-  readonly tagId: string;
+  readonly id: string;
+  readonly name: string | null;
+  readonly removedAt: string | null;
+  readonly tagId: string | null;
 }
 
 export interface TreeRow {
   readonly id: string;
-  readonly kind: string;
   readonly parentId: string | null;
-  readonly title: string;
+  readonly title: string | null;
 }
 
 export const isValidUrl = (value: string): boolean => {
@@ -60,23 +63,14 @@ export const displayUrlOf = (value: string): string => {
   }
 };
 
-export const savedLabelOf = (createdAt: Date | null): string => {
+export const savedLabelOf = (createdAt: string | null): string => {
   if (createdAt === null) {
     return "Saved just now";
   }
-  return `Saved ${createdAt.toLocaleDateString(undefined, {
+  return `Saved ${new Date(createdAt).toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
   })}`;
-};
-
-export const sourceLabelOf = (node: NodeRow): string => {
-  if (node.sourceBrowser === null) {
-    return "";
-  }
-  return node.sourceProfile === null
-    ? ` · ${node.sourceBrowser}`
-    : ` · ${node.sourceBrowser} — ${node.sourceProfile}`;
 };
 
 /** Title the fetched page metadata should supply, or null to keep the user's. */
@@ -95,8 +89,13 @@ export const autoTitleTarget = (args: {
   return args.fetched;
 };
 
+/**
+ * Toggle one tag on a node. The join id is deterministic
+ * (mintBookmarkTagId), so re-tagging resurrects (removedAt back to null)
+ * instead of duplicating the row.
+ */
 export const toggleTag = (
-  store: SheetStore,
+  evolu: AppEvolu,
   rows: readonly NodeTagRow[],
   nodeId: string,
   tagId: string
@@ -104,25 +103,18 @@ export const toggleTag = (
   const active = rows.find(
     (row) => row.tagId === tagId && row.removedAt === null
   );
-  const happenedAt = new Date();
-  if (active !== undefined) {
-    store.commit(
-      events.nodeUntagged({ bookmarkTagsId: active.bookmarkTagsId, happenedAt })
-    );
-    return;
-  }
-  const reused = rows.find(
-    (row) => row.tagId === tagId && row.removedAt !== null
-  );
-  store.commit(
-    events.nodeTagged({
-      // Reusing a removed join row's id resets removedAt (resurrect, not dupe).
-      bookmarkTagsId: reused?.bookmarkTagsId ?? newId("bt"),
-      happenedAt,
-      nodeId,
-      tagId,
-    })
-  );
+  const existing = rows.find((row) => row.tagId === tagId);
+  const joinId =
+    existing === undefined
+      ? mintBookmarkTagId(asNodeId(nodeId), asTagId(tagId))
+      : asBookmarkTagId(existing.id);
+  applyLibraryWrites(evolu, [
+    bookmarkTagUpsert(joinId, {
+      bookmarkId: asNodeId(nodeId),
+      removedAt: active === undefined ? null : nowIso(),
+      tagId: asTagId(tagId),
+    }),
+  ]);
 };
 
 export interface AddTagArgs {
@@ -135,7 +127,7 @@ export interface AddTagArgs {
   readonly onReset: () => void;
   readonly onToggle: (tagId: string) => void;
   readonly rawName: string;
-  readonly store: SheetStore;
+  readonly evolu: AppEvolu;
 }
 
 export const addTagByName = (args: AddTagArgs): void => {
@@ -144,7 +136,9 @@ export const addTagByName = (args: AddTagArgs): void => {
     return;
   }
   const lowered = trimmed.toLowerCase();
-  const clash = args.allNames.find((row) => row.name.toLowerCase() === lowered);
+  const clash = args.allNames.find(
+    (row) => (row.name ?? "").toLowerCase() === lowered
+  );
   if (clash !== undefined && clash.deletedAt !== null) {
     args.onError("Name is reserved by a deleted tag");
     return;
@@ -154,18 +148,17 @@ export const addTagByName = (args: AddTagArgs): void => {
     args.onReset();
     return;
   }
-  const happenedAt = new Date();
   if (clash === undefined) {
-    const tagId = newId("tag");
-    args.store.commit(
-      events.tagCreated({ happenedAt, name: trimmed, tagId }),
-      events.nodeTagged({
-        bookmarkTagsId: newId("bt"),
-        happenedAt,
-        nodeId: args.nodeId ?? "",
+    const tagId = newTagId();
+    const nodeId = asNodeId(args.nodeId ?? "");
+    applyLibraryWrites(args.evolu, [
+      tagUpsert(tagId, { name: trimmed }),
+      bookmarkTagUpsert(mintBookmarkTagId(nodeId, tagId), {
+        bookmarkId: nodeId,
+        removedAt: null,
         tagId,
-      })
-    );
+      }),
+    ]);
     args.onReset();
     return;
   }
@@ -176,63 +169,54 @@ export const addTagByName = (args: AddTagArgs): void => {
 export interface CommitAddArgs {
   readonly allNames: readonly TagNameRow[];
   readonly collectionId: string | null;
-  readonly siblingOrderKeys: readonly string[];
-  readonly clientId: string;
   readonly onClose: () => void;
   readonly pendingTags: readonly string[];
   readonly title: string;
   readonly url: string;
+  readonly evolu: AppEvolu;
 }
 
-export const commitAdd = (store: SheetStore, args: CommitAddArgs): void => {
+export const commitAdd = (args: CommitAddArgs): void => {
   const trimmedTitle = args.title.trim();
   const trimmedUrl = args.url.trim();
   if (trimmedTitle === "" || !isValidUrl(trimmedUrl)) {
     return;
   }
-  const addNodeId = newId("n");
-  const happenedAt = new Date();
-  const tagEvents = args.pendingTags.flatMap((name) => {
-    const clash = args.allNames.find(
-      (row) => row.name.toLowerCase() === name.toLowerCase()
-    );
-    if (clash !== undefined && clash.deletedAt === null) {
-      return [
-        events.nodeTagged({
-          bookmarkTagsId: newId("bt"),
-          happenedAt,
-          nodeId: addNodeId,
-          tagId: clash.id,
-        }),
-      ];
-    }
-    const tagId = newId("tag");
-    return [
-      events.tagCreated({ happenedAt, name, tagId }),
-      events.nodeTagged({
-        bookmarkTagsId: newId("bt"),
-        happenedAt,
-        nodeId: addNodeId,
-        tagId,
-      }),
-    ];
-  });
-  store.commit(
-    events.nodeUpserted({
-      externalId: null,
-      happenedAt,
-      kind: "bookmark",
-      nodeId: addNodeId,
-      orderKey: appendOrderKey(args.siblingOrderKeys),
-      originClientId: store.clientId,
-      parentId: args.collectionId,
-      sourceBrowser: null,
-      sourceProfile: null,
+  const addNodeId = newNodeId();
+  const writes: SchemaWrite[] = [
+    bookmarkUpsert(addNodeId, {
+      deletedAt: null,
+      parentId: args.collectionId === null ? null : asNodeId(args.collectionId),
       title: trimmedTitle,
       url: trimmedUrl,
     }),
-    ...tagEvents
-  );
+  ];
+  for (const name of args.pendingTags) {
+    const clash = args.allNames.find(
+      (row) => (row.name ?? "").toLowerCase() === name.toLowerCase()
+    );
+    if (clash !== undefined && clash.deletedAt === null) {
+      const clashTagId = asTagId(clash.id);
+      writes.push(
+        bookmarkTagUpsert(mintBookmarkTagId(addNodeId, clashTagId), {
+          bookmarkId: addNodeId,
+          removedAt: null,
+          tagId: clashTagId,
+        })
+      );
+      continue;
+    }
+    const tagId = newTagId();
+    writes.push(
+      tagUpsert(tagId, { name }),
+      bookmarkTagUpsert(mintBookmarkTagId(addNodeId, tagId), {
+        bookmarkId: addNodeId,
+        removedAt: null,
+        tagId,
+      })
+    );
+  }
+  applyLibraryWrites(args.evolu, writes);
   args.onClose();
 };
 
@@ -254,23 +238,18 @@ export const commitField = (args: {
     return;
   }
   const trimmedUrl = args.url.trim();
-  if (
-    trimmedTitle === args.node.title &&
-    trimmedUrl === (args.node.url ?? "")
-  ) {
+  if (trimmedTitle === args.node.title && trimmedUrl === args.node.url) {
     return;
   }
   args.onCommit({ nodeId: args.node.id, title: trimmedTitle, url: trimmedUrl });
 };
 
 export const commitAspect = (
-  store: SheetStore,
+  evolu: AppEvolu,
   nodeId: string,
   aspect: NodeAspectValue
 ): void => {
-  store.commit(
-    events.nodeAspectSet({ aspect, happenedAt: new Date(), nodeId })
-  );
+  applyLibraryWrites(evolu, [bookmarkPatch(asNodeId(nodeId), { aspect })]);
 };
 
 export const displayTagsOf = (args: {
@@ -281,7 +260,7 @@ export const displayTagsOf = (args: {
   if (args.edit) {
     return args.nodeTagRows
       .filter((row) => row.removedAt === null)
-      .map((row) => ({ label: row.name, tagId: row.tagId }));
+      .map((row) => ({ label: row.name ?? "", tagId: row.tagId }));
   }
   return args.pendingTags.map((name) => ({ label: name, tagId: null }));
 };

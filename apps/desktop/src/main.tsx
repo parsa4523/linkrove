@@ -1,10 +1,12 @@
-// Renderer entry: LiveStore registry + Suspense + error boundary around App.
-import { StoreRegistry, StoreRegistryProvider } from "@livestore/react";
+// Renderer entry: Evolu app provider + Suspense + error boundary around App.
+// EvoluAppProvider renders `withoutAppOwner` while the tab has no owner open
+// (a fresh device before createFirstAppOwner lands, or after a removal).
 import { StrictMode, Suspense, useState } from "react";
 import type { ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 
 import App from "./app";
+import { EvoluAppProvider, appPromise } from "./evolu/store";
 import { ErrorBoundary } from "./lib/error-boundary";
 
 import "@fontsource-variable/instrument-sans";
@@ -21,26 +23,30 @@ if (
   document.documentElement.classList.add("vibrancy");
 }
 
-const Root = ({ onReset }: { onReset: () => void }): ReactNode => {
-  const [storeRegistry] = useState(() => new StoreRegistry());
-  return (
-    <ErrorBoundary onReset={onReset}>
-      <StoreRegistryProvider storeRegistry={storeRegistry}>
-        <Suspense
-          fallback={
-            <div className="bg-canvas text-ink-faint flex h-screen items-center justify-center text-sm">
-              Loading store…
-            </div>
-          }
-        >
-          <App />
-        </Suspense>
-      </StoreRegistryProvider>
-    </ErrorBoundary>
-  );
-};
+const NoOwner = (): ReactNode => (
+  <div className="bg-canvas text-ink-faint flex h-screen flex-col items-center justify-center gap-2 text-sm">
+    <p>No library is open on this device.</p>
+    <p className="text-xs">Restart the app to create one.</p>
+  </div>
+);
 
-/** Remounts the whole tree (fresh StoreRegistry) after a local-store reset. */
+const Root = ({ onReset }: { onReset: () => void }): ReactNode => (
+  <ErrorBoundary onReset={onReset}>
+    <EvoluAppProvider value={appPromise} withoutAppOwner={<NoOwner />}>
+      <Suspense
+        fallback={
+          <div className="bg-canvas text-ink-faint flex h-screen items-center justify-center text-sm">
+            Loading store…
+          </div>
+        }
+      >
+        <App />
+      </Suspense>
+    </EvoluAppProvider>
+  </ErrorBoundary>
+);
+
+/** Remounts the whole tree after an error-boundary reset. */
 const RootSwitch = (): ReactNode => {
   const [sessionId, setSessionId] = useState(0);
   return (

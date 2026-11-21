@@ -1,10 +1,10 @@
+import type { SourceView } from "../../lib/library";
 // Sidebar: the design's left rail — drag strip (traffic lights), wordmark,
 // ⌘K search row, Library / Collections / Browsers / Tags sections and the sync +
 // user footer. 232px, transparent over the canvas.
 import { SearchGlyph } from "../bookmarks/glyphs";
 import type { TagRow } from "../tags/tag-cloud";
 import { TagCloud } from "../tags/tag-cloud";
-import type { BrowserSourceRow } from "./browser-section";
 import { BrowserSection } from "./browser-section";
 import type { SidebarCollection } from "./collection-section";
 import { CollectionSection } from "./collection-section";
@@ -28,7 +28,7 @@ interface SidebarProps {
   readonly onSelectCollection: (collectionId: string | null) => void;
   readonly onSelectTag: (tagId: string | null) => void;
   readonly onSelectView: (view: LibraryView) => void;
-  readonly sourceRows: readonly BrowserSourceRow[];
+  readonly sourceRows: readonly SourceView[];
   readonly tagRows: readonly TagRow[];
 }
 
