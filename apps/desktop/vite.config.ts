@@ -110,8 +110,8 @@ export default defineConfig(({ command }) => {
       },
     },
     // Evolu's workers come bundled inside its packages (@evolu/web), which the
-    // optimizeDeps excludes keep as real files; the LiveStore leader worker
-    // (which needed ESM workers for top-level await) is gone.
+    // optimizeDeps excludes keep as real files (they need ESM workers for
+    // top-level await).
     worker: { format: "es" },
   };
 });

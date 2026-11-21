@@ -1,5 +1,5 @@
-// UI-facing row shapes, reshaped from the LiveStore bridge to the Evolu
-// tables. Read-only contracts the renderer consumes via loadQuery/subscribe.
+// UI-facing row shapes over the Evolu tables. Read-only contracts the
+// renderer consumes via loadQuery/subscribe.
 
 import type { DateIso, SqliteBoolean } from "@evolu/common";
 

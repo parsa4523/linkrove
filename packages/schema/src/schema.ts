@@ -39,7 +39,7 @@ export const Name200NonEmpty = maxLength(200)(NonEmptyTrimmedString);
 export const TagName100NonEmpty = maxLength(100)(NonEmptyTrimmedString);
 
 // Per-bookmark cover crop; null = design default 4:4.8. Ingest upserts never
-// touch it (same app-local rule as the LiveStore materializer).
+// touch it (app-local concern; sync never overwrites it).
 export const NodeAspect = union("landscape", "portrait", "square");
 export type NodeAspectValue = typeof NodeAspect.Output;
 

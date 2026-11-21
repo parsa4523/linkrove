@@ -1,7 +1,7 @@
 import { sources as sourceQueries } from "@bookmark/schema/queries";
 // Sources panel: per-browser ingest source status rows and the extension
-// connection status. (Pairing-token rotation moved out with the renderer's
-// LiveStore era; main-process IPC keeps the channel until P5 cleans up.)
+// connection status. (Pairing-token rotation moved out of the renderer;
+// the main-process IPC channel stays for the extension gateway.)
 import { useEffect, useState } from "react";
 
 import { useQuery } from "../../evolu/store";
