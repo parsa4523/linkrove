@@ -15,7 +15,12 @@ import { pathToFileURL } from "node:url";
 
 import { RELAY_PORT } from "@bookmark/extension-protocol";
 import { installEvoluNodePolyfills } from "@bookmark/schema/polyfill";
-import type { CreateSqliteDriver, NativeSqlite } from "@evolu/common";
+import type {
+  CreateSqliteDriver,
+  NativeSqlite,
+  SqliteDriver,
+} from "@evolu/common";
+import { ok } from "@evolu/common";
 import { Context, Effect, Fiber, Layer } from "effect";
 
 import { Config } from "./config.ts";
@@ -69,6 +74,62 @@ interface StartArgs {
 }
 
 /**
+ * Evolu's relay init runs bare `create table` DDL on every start (no `if not
+ * exists` upstream), so a restart over its own existing db panics with
+ * "table … already exists". The relay is reconstructible but its queued mail
+ * is not regenerable by clients, so instead of wiping we suppress exactly that
+ * failure class: semantically the DDL becomes `if not exists`, first boots are
+ * untouched, and any other sqlite error still propagates.
+ */
+const isAlreadyExistsError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) {
+    return false;
+  }
+  const cause: unknown = error.cause;
+  const causeIsSqlite =
+    typeof cause === "object" &&
+    cause !== null &&
+    (cause as { type?: unknown }).type === "SqliteError";
+  return causeIsSqlite && error.message.endsWith(" already exists");
+};
+
+/**
+ * Wraps a SqliteDriver so a bare `create table` that hits an existing table
+ * resolves as done. The native addon type-tags its database/statement handles
+ * and asserts on `this`, so the tolerance MUST live here (plain JS objects)
+ * and never wrap the native handles themselves.
+ */
+const tolerateDriver = (driver: SqliteDriver): SqliteDriver => ({
+  ...driver,
+  exec: (query) => {
+    try {
+      return driver.exec(query);
+    } catch (error) {
+      if (isAlreadyExistsError(error)) {
+        return { changes: 0, rows: [] };
+      }
+      throw error;
+    }
+  },
+  prepare: (sql) => {
+    const statement = driver.prepare(sql);
+    return {
+      [Symbol.dispose]: statement[Symbol.dispose],
+      exec: (parameters) => {
+        try {
+          return statement.exec(parameters);
+        } catch (error) {
+          if (isAlreadyExistsError(error)) {
+            return { changes: 0, rows: [] };
+          }
+          throw error;
+        }
+      },
+    };
+  },
+});
+
+/**
  * Creates the relay resources (polyfill -> dynamic Evolu imports -> pinned
  * sqlite driver -> createRun -> createRelay). Throws on failure so the
  * supervised loop can retry.
@@ -97,14 +158,17 @@ const createRelayResources = async (
 
   let nativeSqlite: NativeSqlite | null = null;
   const createSqliteDriver: CreateSqliteDriver = (name, options) => {
-    const driver = createNativeSqliteDriver({
+    const driver: CreateSqliteDriver = createNativeSqliteDriver({
       databasePath: (databaseName) =>
         path.resolve(args.dbDir, `${databaseName}.db`),
       nativeSqlite: (nativeSqlite ??= loadNativeSqlite({
         rowPrototype: emptyPrototype,
       })),
     });
-    return driver(name, options);
+    return async (run) => {
+      const opened = await run.ok<SqliteDriver>(driver(name, options));
+      return ok(tolerateDriver(opened));
+    };
   };
 
   const run = createRun({ ...createRelayDeps(), createSqliteDriver });
