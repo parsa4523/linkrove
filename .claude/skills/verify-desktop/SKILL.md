@@ -16,7 +16,7 @@ cd apps/desktop && bun run smoke --keep
 ```
 
 - The script boots the app via `bun run dev` (vite-plugin-electron) with `REMOTE_DEBUGGING_PORT=9222`, then waits up to 90 s for the CDP page target titled `Bookmark`. Ready = the script prints `6/6 checks passed.` and `→ app left running with REMOTE_DEBUGGING_PORT=9222`.
-- From an empty data dir the dev renderer boots LiveStore in single-tab mode; first boot is slower but succeeds.
+- From an empty data dir the dev renderer boots the Evolu owner db fresh; first boot is slower but succeeds.
 - **Cold-boot race**: the first run after a `pkill -9` can report false failures ("app renders ✗", add-button errors) because the DOM is read while React is still suspending on store boot. If smoke fails right after a kill, re-run once before hunting regressions. If boot times out with "waiting for the app window", a stale instance holds the single-instance lock — see Cleanup.
 - Attach mode: if CDP `http://127.0.0.1:9222/json` already lists a page target titled `Bookmark`, smoke attaches to that instance instead of booting.
 - Root `bun run dev` (turbo) also exposes CDP when `REMOTE_DEBUGGING_PORT=9222` is set (turbo `passThroughEnv`) and additionally starts the extension dev Chrome on :9223. Root dev needs a TTY — run it inside tmux (`REMOTE_DEBUGGING_PORT=9222 bun run dev` in a tmux session); under nohup/tty-less shells it dies silently ~30 s after boot.
