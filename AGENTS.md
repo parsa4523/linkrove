@@ -2,7 +2,7 @@
 
 This file guides Claude Code (claude.ai/code) and other coding agents working in this repository. `CLAUDE.md` is a symlink to this file.
 
-Bookmark is a cross-browser bookmark sync app: an Electron desktop shell, a WXT browser extension (sensor + actuator), and a relay sync server — built on Effect 4 and LiveStore 0.5. Monorepo managed with Bun workspaces + Turborepo.
+Bookmark is a cross-browser bookmark sync app: an Electron desktop shell, a WXT browser extension (sensor + actuator), and a relay sync server — built on Effect 4 and Evolu 2 local-first sync. Monorepo managed with Bun workspaces + Turborepo.
 
 ## Commands
 
@@ -30,30 +30,34 @@ bun run fix                # ultracite fix (format + autofix)
 
 ## Architecture
 
-Data flows through two ingestion paths into one LiveStore store, then back out via an actuator path:
+Data flows through two ingestion paths into the renderer's Evolu owner db, then out via an actuator path and Evolu's own sync:
 
 ```
 Browser bookmark files ──(ingest-watch, parsers, treeDiff)──┐
-                                                            ├──> LiveStore store (renderer, OPFS)
+                                                            ├──> Evolu owner db (renderer, OPFS, encrypted)
 Extension sensor ──WS :49871──> ExtensionGateway ──IPC──────┤        │
-                                                            │        ▼ (actuator: diff store vs browser)
+                                                            │        ▼ (actuator: diff db vs browser)
 Extension actuator <──────WS :49871 (ActuatorBatch/OpAck)───┘   ActuatorBatch -> extension applies ops
 
-LiveStore store <──sync──> Evolu relay (embedded in Electron MAIN; encrypted blobs only; bound on all interfaces at :49872, tailnet-exposed; owner-gated via `bookmark:registerEvoluOwnerId`)
+Evolu owner db <──Evolu RBSR over WS──> embedded relay (Electron MAIN; ciphertext blobs only;
+bound on all interfaces at :49872, tailnet-exposed; owner-gated via `bookmark:registerEvoluOwnerId`)
 ```
 
-- **`apps/desktop`** — Electron app. Main process: ExtensionGateway (pairing, sensor fan-out to renderer, actuator fan-out back, replay buffer), ingest file-watchers. Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, theme) hosting the LiveStore store via a web worker. IPC contract: preload exposes `window.bookmark` (`bookmark:sourceSnapshot`, `bookmark:sensorBatch`, `bookmark:opAck`, `bookmark:extensionStatus` down; `sendSensorBatchAck`, `sendActuatorBatch`, `requestReingest`, `getConfig`, `rotatePairingToken` up).
+- **`apps/desktop`** — Electron app. Main process: ExtensionGateway (pairing, sensor fan-out to renderer, actuator fan-out back, replay buffer), ingest file-watchers, embedded Evolu relay, capture cache. Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, theme) over the Evolu owner db (`src/evolu/`). IPC contract: preload exposes `window.bookmark` (`bookmark:sourceSnapshot`, `bookmark:sensorBatch`, `bookmark:opAck`, `bookmark:extensionStatus` down; `sendSensorBatchAck`, `sendActuatorBatch`, `requestReingest`, `getConfig`, `registerEvoluOwnerId`, `rotatePairingToken` up).
 - **`apps/extension`** — WXT extension. Sensor watches browser bookmarks → `SensorBatch` frames; actuator applies `ActuatorBatch` ops from the app. Renderer-side echo suppression (store lives in the app).
-- **`packages/schema`** — Evolu schema (branch `evolu`): tables, queries, write builders, deterministic ids (`ids.ts`), Evolu node polyfills (`polyfill.ts`).
+- **`packages/schema`** — Evolu schema: tables, named queries, write builders, the `applyWrites` adapter, UI row shapes (`bridge.ts`), deterministic ids (`ids.ts`), Evolu node polyfills (`polyfill.ts`).
 - **`packages/extension-protocol`** — wire protocol v1 (Effect Schema tagged structs, JSON frames): SensorOp/ActuatorOp unions, `parseFrame`/`encodeFrame`, `contentHashKey`, ports 49871 (extension) / 49872 (relay), `SUPPRESSION_TTL_MS`.
-- **`packages/ingest`** — browser parsers (Chromium/Firefox/Safari), browser-source registry, and `treeDiff` (parsed vs canonical vs mappings vs ledger → LiveStore commits; must be idempotent — second run emits zero events).
+- **`packages/ingest`** — browser parsers (Chromium/Firefox/Safari), browser-source registry, and `treeDiff` (parsed vs canonical vs mappings vs ledger → Evolu change-sets applied with `applyWrites`; must be idempotent — second run emits zero changes).
 - **`packages/server-core`** — shared Effect layers/services: extension gateway, embedded Evolu relay (`evolu-relay.ts`), ingest-watch, config, sql (capture cache), logger.
 
 ### Key invariants
 
 - **Mapping-id namespaces must converge**: sensor-path diff uses `${browserClientId}:extension:` prefixes while snapshot path mints `${browser}:${profile}:` — the gateway links `browserClientId` → `(browser, profileAlias)` so one node isn't ingested twice (echo-ledger suppression via `contentHashKey` + TTL is the only other guard).
-- **`docs/implementation-notes.md` pins cross-package contracts** (protocol schemas, diff behavior, IPC channels, sync backend interface). Read it before changing any protocol/schema/sync surface, and update it when contracts change.
-- **Dependency discipline**: `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect`); `@livestore/*` pinned at `0.5.0`; never mix 0.4-era LiveStore packages. `@livestore/peer-deps` is intentionally skipped (duplicate-effect hazard); peers installed manually at root.
+- **treeDiff is twice-idempotent over change-sets**: running it again on the just-materialized state emits zero changes. Prove changes with `cd packages/ingest && bun run verify:treediff` (bounded-exhaustive, ~11.6k scenarios).
+- **Every Evolu query row is nullable** (remote patches materialize sparse rows) and carries the system columns `ownerId`/`isDeleted`. Narrow at one boundary: `apps/desktop/src/lib/library.ts`.
+- **The relay is reconstructible, not regenerable**: deleting `<userData>/evolu-relay.db` is safe (clients repopulate it from local dbs); its queued mail is not, so restart tolerance for Evolu's bare `CREATE TABLE` DDL lives in `evolu-relay.ts` (`tolerateDriver`), never a db wipe.
+- **`docs/implementation-notes.md` pins cross-package contracts** (protocol schemas, diff behavior, IPC channels, relay contract). Read it before changing any protocol/schema/sync surface, and update it when contracts change.
+- **Dependency discipline**: `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect`); the Evolu family (`@evolu/common`, `@evolu/react`, `@evolu/web`, `@evolu/nodejs`) moves together — check upstream peer ranges before bumping one.
 - **`postinstall` runs `scripts/fix-sqlite-abi.sh`** — keep it working when bumping Electron or better-sqlite3.
 
 ## Learning more about Effect
@@ -66,9 +70,9 @@ If you need to learn more about particular Effect apis and concepts that the gui
 
 Effect 4 idioms used throughout: `Effect.gen`, `Effect.fn('name')`, `Context.Service` for services, `Schema.TaggedError` for errors, `Layer.effect`/`Layer.succeed`, `Effect.catchTag`/`catchTags`.
 
-## LiveStore
+## Evolu
 
-This repository uses LiveStore 0.5.x (Effect 4 cohort). Vendored docs live in `docs/third-party/livestore/`; the shipped copy inside the installed package is authoritative (`node_modules/@livestore/livestore/docs`). Canonical examples: `node_modules/@livestore/common/src/__tests__/fixture.ts`. Devtools plugin is sponsor-gated — the app must work without it.
+This repository syncs with Evolu 2 (local-first, end-to-end encrypted). The shipped copy inside the installed package is authoritative: read `node_modules/@evolu/common/src/` (JSDoc is the API reference) and the local-first layer in `node_modules/@evolu/common/src/local-first/`. The relay contract lives in `packages/server-core/src/evolu-relay.ts`; the renderer bootstrap in `apps/desktop/src/evolu/store.ts`. `scripts/evolu-spike/REPORT.md` is the worked proof (relay + two-client sync + wipe recovery, search benchmarks, Electron gotchas). Measured facts that bit us once are pinned in `docs/implementation-notes.md` ("Evolu facts").
 
 ## Lint/quality rules enforced by Ultracite
 
