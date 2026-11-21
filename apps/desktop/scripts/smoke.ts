@@ -160,8 +160,21 @@ window.__smoke = {
     await new Promise((r) => setTimeout(r, 300));
     return { found: document.querySelector(".bshell") !== null };
   },
-  addDisabled: () => [...document.querySelectorAll(".bfoot button")]
-    .find((b) => b.textContent.includes("Add bookmark"))?.disabled ?? null,
+  addDisabled: async () => {
+    // Poll for the footer's mount (cold boots render it past a fixed 300ms
+    // mark); the disabled assertion itself stays strict.
+    const pollLimit = 30;
+    return await new Promise((resolve) => {
+      const tryFind = (tries) => {
+        const btn = [...document.querySelectorAll(".bfoot button")]
+          .find((b) => b.textContent.includes("Add bookmark"));
+        if (btn !== undefined) { resolve(btn.disabled); return; }
+        if (tries <= 0) { resolve(null); return; }
+        setTimeout(() => tryFind(tries - 1), 100);
+      };
+      tryFind(pollLimit);
+    });
+  },
   clickAdd: () => {
     const btn = [...document.querySelectorAll(".bfoot button")].find((b) => b.textContent.includes("Add bookmark"));
     if (btn && !btn.disabled) { btn.click(); return true; }
