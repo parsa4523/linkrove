@@ -17,6 +17,7 @@ import { fetchOembedThumbnail } from "./capture-fetch";
 import { COVER_BYTE_CAP, isFailureFresh } from "./capture-manager";
 import type { CaptureManager } from "./capture-manager";
 import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
+import type { ScreenshotResult } from "./screenshot";
 
 export interface ResolvedCover {
   readonly ref: string;
@@ -34,6 +35,9 @@ type CoverCandidate =
       readonly oembedUrl: string;
     }
   | {
+      readonly _tag: "screenshot";
+    }
+  | {
       readonly _tag: "url";
       readonly remoteUrl: string;
       readonly source: CoverSource;
@@ -45,6 +49,7 @@ export interface CoverResolverDeps {
   readonly metadata: (pageUrl: string) => Promise<PageMetadata | null>;
   readonly now: () => number;
   readonly run: <A>(effect: Effect.Effect<A, unknown>) => Promise<A>;
+  readonly screenshot: (pageUrl: string) => Promise<ScreenshotResult>;
   readonly store: CaptureStoreService;
 }
 
@@ -109,12 +114,16 @@ const candidatesFor = (pageUrl: string): CoverCandidate[] => {
   if (site.variant === "music" && site.oembedUrl !== null) {
     candidates.push({ _tag: "oembed", oembedUrl: site.oembedUrl });
   }
-  candidates.push({ _tag: "metadata" });
+  candidates.push(
+    { _tag: "metadata" },
+    // Last rung: no remote image candidate existed, so render the page itself.
+    { _tag: "screenshot" }
+  );
   return candidates;
 };
 
 export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
-  const { log, manager, metadata, now, run, store } = deps;
+  const { log, manager, metadata, now, run, screenshot, store } = deps;
 
   const captureAndPin = async (
     pageUrl: string,
@@ -150,6 +159,58 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
     return { ref, source };
   };
 
+  // Screenshot leg: store-first by page URL (a prior shot is already on
+  // disk), typed misses record a failure row, wins reuse the shared pin tail.
+  const tryScreenshot = async (
+    pageUrl: string
+  ): Promise<ResolvedCover | null> => {
+    const lookup = await run(store.get(pageUrl));
+    if (lookup?._tag === "captured") {
+      const parsed = parseCaptureRef(lookup.ref);
+      return parsed === null ? null : { ref: lookup.ref, source: "screenshot" };
+    }
+    if (lookup !== null && isFailureFresh(lookup, now())) {
+      return null;
+    }
+    const result = await screenshot(pageUrl);
+    if (result._tag === "ok") {
+      const ref = await run(
+        store.save({
+          bytes: result.bytes,
+          kind: "cover",
+          mime: result.mime,
+          nowMs: now(),
+          remoteUrl: pageUrl,
+        })
+      );
+      const parsed = parseCaptureRef(ref);
+      if (parsed === null) {
+        return null;
+      }
+      try {
+        await run(
+          store.putPageCover({
+            contentHash: parsed.hash,
+            nowMs: now(),
+            pageUrl,
+            remoteUrl: pageUrl,
+            source: "screenshot",
+          })
+        );
+      } catch (error) {
+        // The shot is saved; the offline-path row can retry next ask.
+        log(`page_cover write failed (${String(error)})`);
+      }
+      return { ref, source: "screenshot" };
+    }
+    await manager.fail({
+      kind: "cover",
+      reason: result._tag,
+      remoteUrl: pageUrl,
+    });
+    return null;
+  };
+
   const tryCandidate = async (
     pageUrl: string,
     candidate: CoverCandidate
@@ -172,6 +233,9 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
         return null;
       }
       return captureAndPin(pageUrl, thumbnail, "spotify");
+    }
+    if (candidate._tag === "screenshot") {
+      return tryScreenshot(pageUrl);
     }
     const meta = await metadata(pageUrl);
     const image = meta?.image ?? null;

@@ -41,6 +41,7 @@ import { makeCaptureManager } from "./capture-manager";
 import { registerCapturesIpc } from "./captures-ipc";
 import { makeCoverResolver, metadataForUrl } from "./cover-resolver";
 import { isWebUrl } from "./page-metadata";
+import { makeScreenshotter } from "./screenshot";
 
 const CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
@@ -235,6 +236,14 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
     semaphore: Semaphore.makeUnsafe(4),
     store: captureStore,
   });
+  const screenshotter = makeScreenshotter({
+    loadTimeoutMs: 20_000,
+    settleDelayMs: 1500,
+  });
+  // The hidden shot window outlives this closure; drop it with the app.
+  app.on("will-quit", () => {
+    screenshotter.close();
+  });
   const resolver = makeCoverResolver({
     log: (message) => {
       void runtime.runPromise(Effect.logWarning(message));
@@ -243,6 +252,7 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
     metadata: metadataForUrl(runtime, sql),
     now: Date.now,
     run: runtime.runPromise,
+    screenshot: screenshotter.screenshot,
     store: captureStore,
   });
   registerCapturesIpc({

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CaptureManager, CaptureRequest } from "./capture-manager";
 import { makeCoverResolver } from "./cover-resolver";
+import type { ScreenshotResult } from "./screenshot";
 
 const PAGE_URL = "https://example.com/watch?v=abc";
 const THUMB_URL = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
@@ -19,9 +20,16 @@ const OG_IMAGE_URL = "https://cdn.example.com/og.png";
 const COVER_REF = `capture://b/${"d".repeat(64)}.png`;
 const NOW = 1_700_000_000_000;
 
+const okShot = (): ScreenshotResult => ({
+  _tag: "ok",
+  bytes: new Uint8Array([1, 2, 3]),
+  mime: "image/jpeg",
+});
+
 const makeFakes = () => {
   const captures: CaptureRequest[] = [];
   const fails: { kind: string; reason: string; remoteUrl: string }[] = [];
+  const shots: string[] = [];
   const manager: CaptureManager = {
     capture: (request) => {
       captures.push(request);
@@ -32,7 +40,7 @@ const makeFakes = () => {
       return Promise.resolve();
     },
   };
-  return { captures, fails, manager };
+  return { captures, fails, manager, shots };
 };
 
 const makeFakeStore = () => {
@@ -72,7 +80,9 @@ const makeResolver = (
   store: CaptureStoreService,
   manager: CaptureManager,
   metadata: (pageUrl: string) => Promise<PageMetadata | null> = () =>
-    Promise.resolve(null)
+    Promise.resolve(null),
+  screenshot: (pageUrl: string) => Promise<ScreenshotResult> = () =>
+    Promise.resolve({ _tag: "unreachable" })
 ) =>
   makeCoverResolver({
     log: () => {},
@@ -80,6 +90,7 @@ const makeResolver = (
     metadata,
     now: () => NOW,
     run: Effect.runPromise,
+    screenshot,
     store,
   });
 
@@ -171,5 +182,100 @@ describe("makeCoverResolver", () => {
     const resolver = makeResolver(service, manager);
     const result = await resolver.resolveCover("https://plain.example.com/p");
     expect(result).toBeNull();
+  });
+
+  it("opengraph wins without calling the screenshot fn", async () => {
+    const PLAIN_URL = "https://plain.example.com/p";
+    const { manager, shots } = makeFakes();
+    const { pins, service } = makeFakeStore();
+    const resolver = makeResolver(
+      service,
+      manager,
+      () =>
+        Promise.resolve({
+          description: null,
+          image: OG_IMAGE_URL,
+          logo: null,
+          title: null,
+        }),
+      (pageUrl) => {
+        shots.push(pageUrl);
+        return Promise.resolve(okShot());
+      }
+    );
+    const result = await resolver.resolveCover(PLAIN_URL);
+    expect(result).toEqual({ ref: COVER_REF, source: "opengraph" });
+    expect(pins[0]?.source).toBe("opengraph");
+    expect(shots).toHaveLength(0);
+  });
+
+  it("falls back to the screenshot fn when no metadata image exists", async () => {
+    const PLAIN_URL = "https://plain.example.com/p";
+    const { captures, fails, manager, shots } = makeFakes();
+    const { pageCovers, pins, service } = makeFakeStore();
+    const resolver = makeResolver(
+      service,
+      manager,
+      () =>
+        Promise.resolve({
+          description: null,
+          image: null,
+          logo: null,
+          title: null,
+        }),
+      (pageUrl) => {
+        shots.push(pageUrl);
+        return Promise.resolve(okShot());
+      }
+    );
+    const result = await resolver.resolveCover(PLAIN_URL);
+    expect(result).toEqual({ ref: COVER_REF, source: "screenshot" });
+    expect(captures).toHaveLength(0);
+    expect(fails).toHaveLength(0);
+    expect(pins[0]).toEqual({
+      contentHash: "d".repeat(64),
+      pageUrl: PLAIN_URL,
+      remoteUrl: PLAIN_URL,
+      source: "screenshot",
+    });
+    expect(pageCovers.get(PLAIN_URL)?.source).toBe("screenshot");
+  });
+
+  it("a fresh screenshot failure row suppresses the leg", async () => {
+    const PLAIN_URL = "https://plain.example.com/p";
+    const { manager, shots } = makeFakes();
+    const { rows, service } = makeFakeStore();
+    rows.set(PLAIN_URL, { _tag: "failed", failedAt: NOW, reason: "timeout" });
+    const resolver = makeResolver(
+      service,
+      manager,
+      () => Promise.resolve(null),
+      (pageUrl) => {
+        shots.push(pageUrl);
+        return Promise.resolve(okShot());
+      }
+    );
+    const result = await resolver.resolveCover(PLAIN_URL);
+    expect(result).toBeNull();
+    expect(shots).toHaveLength(0);
+  });
+
+  it("a stored capture for the page url is served without reshooting", async () => {
+    const PLAIN_URL = "https://plain.example.com/p";
+    const { manager, shots } = makeFakes();
+    const { rows, service } = makeFakeStore();
+    rows.set(PLAIN_URL, { _tag: "captured", ref: COVER_REF });
+    const resolver = makeResolver(
+      service,
+      manager,
+      () => Promise.resolve(null),
+      (pageUrl) => {
+        shots.push(pageUrl);
+        return Promise.resolve(okShot());
+      }
+    );
+    const result = await resolver.resolveCover(PLAIN_URL);
+    expect(result).toEqual({ ref: COVER_REF, source: "screenshot" });
+    expect(shots).toHaveLength(0);
   });
 });
