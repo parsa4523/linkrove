@@ -8,6 +8,7 @@ import {
   maxLength,
   NonEmptyTrimmedString,
   NonEmptyTrimmedString1000,
+  NonNegativeInt,
   nullOr,
   SqliteBoolean,
   String,
@@ -38,8 +39,8 @@ export const Url2000NonEmpty = maxLength(2000)(NonEmptyTrimmedString);
 export const Name200NonEmpty = maxLength(200)(NonEmptyTrimmedString);
 export const TagName100NonEmpty = maxLength(100)(NonEmptyTrimmedString);
 
-// Per-bookmark cover crop; null = design default 4:4.8. Ingest upserts never
-// touch it (app-local concern; sync never overwrites it).
+// Per-bookmark cover crop; null = dynamic (cover-native ratio, clamped).
+// Ingest upserts never touch it (app-local concern; sync never overwrites it).
 export const NodeAspect = union("landscape", "portrait", "square");
 export type NodeAspectValue = typeof NodeAspect.Output;
 
@@ -62,6 +63,8 @@ export const bookmarkSchema = {
   },
   bookmark: {
     aspect: nullOr(NodeAspect),
+    coverHeight: nullOr(NonNegativeInt),
+    coverWidth: nullOr(NonNegativeInt),
     deletedAt: nullOr(DateIso),
     description: nullOr(Text2000),
     externalId: nullOr(Text1000),

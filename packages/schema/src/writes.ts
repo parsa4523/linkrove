@@ -6,7 +6,7 @@
 // strip undefined keys (absent = column untouched; per-column HLC stamps
 // merge, matching the old upsert-by-id materializers).
 
-import { NonEmptyTrimmedString1000 } from "@evolu/common";
+import { NonEmptyTrimmedString1000, NonNegativeInt } from "@evolu/common";
 import type { DateIso, MutationValues, StandardSchemaV1 } from "@evolu/common";
 
 import type {
@@ -102,8 +102,20 @@ const optText = <TOut extends string>(
   return type.orThrow(value);
 };
 
+// Same contract as optText for the branded NonNegativeInt columns.
+const optNonNegativeInt = (
+  value: number | null | undefined
+): NonNegativeInt | null | undefined => {
+  if (value === null || value === undefined) {
+    return value;
+  }
+  return NonNegativeInt.orThrow(value);
+};
+
 export interface BookmarkUpsertInput {
-  readonly aspect?: NodeAspectValue;
+  readonly aspect?: NodeAspectValue | null;
+  readonly coverHeight?: number | null;
+  readonly coverWidth?: number | null;
   readonly deletedAt?: DateIso | null;
   readonly description?: string | null;
   readonly externalId?: string | null;
@@ -127,6 +139,8 @@ export const bookmarkUpsert = (
   table: "bookmark",
   values: stripUndefined({
     aspect: input.aspect,
+    coverHeight: optNonNegativeInt(input.coverHeight),
+    coverWidth: optNonNegativeInt(input.coverWidth),
     deletedAt: input.deletedAt,
     description: optText(Text2000, input.description),
     externalId: optText(Text1000, input.externalId),
@@ -287,11 +301,14 @@ export const uiPrefUpsert = (
 
 /** Patch of one bookmark row; an update write, so a missing row changes
  * nothing. Carries trash ({deletedAt}), restore ({deletedAt: null}),
- * favorite, aspect, rename (url brings urlNormalized), and move. */
+ * favorite, aspect (null = dynamic), cover dims, rename (url brings
+ * urlNormalized), and move. */
 export const bookmarkPatch = (
   id: NodeId,
   patch: {
-    readonly aspect?: NodeAspectValue;
+    readonly aspect?: NodeAspectValue | null;
+    readonly coverHeight?: number | null;
+    readonly coverWidth?: number | null;
     readonly deletedAt?: DateIso | null;
     readonly description?: string | null;
     readonly favoritedAt?: DateIso | null;
@@ -305,6 +322,8 @@ export const bookmarkPatch = (
   table: "bookmark",
   values: stripUndefined({
     aspect: patch.aspect,
+    coverHeight: optNonNegativeInt(patch.coverHeight),
+    coverWidth: optNonNegativeInt(patch.coverWidth),
     deletedAt: patch.deletedAt,
     description: optText(Text2000, patch.description),
     favoritedAt: patch.favoritedAt,

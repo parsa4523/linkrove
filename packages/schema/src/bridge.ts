@@ -8,6 +8,8 @@ import type { NodeAspectValue } from "./schema.ts";
 
 export interface BookmarkRow {
   readonly aspect: NodeAspectValue | null;
+  readonly coverHeight: number | null;
+  readonly coverWidth: number | null;
   readonly createdAt: DateIso;
   readonly deletedAt: DateIso | null;
   readonly description: string | null;
