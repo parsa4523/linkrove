@@ -22,7 +22,7 @@ export const ASPECT_CSS: Readonly<Record<NodeAspectValue, string>> = {
   square: "1 / 1",
 };
 
-export const DEFAULT_COVER_RATIO = "4 / 4.8";
+export const DEFAULT_COVER_RATIO = "1200 / 630";
 
 interface MarkBounds {
   readonly height: number;
