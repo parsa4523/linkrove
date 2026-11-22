@@ -15,6 +15,8 @@ interface SheetFieldsProps {
   readonly onUrlCommit: () => void;
   readonly onUrlFocus: (focused: boolean) => void;
   readonly title: string;
+  /** URL non-empty but unparseable — explains the disabled Add button. */
+  readonly urlInvalid: boolean;
   readonly url: string;
 }
 
@@ -37,13 +39,20 @@ export const SheetFields = ({
   onUrlCommit,
   onUrlFocus,
   title,
+  urlInvalid,
   url,
 }: SheetFieldsProps) => {
+  const urlHint = urlInvalid ? (
+    <p className="text-danger text-[11px] leading-none" role="alert">
+      Enter a valid link
+    </p>
+  ) : null;
   if (isEdit) {
     return (
       <>
         <FieldRow first label="Title">
           <TextField
+            autoFocus
             onBlur={onTitleCommit}
             onChange={onTitleChange}
             onKeyDown={commitOnEnter}
@@ -58,6 +67,7 @@ export const SheetFields = ({
             type="url"
             value={url}
           />
+          {urlHint}
         </FieldRow>
       </>
     );
@@ -77,6 +87,7 @@ export const SheetFields = ({
           type="url"
           value={url}
         />
+        {urlHint}
       </FieldRow>
       <FieldRow label="Title">
         <TextField onChange={onTitleChange} value={title} />

@@ -11,17 +11,23 @@
   --color-surface: #ffffff;
   --color-surface-muted: #e9ebef;
   --color-ink: #17191d;
-  --color-ink-faint: #949ba6;
+  --color-ink-faint: #6b7280;
   --color-ink-soft: #565b66;
   --color-line: #e3e6eb;
   --color-accent: #0a84ff;
   --color-accent-soft: #e5f0ff;
+  --color-accent-deep: #0062cc;
   --color-fresh: #30d158;
   --color-danger: #ff3b30;
+  --color-warn: #ff9f0a;
+  --color-on-accent: #ffffff;
+  /* Decorative-only soft gray for status dots (kept soft on purpose; the
+   * text-grade faint grays above are too dark at 6-7px dot sizes). */
+  --color-dot: #949ba6;
   --color-scrim: rgb(15 17 21 / 0.55);
   --color-sunk: #e9ebef;
   --color-ink-2: #565b66;
-  --color-ink-3: #949ba6;
+  --color-ink-3: #6b7280;
   --color-tone-1: #0a84ff;
   --color-tone-2: #64d2ff;
   --color-tone-3: #ffd60a;
@@ -64,13 +70,16 @@
   --color-surface: #17191d;
   --color-surface-muted: #26282d;
   --color-ink: #f2f3f5;
-  --color-ink-faint: #6d737b;
+  --color-ink-faint: #8b929c;
   --color-ink-soft: #a9aeb7;
   --color-line: #2a2d33;
   --color-accent-soft: #17293e;
+  --color-accent-deep: #4da3ff;
   --color-sunk: #26282d;
   --color-ink-2: #a9aeb7;
-  --color-ink-3: #6d737b;
+  --color-ink-3: #8b929c;
+  --color-on-accent: #0b1c30;
+  --color-dot: #6d737b;
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.45);
   --shadow-float:
     0 4px 12px rgb(0 0 0 / 0.45), 0 16px 40px -12px rgb(0 0 0 / 0.7);
@@ -87,6 +96,12 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
+  }
+  /* One vocabulary for keyboard focus app-wide; per-component rules only
+   * survive where they intentionally differ (e.g. .tfield's inset ring). */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
   /* macOS vibrancy (lifecycle.ts): the native blur is the backdrop, so the
    * page must not paint canvas over it — class set in main.tsx. */
@@ -132,6 +147,27 @@ html.vibrancy main {
 }
 .wall-slot.slot-hidden {
   opacity: 0;
+}
+
+/* Status-dot pulse — used by sidebar/browser live dots (class only; the dot's
+ * color comes from its own bg-* utility). Defined only when motion is welcome;
+ * under prefers-reduced-motion: reduce the global kill-switch below would
+ * neuter it anyway, but gating here keeps the element fully static. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes dot-pulse {
+    0%,
+    100% {
+      opacity: 1;
+      scale: 1;
+    }
+    50% {
+      opacity: 0.55;
+      scale: 1.25;
+    }
+  }
+  .dot-pulse {
+    animation: dot-pulse 2s ease-in-out infinite;
+  }
 }
 
 /* Complements MotionConfig reducedMotion="user" by zeroing the CSS-owned
@@ -187,11 +223,11 @@ html.vibrancy main {
 .btn[data-variant="accent"] {
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--color-accent) 74%, #fff) 0%,
-    var(--color-accent) 52%,
-    color-mix(in srgb, var(--color-accent) 86%, #000) 100%
+    color-mix(in srgb, var(--color-accent-deep) 90%, #fff) 0%,
+    var(--color-accent-deep) 52%,
+    color-mix(in srgb, var(--color-accent-deep) 86%, #000) 100%
   );
-  color: #fff;
+  color: var(--color-on-accent);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
 }
 .btn[data-variant="soft"] {
@@ -203,7 +239,7 @@ html.vibrancy main {
 }
 .btn[data-variant="ghost"] {
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-accent-deep);
   padding: 7px 12px;
   box-shadow: none;
 }
@@ -223,10 +259,12 @@ html.vibrancy main {
   filter: brightness(1.06);
 }
 .btn[data-variant="ghost"]:hover {
+  /* Darken toward ink, not toward accent — the ghost text is now the deep
+   * accent, so tinting the bg toward accent would erode its contrast. */
   background: color-mix(
     in srgb,
-    var(--color-accent-soft) 80%,
-    var(--color-accent)
+    var(--color-accent-soft) 88%,
+    var(--color-ink)
   );
 }
 .btn[data-variant="soft"]:hover {
@@ -243,10 +281,6 @@ html.vibrancy main {
   cursor: default;
   pointer-events: none;
 }
-.btn:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
 .btn[data-size="sm"] {
   padding: 7px 13px;
   font-size: var(--text-xs);
@@ -254,12 +288,12 @@ html.vibrancy main {
 .btn[data-size="lg"] {
   height: 36px;
   padding: 0 16px;
-  font: 600 13.5px/1 var(--font-sans);
+  font: 600 var(--text-sm) / 1 var(--font-sans);
 }
 .btn[data-size="xl"] {
   height: 48px;
   width: 100%;
-  font: 600 14.5px/1 var(--font-sans);
+  font: 600 var(--text-md) / 1 var(--font-sans);
   border-radius: 12px;
 }
 
@@ -305,12 +339,12 @@ html.vibrancy main {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--color-ink-3);
+  background: var(--color-dot);
   flex: none;
 }
 .tc[data-variant="active"] {
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-accent-deep);
 }
 .tc[data-variant="active"] .tc-dot {
   background: var(--color-accent);
@@ -322,10 +356,6 @@ html.vibrancy main {
 }
 .tc[data-variant="add"] .tc-dot {
   display: none;
-}
-.tc:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
 }
 
 /* AspectRatioPicker — Bencho segmented control. 18px glyphs need 40px tabs. */
@@ -378,10 +408,6 @@ html.vibrancy main {
 }
 .asp-tab:active {
   scale: 0.96;
-}
-.asp-tab:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
 }
 .asp-tab svg {
   width: 18px;
@@ -468,10 +494,6 @@ html.vibrancy main {
   border-top: 1px solid var(--color-line);
   padding-top: var(--spacing-3);
 }
-.bicon:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
 .meta {
   margin-top: var(--spacing-4);
   font: 400 var(--text-xs) / 1 var(--font-sans);
@@ -483,7 +505,7 @@ html.vibrancy main {
   gap: 5px;
   margin-top: var(--spacing-2);
   background: var(--color-accent-soft);
-  color: var(--color-accent);
+  color: var(--color-accent-deep);
   border-radius: var(--radius-pill);
   padding: 4px 10px;
   font: 500 var(--text-xs) / 1 var(--font-sans);
@@ -561,6 +583,24 @@ html.vibrancy main {
   object-fit: cover;
   display: block;
 }
+/* No-media state: a compact strip instead of the tall empty slab. Reuses the
+ * .ehint type treatment (xs, ink-3). */
+.umedia-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-2);
+  height: 96px;
+  background: var(--color-sunk);
+  color: var(--color-ink-3);
+  font: 400 var(--text-xs) / 1.5 var(--font-sans);
+}
+.umedia-empty svg {
+  width: 20px;
+  height: 20px;
+  opacity: 0.85;
+}
 .upv[data-variant="loading"] .umedia::after {
   content: "";
   position: absolute;
@@ -615,10 +655,6 @@ html.vibrancy main {
   flex: none;
   color: var(--color-ink-3);
 }
-.cpick:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
 
 /*
  * ⌘K palette — Doop port (PaletteRow, PaletteCmd + the palette card from the
@@ -641,9 +677,15 @@ html.vibrancy main {
   border: 0;
   border-bottom: 1px solid var(--color-line);
   background: none;
-  padding: 14px;
+  padding: 14px 16px;
   font: 400 var(--text-sm) / 1.4 var(--font-sans);
   color: var(--color-ink);
+}
+/* Intentional deviation from the global ring: the input's focus indicator is
+ * an accent underline (inset, so no layout shift), not a box outline. */
+.palette [cmdk-input]:focus-visible {
+  border-bottom-color: var(--color-accent);
+  box-shadow: inset 0 -2px var(--color-accent);
   outline: none;
 }
 .palette [cmdk-input]::placeholder {
@@ -653,7 +695,7 @@ html.vibrancy main {
   padding: 6px;
 }
 .palette [cmdk-group-heading] {
-  font: 600 10px/1 var(--font-sans);
+  font: 600 var(--text-xs) / 1 var(--font-sans);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-ink-3);
@@ -670,14 +712,14 @@ html.vibrancy main {
   display: flex;
   align-items: baseline;
   gap: 16px;
-  padding: 8px 12px;
+  padding: 8px 10px;
   border-radius: 12px;
   font: 400 var(--text-sm) / 1.3 var(--font-sans);
   color: var(--color-ink-2);
   cursor: pointer;
 }
 .p-row:hover {
-  background: rgb(233 235 239 / 0.6);
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
 }
 .p-row .p-t {
   white-space: nowrap;
@@ -706,14 +748,14 @@ html.vibrancy main {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 8px 12px;
+  padding: 8px 10px;
   border-radius: 12px;
   font: 400 var(--text-sm) / 1.3 var(--font-sans);
   color: var(--color-ink-2);
   cursor: pointer;
 }
 .pcmd:hover {
-  background: rgb(233 235 239 / 0.6);
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
 }
 .pcmd[data-selected="true"] {
   background: var(--color-sunk);
@@ -759,7 +801,7 @@ html.vibrancy main {
   height: 26px;
 }
 .etile .etitle {
-  font: 600 var(--text-sm) / 1.2 var(--font-sans);
+  font: 600 var(--text-md) / 1.2 var(--font-sans);
   color: var(--color-ink);
 }
 .etile .ehint {
@@ -767,16 +809,24 @@ html.vibrancy main {
   color: var(--color-ink-3);
   max-width: 250px;
 }
+/* Rebuilt on the .btn accent styling (scaled to sm) — same fill, text color
+ * and hover behavior as the Button component; no one-off glow. */
 .etile .eact {
   margin-top: var(--spacing-2);
   border: 0;
-  background: var(--color-accent);
-  color: var(--color-surface);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-accent-deep) 90%, #fff) 0%,
+    var(--color-accent-deep) 52%,
+    color-mix(in srgb, var(--color-accent-deep) 86%, #000) 100%
+  );
+  color: var(--color-on-accent);
   border-radius: var(--radius-pill);
-  padding: 7px 14px;
+  padding: 7px 13px;
   font: 500 var(--text-xs) / 1 var(--font-sans);
   cursor: pointer;
-  box-shadow: 0 4px 14px rgb(10 132 255 / 0.3);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.22);
+  transition: filter 0.12s ease;
 }
 .etile .eact:hover {
   filter: brightness(1.06);
@@ -801,7 +851,7 @@ html.vibrancy main {
   background: var(--color-fresh);
 }
 .strow[data-dot="idle"] .stdot {
-  background: var(--color-ink-3);
+  background: var(--color-dot);
 }
 .strow[data-dot="none"] .stdot {
   display: none;

@@ -9,7 +9,7 @@ import {
   tags as tagQueries,
 } from "@bookmark/schema/queries";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useEvolu, useQuery } from "../../evolu/store";
@@ -142,6 +142,17 @@ export const SheetBody = ({
   const [url, setUrl] = useState(node?.url ?? "");
   const [autoTitle, setAutoTitle] = useState(false);
   const [urlFocused, setUrlFocused] = useState(false);
+  // "Copy link" flips to "Copied" briefly so the action isn't silent.
+  const [copied, setCopied] = useState(false);
+  const copiedTimerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    },
+    []
+  );
 
   const allNames = useQuery(tagQueries.allNames());
   const nodeTagRows = useQuery(tagQueries.forNode(asNodeId(node?.id ?? "")));
@@ -200,6 +211,7 @@ export const SheetBody = ({
     <>
       <motion.div
         animate={{ opacity: 1 }}
+        aria-hidden
         className="app-no-drag fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]"
         exit={{ opacity: 0 }}
         initial={{ opacity: 0 }}
@@ -230,8 +242,16 @@ export const SheetBody = ({
               }
             }}
             onClose={onClose}
+            copyLabel={copied ? "Copied" : undefined}
             onCopy={() => {
               void navigator.clipboard.writeText(url.trim());
+              setCopied(true);
+              if (copiedTimerRef.current !== null) {
+                window.clearTimeout(copiedTimerRef.current);
+              }
+              copiedTimerRef.current = window.setTimeout(() => {
+                setCopied(false);
+              }, 1500);
             }}
             onOpen={() => {
               const target = url.trim();
@@ -264,6 +284,7 @@ export const SheetBody = ({
           onUrlFocus={setUrlFocused}
           title={title}
           url={url}
+          urlInvalid={url.trim() !== "" && !isValidUrl(url.trim())}
         />
         <FieldRow label="Collection">
           <CollectionField

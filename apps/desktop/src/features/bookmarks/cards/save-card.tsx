@@ -197,17 +197,15 @@ export const SaveCard = ({
     <>
       {cover === null ? (
         // Plain card (design variant="plain"): text-only, ink on surface.
-        <div className="flex h-full min-h-28 flex-col p-3.5">
+        <div className="flex h-full flex-col p-3.5">
           <div className="text-ink-faint flex items-center gap-1.5 text-[11px] font-medium">
             <Favicon host={siteDomain} title={row.title} />
             <span className="truncate">{siteBrand ?? siteDomain}</span>
           </div>
-          <p className="font-display text-[13px]/1.35 text-ink mt-2 line-clamp-3 font-semibold tracking-[-0.01em]">
+          <p className="font-display text-ink mt-2 line-clamp-2 text-[15px] leading-[1.3] font-semibold tracking-[-0.01em]">
             {titleDisplayOf(row.title)}
           </p>
-          <div className="mt-auto pt-2">
-            <CardMeta label={meta} tone={toneColor} />
-          </div>
+          <CardMeta label={meta} tone={toneColor} />
         </div>
       ) : (
         // Photo card: cover + overlay body on the design's bottom gradient.
@@ -240,7 +238,7 @@ export const SaveCard = ({
               <Favicon host={siteDomain} title={row.title} />
               <span className="truncate">{siteBrand ?? siteDomain}</span>
             </span>
-            <p className="font-display text-[13px]/1.35 relative line-clamp-2 font-semibold tracking-[-0.01em] text-white">
+            <p className="font-display relative line-clamp-2 text-[15px] leading-[1.3] font-semibold tracking-[-0.01em] text-white">
               {titleDisplayOf(row.title)}
             </p>
             <p className="relative mt-2 flex items-center gap-1.5 text-[11px] leading-none text-white/75">

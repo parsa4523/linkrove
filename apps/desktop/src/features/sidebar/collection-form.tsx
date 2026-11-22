@@ -64,6 +64,10 @@ export const CollectionForm = ({
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
+            // This input owns the key: keep the sheet/palette handlers from
+            // also reacting to it.
+            event.preventDefault();
+            event.stopPropagation();
             onCancel();
           }
         }}

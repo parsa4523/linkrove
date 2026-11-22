@@ -74,7 +74,7 @@ const StatusDot = ({ live }: { readonly live: boolean }) => (
   <span
     className={`size-[7px] shrink-0 rounded-full ${
       live
-        ? "bg-fresh dot-pulse"
+        ? "dot-pulse bg-[var(--color-fresh)]"
         : "border-ink-faint border-[1.5px] bg-transparent"
     }`}
   />
@@ -88,7 +88,7 @@ interface BrowserRowProps {
 }
 
 const BrowserRow = ({ icon, live, name, when }: BrowserRowProps) => (
-  <div className="text-ink-2 rounded-row flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] font-medium">
+  <div className="text-ink-2 rounded-row flex items-center gap-2 px-2.5 py-1.5 text-[13px] font-medium">
     <BrandIcon src={icon} />
     <span className="min-w-0 flex-1 truncate">{name}</span>
     <span className="text-ink-faint text-[10.5px] font-medium">{when}</span>

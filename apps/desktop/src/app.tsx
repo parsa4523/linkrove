@@ -35,6 +35,7 @@ import { sortRows } from "./features/bookmarks/sort-rows";
 import type { SortMode } from "./features/bookmarks/sort-rows";
 import { Toolbar } from "./features/bookmarks/toolbar";
 import { CommandPalette } from "./features/command/command-palette";
+import type { PaletteEntry } from "./features/command/command-palette";
 import { AppearancePanel } from "./features/settings/appearance-panel";
 import { SourcesPanel } from "./features/settings/sources-panel";
 import { SyncPanel } from "./features/settings/sync-panel";
@@ -181,13 +182,21 @@ export default function App() {
   const [libraryView, setLibraryView] = useState<LibraryView>("all");
   const [mainView, setMainView] = useState<MainView>("bookmarks");
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // Set right after ⇧⌘N / palette "New collection": the sidebar opens the
+  // inline rename form for that collection once it renders.
+  const [pendingRenameId, setPendingRenameId] = useState<string | null>(null);
+  const [rootCreateOpen, setRootCreateOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
+  const [syncingToBrowsers, setSyncingToBrowsers] = useState(false);
   const collectionRows = useQuery(
     bookmarkQueries.inCollection(asNodeId(currentCollectionId ?? ""))
   );
   const tagFlatRows = useQuery(
     bookmarkQueries.inTag(asTagId(activeTagId ?? ""))
   );
+  // Unsorted view: live bookmarks with no parent (the inCollection(null)
+  // branch) — also the sidebar row's count.
+  const unsortedRows = useQuery(bookmarkQueries.inCollection(null));
   useTheme();
 
   const prefs = prefsOf(prefsRow);
@@ -325,9 +334,17 @@ export default function App() {
   };
 
   /** Full push pass: creates for unmapped, updates/moves for divergence. */
-  const reconcileAll = (): void => {
-    for (const target of actuatorTargets) {
-      void reconcileBrowsers(evolu, target);
+  const reconcileAll = async (): Promise<void> => {
+    setSyncingToBrowsers(true);
+    try {
+      const pushes = actuatorTargets.map((target) =>
+        reconcileBrowsers(evolu, target)
+      );
+      await Promise.all(pushes);
+    } catch {
+      // Push failures surface through the actuator's own logging.
+    } finally {
+      setSyncingToBrowsers(false);
     }
   };
 
@@ -360,6 +377,23 @@ export default function App() {
       }),
     ]);
     pushToTargets([nodeId]);
+  };
+
+  // Keyboard/palette creation mints a real row immediately, then hands the id
+  // to the sidebar so its inline rename form takes over — unnamed duplicates
+  // never accumulate.
+  const createCollectionThenRename = (): void => {
+    const nodeId = newNodeId();
+    applyLibraryWrites(evolu, [
+      collectionUpsert(nodeId, {
+        deletedAt: null,
+        name: "New collection",
+        parentId: null,
+      }),
+    ]);
+    pushToTargets([nodeId]);
+    setMainView("bookmarks");
+    setPendingRenameId(nodeId);
   };
 
   // A parentId patch never un-trashes (unlike the old nodeMoved), so trashed
@@ -462,6 +496,23 @@ export default function App() {
     setLibraryView("all");
     setMainView("bookmarks");
   };
+
+  // Palette ⌘↵ reveal: navigate to the bookmark's containing collection (or
+  // All bookmarks when unfiled) and open its edit sheet. The palette closes
+  // itself on select.
+  const revealBookmark = (entry: PaletteEntry): void => {
+    const row = allBookmarkRows.find((candidate) => candidate.id === entry.id);
+    const parentId = row?.parentId ?? null;
+    if (parentId !== null && collectionTitles.has(parentId)) {
+      setCurrentCollectionId(parentId);
+    } else {
+      setCurrentCollectionId(null);
+    }
+    setLibraryView("all");
+    setActiveTagId(null);
+    setMainView("bookmarks");
+    setSheet({ mode: "edit", nodeId: entry.id });
+  };
   const selectTag = (tagId: string | null): void => {
     setActiveTagId(tagId);
     setLibraryView("all");
@@ -475,7 +526,8 @@ export default function App() {
   };
 
   // View row selection: archive = trashed everywhere; favorites = flat;
-  // tag = flat tag filter; collection = children; all = every live bookmark.
+  // unsorted = parentId-null; tag = flat tag filter; collection = children;
+  // all = every live bookmark.
   const rawRows: readonly CardRow[] = (() => {
     if (libraryView === "archive") {
       return allBookmarkRows
@@ -484,6 +536,9 @@ export default function App() {
     }
     if (libraryView === "favorites") {
       return favoriteRows.map(toCardRow);
+    }
+    if (libraryView === "unsorted") {
+      return unsortedRows.map(toCardRow);
     }
     if (activeTagId !== null) {
       return tagFlatRows.map(toCardRow);
@@ -499,6 +554,7 @@ export default function App() {
     favorited: countsRow?.favorited ?? 0,
     live: countsRow?.live ?? 0,
     trashed: countsRow?.trashed ?? 0,
+    unsorted: unsortedRows.length,
   };
   const title = (() => {
     if (libraryView === "archive") {
@@ -506,6 +562,9 @@ export default function App() {
     }
     if (libraryView === "favorites") {
       return "Favorites";
+    }
+    if (libraryView === "unsorted") {
+      return "Unsorted";
     }
     if (currentCollectionId !== null) {
       return collectionNameOf(currentCollectionId);
@@ -529,6 +588,15 @@ export default function App() {
           glyph={<StarGlyph />}
           hint="Star a bookmark to pin it here."
           title="No favorites yet"
+        />
+      );
+    }
+    if (libraryView === "unsorted") {
+      return (
+        <EmptyState
+          glyph={<InboxGlyph />}
+          hint="Everything is filed. New top-level bookmarks land here."
+          title="Nothing unsorted"
         />
       );
     }
@@ -608,7 +676,7 @@ export default function App() {
       if (commandHeld && event.key.toLowerCase() === "n") {
         event.preventDefault();
         if (event.shiftKey) {
-          createCollection(null, "New collection");
+          createCollectionThenRename();
           return;
         }
         setSheet({ mode: "add" });
@@ -622,6 +690,21 @@ export default function App() {
       if (commandHeld && event.key === ",") {
         event.preventDefault();
         setMainView("settings");
+        return;
+      }
+      // Settings has no close button to press twice: bare Escape backs out —
+      // but only when the sheet/palette (which own their Escapes) are closed.
+      if (
+        event.key === "Escape" &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.shiftKey &&
+        mainView === "settings" &&
+        document.querySelector(".bshell, .palette") === null
+      ) {
+        event.preventDefault();
+        setMainView("bookmarks");
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -639,8 +722,8 @@ export default function App() {
             activeTagId={activeTagId}
             activeView={libraryView}
             counts={counts}
-            deviceName={deviceName}
             collections={collections}
+            deviceName={deviceName}
             onCreateCollection={createCollection}
             onDeleteTag={deleteTag}
             onOpenPalette={() => {
@@ -649,11 +732,15 @@ export default function App() {
             onOpenSettings={() => {
               setMainView("settings");
             }}
+            onPendingRenameChange={setPendingRenameId}
             onRenameCollection={renameCollection}
             onRenameTag={renameTag}
+            onRootCreateChange={setRootCreateOpen}
             onSelectCollection={selectCollection}
             onSelectTag={selectTag}
             onSelectView={selectView}
+            pendingRenameId={pendingRenameId}
+            rootCreateOpen={rootCreateOpen}
             sourceRows={sourceViews}
             tagRows={tagViews}
           />
@@ -688,7 +775,28 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <div className="border-line app-drag flex h-[60px] shrink-0 items-center border-b px-4.5">
+                  <div className="border-line app-drag flex h-[60px] shrink-0 items-center gap-2 border-b px-4.5">
+                    <button
+                      aria-label="Back to bookmarks"
+                      className="text-ink-soft hover:bg-ink/5 hover:text-ink app-no-drag rounded-md p-1.5"
+                      onClick={() => {
+                        setMainView("bookmarks");
+                      }}
+                      type="button"
+                    >
+                      <svg
+                        aria-hidden
+                        className="size-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth="2"
+                        viewBox="0 0 24 24"
+                      >
+                        <path d="m15 6-6 6 6 6" />
+                      </svg>
+                    </button>
                     <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
                       Settings
                     </h1>
@@ -698,17 +806,22 @@ export default function App() {
                     <SyncPanel />
                     <AppearancePanel />
                     <section className="flex flex-col gap-2">
-                      <h2 className="font-display text-ink text-sm font-semibold">
+                      <h2 className="text-ink text-[15px] font-semibold">
                         Browsers
                       </h2>
                       <Button
                         className="w-fit"
-                        onClick={reconcileAll}
+                        disabled={syncingToBrowsers}
+                        onClick={() => {
+                          void reconcileAll();
+                        }}
                         shape="pill"
                         size="sm"
                         variant="accent"
                       >
-                        Sync library to browsers
+                        {syncingToBrowsers
+                          ? "Syncing…"
+                          : "Sync library to browsers"}
                       </Button>
                       <p className="text-ink-faint text-[11px]">
                         Pushes the local library into every connected extension
@@ -736,12 +849,13 @@ export default function App() {
             setSheet({ mode: "add" });
           }}
           onCreateCollection={() => {
-            createCollection(null, "New collection");
+            createCollectionThenRename();
           }}
           onOpenChange={setPaletteOpen}
           onOpenSettings={() => {
             setMainView("settings");
           }}
+          onReveal={revealBookmark}
           onToggleView={() => {
             setViewMode(viewMode === "grid" ? "list" : "grid");
           }}

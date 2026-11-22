@@ -37,6 +37,8 @@ const LinkGlyph = (): ReactElement => (
 
 interface SheetFooterProps {
   readonly canAdd: boolean;
+  /** Overrides "Copy link" while the clipboard feedback is showing. */
+  readonly copyLabel?: string;
   readonly isEdit: boolean;
   readonly node: NodeRow | null;
   readonly onAdd: () => void;
@@ -48,6 +50,7 @@ interface SheetFooterProps {
 
 export const SheetFooter = ({
   canAdd,
+  copyLabel,
   isEdit,
   node,
   onAdd,
@@ -68,7 +71,7 @@ export const SheetFooter = ({
           Archive
         </Button>
         <Button icon={<LinkGlyph />} onClick={onCopy} size="md" variant="ghost">
-          Copy link
+          {copyLabel ?? "Copy link"}
         </Button>
         <span aria-hidden className="ml-auto" />
         <Button onClick={onOpen} size="md" variant="ink">

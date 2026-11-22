@@ -22,7 +22,7 @@ interface TagCloudProps {
 
 const chipClassOf = (active: boolean): string =>
   active
-    ? "bg-accent-soft text-accent"
+    ? "bg-ink text-canvas shadow-float"
     : "bg-surface-muted text-ink-2 hover:bg-ink/10 hover:text-ink";
 
 export const TagCloud = ({
@@ -51,6 +51,13 @@ export const TagCloud = ({
   const draftInvalid = draft.trim() === "" || draftTaken;
 
   if (renamingId !== null) {
+    const commitRename = (): void => {
+      if (draftInvalid) {
+        return;
+      }
+      onRenameTag(renamingId, draft.trim());
+      setRenamingId(null);
+    };
     return (
       <section aria-label="Tags">
         <SectionLabel>Tags</SectionLabel>
@@ -58,32 +65,44 @@ export const TagCloud = ({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (!draftInvalid) {
-                onRenameTag(renamingId, draft.trim());
-                setRenamingId(null);
-              }
+              commitRename();
             }}
           >
             <input
+              aria-invalid={draftInvalid}
               aria-label="Rename tag"
+              aria-describedby={draftInvalid ? "tag-rename-hint" : undefined}
               autoFocus
               className={`text-ink rounded-row bg-surface w-full border px-2 py-1 text-xs outline-none ${
-                draftInvalid ? "border-red-500" : "border-line"
+                draftInvalid ? "border-danger" : "border-line"
               }`}
-              onBlur={() => {
-                setRenamingId(null);
-              }}
+              onBlur={commitRename}
               onChange={(event) => {
                 setDraft(event.target.value);
               }}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
+                  // This input owns the key: keep the sheet/palette handlers
+                  // from also reacting to it.
+                  event.preventDefault();
+                  event.stopPropagation();
                   setRenamingId(null);
                 }
               }}
               placeholder="Tag name"
               value={draft}
             />
+            {draftInvalid ? (
+              <p
+                className="text-danger pt-1 text-[11px]"
+                id="tag-rename-hint"
+                role="alert"
+              >
+                {draftTaken
+                  ? "That name is already in use."
+                  : "Tag name can't be empty."}
+              </p>
+            ) : null}
           </form>
         </div>
       </section>
@@ -136,12 +155,15 @@ export const TagCloud = ({
               >
                 <span
                   className={`inline-block size-1.5 shrink-0 rounded-full ${
-                    active ? "bg-accent" : "bg-ink-3"
+                    active ? "bg-canvas" : "bg-ink-3"
                   }`}
                 />
                 {row.name}
+                <span className={active ? "text-canvas/60" : "text-ink-faint"}>
+                  {String(row.count)}
+                </span>
               </button>
-              <span className="absolute -top-1 -right-1 hidden items-center gap-0.5 group-hover/tc:flex">
+              <span className="absolute -top-1 -right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/tc:opacity-100 focus-within:opacity-100">
                 <button
                   aria-label={`Rename tag ${row.name}`}
                   className="bg-surface text-ink-faint hover:text-ink border-line rounded-full border p-0.5"

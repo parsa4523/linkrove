@@ -15,17 +15,21 @@ export interface CollectionRowProps {
   readonly title: string;
 }
 
-const chevronClassOf = (expanded: boolean): string =>
-  expanded
-    ? "text-ink-faint rotate-90 transition-transform"
-    : "text-ink-faint transition-transform";
+const chevronClassOf = (active: boolean, expanded: boolean): string =>
+  [
+    active ? "text-canvas/70" : "text-ink-faint",
+    expanded ? "rotate-90" : "",
+    "transition-transform",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
 const stateClassOf = (dropping: boolean, active: boolean): string => {
   if (dropping) {
     return "ring-accent/60 bg-accent-soft ring-2";
   }
   if (active) {
-    return "bg-ink/5 text-ink";
+    return "bg-ink text-canvas shadow-float";
   }
   return "text-ink-2 hover:text-ink";
 };
@@ -60,7 +64,7 @@ export const CollectionRow = ({
         className={hasChildren ? "cursor-pointer" : "invisible"}
       >
         <svg
-          className={chevronClassOf(expanded)}
+          className={chevronClassOf(active, expanded)}
           fill="none"
           stroke="currentColor"
           strokeLinecap="round"
@@ -82,11 +86,15 @@ export const CollectionRow = ({
         <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.6a1.5 1.5 0 0 1 1.06.44l1.4 1.4a.5.5 0 0 0 .35.16H19A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z" />
       </svg>
       <span className="min-w-0 flex-1 truncate">{title}</span>
-      <span className="text-ink-faint text-xs font-medium group-hover/fr:hidden">
+      <span
+        className={`text-xs font-medium group-hover/fr:hidden ${
+          active ? "text-canvas/70" : "text-ink-faint"
+        }`}
+      >
         {String(count)}
       </span>
     </button>
-    <span className="absolute inset-y-0 right-1 hidden items-center gap-0.5 group-hover/fr:flex">
+    <span className="absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/fr:opacity-100 focus-within:opacity-100">
       <button
         aria-label={`Rename collection ${title}`}
         className="text-ink-faint hover:text-ink rounded-md p-1"

@@ -1,12 +1,14 @@
 // ListRow: single-line bookmark row for the list view (favicon, title,
-// collection-tone meta, hover star/trash; trashed shows restore).
+// collection-tone meta, hover star/edit/trash; trashed shows restore).
 import { detectSite } from "../../lib/site-detect";
+import { PencilGlyph } from "./cards/card-actions";
 import { Favicon } from "./cards/favicon";
 import { savedLabelOf } from "./cards/save-card";
 import type { CardRow } from "./cards/save-card";
 
 interface ListRowProps {
   readonly collectionName: string;
+  readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
@@ -16,6 +18,7 @@ interface ListRowProps {
 
 export const ListRow = ({
   collectionName,
+  onEdit,
   onRestore,
   onToggleFavorite,
   onTrash,
@@ -27,7 +30,7 @@ export const ListRow = ({
   const meta = [collectionName, savedLabelOf(row)].filter(Boolean).join(" · ");
   const favorited = (row.favoritedAt ?? null) !== null;
   return (
-    <div className="group text-ink flex items-center gap-3 px-3 py-2.5">
+    <div className="text-ink hover:bg-ink/5 group rounded-row mx-1 flex items-center gap-3 px-2.5 py-2.5 transition-colors">
       <Favicon host={site.domain} title={row.title} />
       <div className="min-w-0 flex-1">
         <p className="font-display truncate text-[13px] font-semibold tracking-[-0.01em]">
@@ -66,9 +69,21 @@ export const ListRow = ({
                 <path d="m12 3.6 2.6 5.4 5.9.8-4.3 4.1 1.05 5.9L12 17l-5.25 2.8 1.05-5.9L3.5 9.8l5.9-.8L12 3.6Z" />
               </svg>
             </button>
+            {onEdit === undefined ? null : (
+              <button
+                aria-label="Edit bookmark"
+                className="text-ink-faint hover:text-ink rounded-md p-1.5"
+                onClick={() => {
+                  onEdit(row.id);
+                }}
+                type="button"
+              >
+                <PencilGlyph />
+              </button>
+            )}
             <button
               aria-label="Trash bookmark"
-              className="text-ink-faint rounded-md p-1.5 hover:text-red-500"
+              className="text-ink-faint rounded-md p-1.5 hover:text-[var(--color-danger)]"
               onClick={() => {
                 onTrash(row.id);
               }}
@@ -92,7 +107,7 @@ export const ListRow = ({
           </>
         ) : (
           <button
-            className="app-no-drag rounded-full bg-emerald-500/90 px-3 py-1 text-[11px] font-medium text-white hover:bg-emerald-500"
+            className="app-no-drag rounded-full bg-[var(--color-fresh)]/90 px-3 py-1 text-[11px] font-medium text-white hover:bg-[var(--color-fresh)]"
             onClick={() => {
               onRestore(row.id);
             }}

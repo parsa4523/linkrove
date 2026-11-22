@@ -19,7 +19,7 @@ const optionClassOf = (current: boolean, excluded: boolean): string => {
     return "text-ink-3/60 cursor-not-allowed";
   }
   if (current) {
-    return "bg-accent-soft text-accent font-medium";
+    return "bg-accent-soft text-[var(--color-accent-deep)] font-medium";
   }
   return "text-ink-2 hover:bg-sunk";
 };
@@ -38,11 +38,13 @@ export const CollectionOptions = ({
       return (
         <div key={collection.id}>
           <button
+            aria-selected={isCurrent && !isExcluded}
             className={`w-full truncate rounded-md px-2 py-1.5 text-left text-sm ${optionClassOf(isCurrent, isExcluded)}`}
             disabled={isExcluded}
             onClick={() => {
               onPick(collection.id);
             }}
+            role="option"
             style={{ paddingLeft: `${String(depth * 14 + 6)}px` }}
             type="button"
           >

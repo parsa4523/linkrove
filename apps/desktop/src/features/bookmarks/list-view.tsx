@@ -8,6 +8,7 @@ import { ListRow } from "./list-row";
 interface ListViewProps {
   readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
+  readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   onTrash: (nodeId: string) => void;
@@ -18,6 +19,7 @@ interface ListViewProps {
 export const ListView = ({
   empty,
   collectionNameOf,
+  onEdit,
   onRestore,
   onToggleFavorite,
   onTrash,
@@ -34,6 +36,7 @@ export const ListView = ({
           <ListRow
             collectionName={collectionNameOf(row.parentId)}
             key={row.id}
+            onEdit={onEdit}
             onRestore={onRestore}
             onToggleFavorite={onToggleFavorite}
             onTrash={onTrash}

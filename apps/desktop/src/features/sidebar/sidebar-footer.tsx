@@ -42,11 +42,17 @@ export const SidebarFooter = ({
   })();
   const name = deviceName ?? "This library";
   return (
-    <div className="mt-auto flex flex-col gap-1.5">
-      <div className="text-ink-faint flex items-center gap-2 px-2.5 text-[11.5px]">
+    <div className="sticky bottom-0 mt-auto flex flex-col gap-1.5 pb-3">
+      <div
+        aria-live="polite"
+        className="text-ink-faint flex items-center gap-2 px-2.5 text-[12px]"
+        role="status"
+      >
         <span
           className={`inline-block size-[7px] rounded-full ${
-            synced ? "bg-fresh dot-pulse" : "dot-pulse bg-amber-400"
+            synced
+              ? "dot-pulse bg-[var(--color-fresh)]"
+              : "dot-pulse bg-[var(--color-warn)]"
           }`}
         />
         <span className="min-w-0 flex-1 truncate">{label}</span>

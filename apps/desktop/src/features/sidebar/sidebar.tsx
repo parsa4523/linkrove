@@ -23,11 +23,15 @@ interface SidebarProps {
   readonly onDeleteTag: (tagId: string) => void;
   readonly onOpenPalette: () => void;
   readonly onOpenSettings: () => void;
+  readonly onPendingRenameChange: (collectionId: string | null) => void;
   readonly onRenameCollection: (collectionId: string, title: string) => void;
   readonly onRenameTag: (tagId: string, name: string) => void;
+  readonly onRootCreateChange: (open: boolean) => void;
   readonly onSelectCollection: (collectionId: string | null) => void;
   readonly onSelectTag: (tagId: string | null) => void;
   readonly onSelectView: (view: LibraryView) => void;
+  readonly pendingRenameId: string | null;
+  readonly rootCreateOpen: boolean;
   readonly sourceRows: readonly SourceView[];
   readonly tagRows: readonly TagRow[];
 }
@@ -36,7 +40,7 @@ export const Sidebar = (props: SidebarProps) => (
   <aside className="flex w-58 shrink-0 flex-col overflow-auto pr-3 pb-3 pl-3">
     <div className="app-drag h-9 shrink-0" />
     <div className="flex items-baseline gap-1 px-2.5 pb-2.5">
-      <span className="font-display text-ink text-[17px] leading-none font-extrabold tracking-[-0.02em]">
+      <span className="font-display text-ink text-[18px] leading-none font-extrabold tracking-[-0.02em]">
         Bookmark
       </span>
       <span
@@ -55,7 +59,7 @@ export const Sidebar = (props: SidebarProps) => (
     >
       <SearchGlyph className="size-3.5" />
       <span className="flex-1 text-left">Search bookmarks…</span>
-      <kbd className="bg-surface text-ink-faint rounded-md px-1.5 py-1 text-[10.5px] font-medium">
+      <kbd className="bg-surface text-ink-faint rounded-md px-1.5 py-1 text-[11px] font-medium">
         ⌘K
       </kbd>
     </button>
@@ -68,8 +72,12 @@ export const Sidebar = (props: SidebarProps) => (
       activeCollectionId={props.activeCollectionId}
       collections={props.collections}
       onCreateCollection={props.onCreateCollection}
+      onPendingRenameChange={props.onPendingRenameChange}
       onRenameCollection={props.onRenameCollection}
+      onRootCreateChange={props.onRootCreateChange}
       onSelectCollection={props.onSelectCollection}
+      pendingRenameId={props.pendingRenameId}
+      rootCreateOpen={props.rootCreateOpen}
     />
     <BrowserSection rows={props.sourceRows} />
     <TagCloud

@@ -4,13 +4,13 @@
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { Command } from "cmdk";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import { useQuery } from "../../evolu/store";
 import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
 
-interface PaletteEntry {
+export interface PaletteEntry {
   id: string;
   title: string;
   url: string;
@@ -21,6 +21,8 @@ interface CommandPaletteProps {
   readonly onCreateCollection: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onOpenSettings: () => void;
+  /** ⌘↵ on a result row — reveal in the wall; affordance hidden when absent. */
+  readonly onReveal?: (entry: PaletteEntry) => void;
   readonly onToggleView: () => void;
   readonly open: boolean;
 }
@@ -80,6 +82,7 @@ export const CommandPalette = ({
   onCreateCollection,
   onOpenChange,
   onOpenSettings,
+  onReveal,
   onToggleView,
   open,
 }: CommandPaletteProps) => {
@@ -107,6 +110,25 @@ export const CommandPalette = ({
     [rows]
   );
 
+  // Dialog semantics: remember what had focus before the palette opened and
+  // hand it back when the palette closes/unmounts.
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (open) {
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
+  }, [open]);
+  useEffect(
+    () => () => {
+      previousFocusRef.current?.focus();
+      previousFocusRef.current = null;
+    },
+    []
+  );
+
   return (
     <AnimatePresence>
       {open ? (
@@ -131,34 +153,47 @@ export const CommandPalette = ({
             transition={POP_SPRING}
           >
             <Command
+              aria-modal="true"
               className="palette"
               loop
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   onOpenChange(false);
+                  return;
+                }
+                // ⌘↵ reveals the selected bookmark in the wall instead of
+                // opening it. preventDefault keeps cmdk's plain-Enter select
+                // from also firing (it bails on defaultPrevented).
+                if (
+                  event.key === "Enter" &&
+                  event.metaKey &&
+                  onReveal !== undefined
+                ) {
+                  event.preventDefault();
+                  const selected =
+                    event.currentTarget.querySelector<HTMLElement>(
+                      '[cmdk-item][aria-selected="true"]'
+                    );
+                  const selectedId = selected?.dataset.value;
+                  const picked = entries.find(
+                    (entry) => entry.id === selectedId
+                  );
+                  if (picked === undefined) {
+                    return;
+                  }
+                  onOpenChange(false);
+                  onReveal(picked);
                 }
               }}
+              role="dialog"
             >
               <Command.Input
                 onValueChange={setRawTerm}
                 placeholder="Search or run a command…"
               />
               <Command.List className="p-list max-h-96 overflow-auto">
-                <Command.Empty>No matching bookmarks.</Command.Empty>
-                {entries.map((entry) => (
-                  <Command.Item
-                    className="p-row"
-                    key={entry.id}
-                    onSelect={() => {
-                      onOpenChange(false);
-                      window.open(entry.url, "_blank", "noopener");
-                    }}
-                    value={`${entry.title} ${entry.url}`}
-                  >
-                    <span className="p-t">{entry.title}</span>
-                    <span className="p-u">{entry.url}</span>
-                  </Command.Item>
-                ))}
+                {/* Commands render first so the empty-query view isn't pushed
+                  below the fold by a wall of bookmark hits. */}
                 <Command.Group heading="Commands">
                   <Command.Item className="pcmd" onSelect={onCreateBookmark}>
                     <NewBookmarkGlyph />
@@ -186,6 +221,34 @@ export const CommandPalette = ({
                     <span className="pck">⌘ ,</span>
                   </Command.Item>
                 </Command.Group>
+                {entries.map((entry) => (
+                  <Command.Item
+                    className="p-row"
+                    keywords={[entry.title, entry.url]}
+                    key={entry.id}
+                    onSelect={() => {
+                      onOpenChange(false);
+                      window.open(entry.url, "_blank", "noopener");
+                    }}
+                    value={entry.id}
+                  >
+                    <span
+                      aria-hidden
+                      className="size-[7px] shrink-0 self-center rounded-full"
+                      style={{ backgroundColor: "var(--color-tone-root)" }}
+                    />
+                    <span className="p-t">{entry.title}</span>
+                    <span className="p-u">{entry.url}</span>
+                    {onReveal === undefined ? null : (
+                      <span
+                        aria-hidden
+                        className="text-ink-3 ml-1 flex-none font-mono text-[10px] tracking-tight"
+                      >
+                        ⌘↵
+                      </span>
+                    )}
+                  </Command.Item>
+                ))}
               </Command.List>
             </Command>
           </motion.div>

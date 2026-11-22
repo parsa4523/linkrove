@@ -108,6 +108,11 @@ export const BookmarkDndContext = ({
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: {
+        cancel: ["Escape"],
+        end: ["Space"],
+        start: ["Space"],
+      },
     })
   );
   const [active, setActive] = useState<ActiveDrag | null>(null);

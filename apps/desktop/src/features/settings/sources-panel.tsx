@@ -11,17 +11,7 @@ import { sourceViewOf } from "../../lib/library";
 import { StatusRow } from "../../ui/status-row";
 
 const REQUEST_REINGEST_LABEL = "Reingest";
-
-const reingest = (sourceId: string): void => {
-  const request = async (): Promise<void> => {
-    try {
-      await bookmarkBridge().requestReingest(sourceId);
-    } catch {
-      // Bridge unavailable (browser dev) or main-process request failed.
-    }
-  };
-  void request();
-};
+const REQUEST_REINGEST_BUSY_LABEL = "Requesting…";
 
 export const SourcesPanel = () => {
   const rows = useQuery(sourceQueries.status());
@@ -29,6 +19,21 @@ export const SourcesPanel = () => {
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
     connected: 0,
   });
+  const [reingestingId, setReingestingId] = useState<string | null>(null);
+
+  const reingest = (sourceId: string): void => {
+    const request = async (): Promise<void> => {
+      setReingestingId(sourceId);
+      try {
+        await bookmarkBridge().requestReingest(sourceId);
+      } catch {
+        // Bridge unavailable (browser dev) or main-process request failed.
+      } finally {
+        setReingestingId(null);
+      }
+    };
+    void request();
+  };
 
   useEffect(() => {
     const bridge = bookmarkBridge();
@@ -49,7 +54,7 @@ export const SourcesPanel = () => {
   return (
     <section className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h2 className="text-ink text-sm font-semibold">Sources</h2>
+        <h2 className="text-ink text-[15px] font-semibold">Sources</h2>
         <p className="text-ink-soft text-xs">
           Browser extension:{" "}
           {extensionStatus.connected > 0
@@ -70,7 +75,10 @@ export const SourcesPanel = () => {
           <li key={view.id}>
             <StatusRow
               action={{
-                label: REQUEST_REINGEST_LABEL,
+                label:
+                  reingestingId === view.id
+                    ? REQUEST_REINGEST_BUSY_LABEL
+                    : REQUEST_REINGEST_LABEL,
                 onClick: () => {
                   reingest(view.id);
                 },

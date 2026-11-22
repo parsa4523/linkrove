@@ -9,12 +9,13 @@ import { AnimatedBackground } from "../../ui/animated-background";
 import { HOVER_SPRING } from "../../ui/motion";
 import { ROOT_DROPPABLE_ID } from "../bookmarks/dnd-context";
 
-export type LibraryView = "all" | "favorites" | "archive";
+export type LibraryView = "all" | "favorites" | "unsorted" | "archive";
 
 export interface LibraryCounts {
   readonly favorited: number;
   readonly live: number;
   readonly trashed: number;
+  readonly unsorted: number;
 }
 
 interface LibraryRowProps {
@@ -77,7 +78,7 @@ const LibraryRow = ({
 const GridGlyph = ({ tinted }: { readonly tinted: boolean }) => (
   <svg
     aria-hidden
-    className={`size-4 shrink-0 ${tinted ? "text-accent" : "text-white"}`}
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas"}`}
     fill="currentColor"
     viewBox="0 0 24 24"
   >
@@ -88,7 +89,7 @@ const GridGlyph = ({ tinted }: { readonly tinted: boolean }) => (
 const StarGlyph = ({ tinted }: { readonly tinted: boolean }) => (
   <svg
     aria-hidden
-    className={`size-4 shrink-0 ${tinted ? "text-amber-400" : "text-white opacity-90"}`}
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
     fill="currentColor"
     viewBox="0 0 24 24"
   >
@@ -99,7 +100,7 @@ const StarGlyph = ({ tinted }: { readonly tinted: boolean }) => (
 const ArchiveGlyph = ({ tinted }: { readonly tinted: boolean }) => (
   <svg
     aria-hidden
-    className={`size-4 shrink-0 ${tinted ? "text-ink-faint" : "text-white opacity-90"}`}
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
     fill="none"
     stroke="currentColor"
     strokeWidth="1.6"
@@ -107,6 +108,23 @@ const ArchiveGlyph = ({ tinted }: { readonly tinted: boolean }) => (
   >
     <path
       d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8Zm0-3h16v2H4V5Zm6 6h4v2h-4v-2Z"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const UnsortedGlyph = ({ tinted }: { readonly tinted: boolean }) => (
+  <svg
+    aria-hidden
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    viewBox="0 0 24 24"
+  >
+    <path
+      d="M12 3v10m0-10-3.5 3.5M12 3l3.5 3.5M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"
+      strokeLinecap="round"
       strokeLinejoin="round"
     />
   </svg>
@@ -210,6 +228,16 @@ export const LibrarySection = ({
           label="Archived"
           onSelect={() => {
             onSelect("archive");
+          }}
+        />
+        <LibraryRow
+          active={activeView === "unsorted"}
+          count={counts.unsorted}
+          data-id="view-unsorted"
+          icon={<UnsortedGlyph tinted={activeView !== "unsorted"} />}
+          label="Unsorted"
+          onSelect={() => {
+            onSelect("unsorted");
           }}
         />
       </AnimatedBackground>

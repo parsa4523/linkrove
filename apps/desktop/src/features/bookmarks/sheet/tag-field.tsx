@@ -54,6 +54,11 @@ export const TagField = ({
           closeInput();
         }
         if (event.key === "Escape") {
+          // Consume Escape so the sheet shell doesn't close too: sheet-shell
+          // ignores Escape when defaultPrevented; stopPropagation also keeps
+          // it off the native window listener.
+          event.preventDefault();
+          event.stopPropagation();
           setInputOpen(false);
           setDraft("");
         }
@@ -68,14 +73,25 @@ export const TagField = ({
   return (
     <>
       {tags.map((tag) => (
-        <TagChip
+        <button
+          aria-label={`Remove tag ${tag.label}`}
+          className="tc app-no-drag group"
+          data-variant="active"
           key={tag.tagId ?? tag.label}
-          label={tag.label}
           onClick={() => {
             onRemove(tag.label);
           }}
-          variant="active"
-        />
+          type="button"
+        >
+          <span aria-hidden className="tc-dot" />
+          <span>{tag.label}</span>
+          <span
+            aria-hidden
+            className="ml-0.5 text-current opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+          >
+            ×
+          </span>
+        </button>
       ))}
       {input}
       {error === null ? null : (

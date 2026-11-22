@@ -3,6 +3,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "../../ui/button";
 import { POP_SPRING } from "../../ui/motion";
 import {
   ChevronDownGlyph,
@@ -64,7 +65,7 @@ export const Toolbar = ({
   }, [sortOpen]);
 
   return (
-    <div className="border-line app-drag flex h-[60px] shrink-0 items-center gap-2.5 border-b px-4.5">
+    <div className="border-line app-drag flex h-[60px] shrink-0 items-center gap-2.5 border-b px-4">
       <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
         {title}
       </h1>
@@ -89,6 +90,8 @@ export const Toolbar = ({
       <span className="flex-1" />
       <div className="app-no-drag relative" ref={menuRef}>
         <button
+          aria-expanded={sortOpen}
+          aria-haspopup="menu"
           className="border-line text-ink-2 hover:bg-ink/5 bg-surface flex h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium"
           onClick={() => {
             setSortOpen(!sortOpen);
@@ -133,6 +136,7 @@ export const Toolbar = ({
       <div className="border-line app-no-drag bg-surface flex items-center rounded-full border p-[3px]">
         <button
           aria-label="Grid view"
+          aria-pressed={viewMode === "grid"}
           className={`relative flex size-[30px] items-center justify-center overflow-visible rounded-full ${
             viewMode === "grid" ? "text-accent" : "text-ink-2 hover:bg-ink/5"
           }`}
@@ -154,6 +158,7 @@ export const Toolbar = ({
         </button>
         <button
           aria-label="List view"
+          aria-pressed={viewMode === "list"}
           className={`relative flex size-[30px] items-center justify-center overflow-visible rounded-full ${
             viewMode === "list" ? "text-accent" : "text-ink-2 hover:bg-ink/5"
           }`}
@@ -174,14 +179,16 @@ export const Toolbar = ({
           </span>
         </button>
       </div>
-      <button
-        className="app-no-drag shadow-card bg-accent flex h-9 items-center gap-2 rounded-full px-4 text-[13.5px] font-semibold text-white hover:brightness-110"
+      <Button
+        className="shadow-card h-9"
+        icon={<PlusGlyph />}
         onClick={onCreate}
-        type="button"
+        shape="pill"
+        size="md"
+        variant="accent"
       >
-        <PlusGlyph />
         New
-      </button>
+      </Button>
     </div>
   );
 };

@@ -14,9 +14,9 @@ interface StatusLine {
 
 const dotClassOf = (tone: StatusLine["tone"]): string => {
   if (tone === "ok") {
-    return "bg-emerald-400";
+    return "bg-[var(--color-fresh)]";
   }
-  return tone === "bad" ? "bg-red-400" : "bg-amber-400";
+  return tone === "bad" ? "bg-[var(--color-danger)]" : "bg-[var(--color-warn)]";
 };
 
 const statusLineOf = (status: OwnerSyncStatus): StatusLine => {
@@ -80,7 +80,7 @@ export const SyncPanel = () => {
   return (
     <section className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h2 className="text-ink text-sm font-semibold">Sync</h2>
+        <h2 className="text-ink text-[15px] font-semibold">Sync</h2>
         <p className="text-ink-soft flex items-center gap-2 text-xs">
           <span
             className={`inline-block size-2 rounded-full ${dotClassOf(line.tone)}`}
