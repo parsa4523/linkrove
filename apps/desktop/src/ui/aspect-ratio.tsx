@@ -90,6 +90,7 @@ export const AspectRatioPicker = ({
       className="asp"
       onKeyDown={handleKeyDown}
       role="radiogroup"
+      style={{ "--asp-count": SHAPES.length } as React.CSSProperties}
     >
       {/* The thumb slides, it never fades per-option — and the control leads
           the thing it controls: the cover morph settles 520ms behind it. */}
