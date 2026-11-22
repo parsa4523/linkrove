@@ -4,12 +4,15 @@
 // plain (text-only, ink on surface). Identity lives in the bottom pill only.
 import { useEffect, useState } from "react";
 
+import type { ResolvedCover } from "../../../lib/bridge";
 import { hueOf } from "../../../lib/site-detect";
 import { ASPECT_CSS, DEFAULT_COVER_RATIO } from "../../../ui/aspect-ratio";
 import { Favicon } from "./favicon";
 
 export interface CardRow {
   readonly aspect?: string | null;
+  readonly coverHeight?: number | null;
+  readonly coverWidth?: number | null;
   readonly createdAt: Date | null;
   readonly deletedAt: Date | null;
   readonly favoritedAt?: Date | null;
@@ -66,10 +69,43 @@ export const isFresh = (row: CardRow): boolean =>
 export const titleDisplayOf = (title: string): string =>
   title === "" ? "Untitled" : title;
 
-/** Cover crop per stored aspect; null (or unknown) keeps the design default. */
-const coverRatioOf = (aspect: string | null | undefined): string => {
+// Dynamic ratio band: natural ratio clamped between square and the OG band.
+const MIN_DYNAMIC_RATIO = 1;
+const MAX_DYNAMIC_RATIO = 2.2;
+
+/**
+ * Cover crop precedence: an explicit aspect override wins, then the natural
+ * dims (live resolution first, committed row dims second) clamped to the
+ * dynamic band, then the design default. Pure; unit-tested in
+ * save-card.test.ts. Aspect null = dynamic, so both nulls land here.
+ */
+export const coverRatioOf = (
+  aspect: string | null | undefined,
+  dims: {
+    readonly height?: number | null;
+    readonly width?: number | null;
+  }
+): string => {
   if (aspect === "landscape" || aspect === "portrait" || aspect === "square") {
     return ASPECT_CSS[aspect];
+  }
+  const { height, width } = dims;
+  if (
+    height !== null &&
+    height !== undefined &&
+    width !== null &&
+    width !== undefined &&
+    height > 0 &&
+    width > 0
+  ) {
+    const ratio = width / height;
+    if (ratio < MIN_DYNAMIC_RATIO) {
+      return `${String(MIN_DYNAMIC_RATIO)} / 1`;
+    }
+    if (ratio > MAX_DYNAMIC_RATIO) {
+      return `${String(MAX_DYNAMIC_RATIO)} / 1`;
+    }
+    return `${String(width)} / ${String(height)}`;
   }
   return DEFAULT_COVER_RATIO;
 };
@@ -175,8 +211,8 @@ const CardMeta = ({
 );
 
 interface SaveCardProps {
-  readonly cover: string | null;
   readonly collectionName: string;
+  readonly cover: ResolvedCover | null;
   readonly row: CardRow;
   readonly siteBrand: string | null;
   readonly siteDomain: string;
@@ -184,8 +220,8 @@ interface SaveCardProps {
 }
 
 export const SaveCard = ({
-  cover,
   collectionName,
+  cover,
   row,
   siteBrand,
   siteDomain,
@@ -193,6 +229,10 @@ export const SaveCard = ({
 }: SaveCardProps) => {
   const savedLabel = savedLabelOf(row);
   const meta = [collectionName, savedLabel].filter(Boolean).join(" · ");
+  const coverRatio = coverRatioOf(row.aspect, {
+    height: cover?.height ?? row.coverHeight ?? null,
+    width: cover?.width ?? row.coverWidth ?? null,
+  });
   return (
     <>
       {cover === null ? (
@@ -212,9 +252,9 @@ export const SaveCard = ({
         <div className="relative">
           <div
             className="bg-surface-muted sc-cover w-full overflow-hidden"
-            style={{ aspectRatio: coverRatioOf(row.aspect) }}
+            style={{ aspectRatio: coverRatio }}
           >
-            <ThumbImage domain={siteDomain} src={cover} title={row.title} />
+            <ThumbImage domain={siteDomain} src={cover.ref} title={row.title} />
           </div>
           <div className="absolute inset-x-0 bottom-0 px-3.5 pt-12 pb-3">
             <span

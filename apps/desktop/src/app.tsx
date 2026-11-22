@@ -120,6 +120,8 @@ const buildCollections = (rows: readonly RowLite[]): SidebarCollection[] => {
 /** Narrows a bookmark row to the wall/list CardRow (Dates at the edge). */
 const toCardRow = (row: {
   readonly aspect: string | null;
+  readonly coverHeight?: number | null;
+  readonly coverWidth?: number | null;
   readonly createdAt: string | null;
   readonly deletedAt: string | null;
   readonly favoritedAt?: string | null;
@@ -131,6 +133,12 @@ const toCardRow = (row: {
   readonly url: string | null;
 }): CardRow => ({
   aspect: row.aspect,
+  ...(row.coverHeight === undefined || row.coverHeight === null
+    ? {}
+    : { coverHeight: row.coverHeight }),
+  ...(row.coverWidth === undefined || row.coverWidth === null
+    ? {}
+    : { coverWidth: row.coverWidth }),
   createdAt: row.createdAt === null ? null : new Date(row.createdAt),
   deletedAt: row.deletedAt === null ? null : new Date(row.deletedAt),
   favoritedAt:

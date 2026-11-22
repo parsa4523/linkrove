@@ -247,7 +247,7 @@ export const commitField = (args: {
 export const commitAspect = (
   evolu: AppEvolu,
   nodeId: string,
-  aspect: NodeAspectValue
+  aspect: NodeAspectValue | null
 ): void => {
   applyLibraryWrites(evolu, [bookmarkPatch(asNodeId(nodeId), { aspect })]);
 };

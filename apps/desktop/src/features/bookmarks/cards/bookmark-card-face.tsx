@@ -1,8 +1,13 @@
 // CardFace: the SaveCard article (cover, badges, meta) shared by the wall
 // slot and the drag-overlay clone. Handlers are optional — the drag clone
 // renders it inert.
+import { bookmarkPatch } from "@bookmark/schema/writes";
 import { motion } from "motion/react";
+import { useEffect, useRef } from "react";
 
+import { applyLibraryWrites } from "../../../evolu/apply";
+import { useEvolu } from "../../../evolu/store";
+import { asNodeId } from "../../../lib/library";
 import { detectSite } from "../../../lib/site-detect";
 import { HOVER_SPRING } from "../../../ui/motion";
 import { CardActions } from "./card-actions";
@@ -40,6 +45,31 @@ export const CardFace = ({
   const site = detectSite(row.url ?? "");
   const cover = useCover(live && row.url !== null ? row.url : null);
   const fresh = live && isFresh(row);
+  const evolu = useEvolu();
+  // One-time commit: the first resolve carrying dims writes them onto the
+  // node, so later sessions render the ratio without re-resolving. The row
+  // refetch (coverWidth/coverHeight set) flips the guard off for good.
+  const dimsCommitted = useRef(false);
+  const dimsToCommit =
+    row.coverWidth === null || row.coverHeight === null ? cover : null;
+  useEffect(() => {
+    if (
+      dimsCommitted.current ||
+      live === false ||
+      dimsToCommit === null ||
+      dimsToCommit.width === null ||
+      dimsToCommit.height === null
+    ) {
+      return;
+    }
+    dimsCommitted.current = true;
+    applyLibraryWrites(evolu, [
+      bookmarkPatch(asNodeId(row.id), {
+        coverHeight: dimsToCommit.height,
+        coverWidth: dimsToCommit.width,
+      }),
+    ]);
+  }, [dimsToCommit, evolu, live, row.id]);
   return (
     <motion.article
       className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}`}
@@ -68,8 +98,8 @@ export const CardFace = ({
         trashed={!live}
       />
       <SaveCard
-        cover={cover}
         collectionName={collectionName}
+        cover={cover}
         row={row}
         siteBrand={site.brand}
         siteDomain={site.domain}

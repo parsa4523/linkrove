@@ -1,16 +1,20 @@
 import type { NodeAspectValue } from "@bookmark/schema/schema";
 // AspectRatioPicker — Bencho's segmented control ported onto the schema's
-// NodeAspect values: one track, three shape tabs, one thumb sliding behind
-// the checked tab. ASPECT_CSS + DEFAULT_COVER_RATIO stay the shared token
-// map the SaveCard cover morph consumes.
+// NodeAspect values plus the null id (Dynamic): one track, four shape tabs,
+// one thumb sliding behind the checked tab. ASPECT_CSS + DEFAULT_COVER_RATIO
+// stay the shared token map the SaveCard cover morph consumes.
 import { useRef } from "react";
 
+// null id = Dynamic: the cover's natural ratio (clamped), the default.
+type ShapeId = NodeAspectValue | null;
+
 interface ShapeOption {
-  readonly id: NodeAspectValue;
+  readonly id: ShapeId;
   readonly label: string;
 }
 
 export const SHAPES: readonly ShapeOption[] = [
+  { id: null, label: "Dynamic, match cover image" },
   { id: "landscape", label: "Landscape, 4 by 3" },
   { id: "square", label: "Square, 1 by 1" },
   { id: "portrait", label: "Portrait, 3 by 4" },
@@ -32,16 +36,20 @@ interface MarkBounds {
 }
 
 // Equal-area marks on an 18-grid: the 13×13 square is the reference area;
-// landscape and portrait hold that area at 4:3 and 3:4.
-const MARKS: Readonly<Record<NodeAspectValue, MarkBounds>> = {
+// landscape and portrait hold that area at 4:3 and 3:4. Dynamic is the 16x9
+// the band's wide edge suggests.
+const MARKS: Readonly<Record<string, MarkBounds>> = {
+  dynamic: { height: 9, width: 16, x: 1, y: 4.5 },
   landscape: { height: 11.25, width: 15, x: 1.5, y: 3.38 },
   portrait: { height: 15, width: 11.25, x: 3.38, y: 1.5 },
   square: { height: 13, width: 13, x: 2.5, y: 2.5 },
 };
 
+const markKeyOf = (id: ShapeId): string => id ?? "dynamic";
+
 interface AspectRatioPickerProps {
   readonly aspect: string | null;
-  readonly onPick: (aspect: NodeAspectValue) => void;
+  readonly onPick: (aspect: NodeAspectValue | null) => void;
 }
 
 export const AspectRatioPicker = ({
@@ -96,7 +104,7 @@ export const AspectRatioPicker = ({
           aria-checked={checked === index}
           aria-label={shape.label}
           className="asp-tab"
-          key={shape.id}
+          key={markKeyOf(shape.id)}
           onClick={() => {
             pick(index);
           }}
@@ -109,13 +117,13 @@ export const AspectRatioPicker = ({
         >
           <svg aria-hidden fill="none" viewBox="0 0 18 18">
             <rect
-              height={MARKS[shape.id].height}
+              height={MARKS[markKeyOf(shape.id)].height}
               rx={2}
               stroke="currentColor"
               strokeWidth={1.5}
-              width={MARKS[shape.id].width}
-              x={MARKS[shape.id].x}
-              y={MARKS[shape.id].y}
+              width={MARKS[markKeyOf(shape.id)].width}
+              x={MARKS[markKeyOf(shape.id)].x}
+              y={MARKS[markKeyOf(shape.id)].y}
             />
           </svg>
         </button>
