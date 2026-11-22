@@ -43,7 +43,7 @@ export type CaptureFailReason =
 
 export type StoreableFailReason = Exclude<CaptureFailReason, "rejected-url">;
 
-export type CoverSource = "opengraph" | "spotify" | "youtube";
+export type CoverSource = "opengraph" | "screenshot" | "spotify" | "youtube";
 
 /** capture://b/<64-hex-sha256>.<ext> — validated before any path join. */
 export interface CaptureRef {
@@ -208,7 +208,9 @@ const attempt = <A>(
   );
 
 const narrowCoverSource = (raw: string): CoverSource =>
-  raw === "spotify" || raw === "youtube" ? raw : "opengraph";
+  raw === "screenshot" || raw === "spotify" || raw === "youtube"
+    ? raw
+    : "opengraph";
 
 export const makeCaptureStore = (args: {
   readonly capturesDir: string;
