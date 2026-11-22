@@ -79,3 +79,6 @@ apps/desktop/artifacts/
 
 # Agent scratch workspace (issues, throwaway prototypes)
 .scratch/
+
+# Local migration audit trail (working notes, not for the repo)
+.audit/
