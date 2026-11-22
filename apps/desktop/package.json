@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "smoke": "bun scripts/smoke.ts",
     "test": "vitest run --passWithNoTests",
-    "check-types": "tsc --noEmit"
+    "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
     "@bookmark/extension-protocol": "workspace:*",

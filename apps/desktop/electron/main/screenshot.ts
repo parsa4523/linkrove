@@ -50,21 +50,22 @@ export const makeScreenshotter = (deps: ScreenshotterDeps): Screenshotter => {
     }
     const created = new BrowserWindow({
       height: WINDOW_HEIGHT,
+      // Top-level option: offscreen windows only paint with this on —
+      // capturePage needs it (webPreferences has no such key).
+      paintWhenInitiallyHidden: true,
       show: false,
       useContentSize: true,
       webPreferences: {
         backgroundThrottling: false,
         contextIsolation: true,
         nodeIntegration: false,
-        // Offscreen windows only paint with this on — capturePage needs it.
-        paintWhenInitiallyHidden: true,
         sandbox: true,
         // Non-persistent partition: shot pages never touch app session state.
         session: session.fromPartition("screenshot"),
       },
       width: WINDOW_WIDTH,
     });
-    created.setWindowOpenHandler(() => ({ action: "deny" }));
+    created.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     created.webContents.on("will-navigate", (event) => {
       // loadURL never fires this; any in-page navigation is off-target.
       event.preventDefault();
