@@ -156,8 +156,10 @@ export interface PageMetadata {
 /** Mirrors ResolvedCover from electron/main/cover-resolver (preload stays
  * dependency-free; keep in lockstep). */
 export interface ResolvedCover {
+  readonly height: number | null;
   readonly ref: string;
   readonly source: "opengraph" | "screenshot" | "spotify" | "youtube";
+  readonly width: number | null;
 }
 
 export type Unsubscribe = () => void;

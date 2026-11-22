@@ -8,6 +8,7 @@ import type {
 } from "@bookmark/server-core/capture-store";
 import { Effect } from "effect";
 import type { Semaphore } from "effect";
+import { imageSize } from "image-size";
 
 import type { ImageFetchResult } from "./capture-fetch";
 import { isWebUrl } from "./page-metadata";
@@ -15,6 +16,28 @@ import { isWebUrl } from "./page-metadata";
 export const COVER_BYTE_CAP = 2 * 1024 * 1024;
 
 export const ICON_BYTE_CAP = 1024 * 1024;
+
+/** A pinned capture: the capture:// ref plus decoded pixel dims (null when
+ * the bytes could not be decoded; the ratio then falls back at render). */
+export interface CaptureResult {
+  readonly height: number | null;
+  readonly ref: string;
+  readonly width: number | null;
+}
+
+const dimsOf = (
+  bytes: Uint8Array
+): {
+  height: number | null;
+  width: number | null;
+} => {
+  try {
+    const size = imageSize(bytes);
+    return { height: size.height, width: size.width };
+  } catch {
+    return { height: null, width: null };
+  }
+};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TRANSIENT_TTL_MS = DAY_MS;
@@ -37,7 +60,7 @@ export interface CaptureRequest {
 }
 
 export interface CaptureManager {
-  readonly capture: (request: CaptureRequest) => Promise<string | null>;
+  readonly capture: (request: CaptureRequest) => Promise<CaptureResult | null>;
   readonly fail: (args: {
     readonly kind: CaptureKind;
     readonly reason: StoreableFailReason;
@@ -60,7 +83,7 @@ export interface CaptureManagerDeps {
 export const makeCaptureManager = (
   deps: CaptureManagerDeps
 ): CaptureManager => {
-  const inFlight = new Map<string, Promise<string | null>>();
+  const inFlight = new Map<string, Promise<CaptureResult | null>>();
   const { fetchBytes, log, now, run, semaphore, store } = deps;
 
   const readStore = async (
@@ -109,11 +132,13 @@ export const makeCaptureManager = (
       if (pending !== undefined) {
         return pending;
       }
-      const promise = (async () => {
+      const promise = (async (): Promise<CaptureResult | null> => {
         try {
           const lookup = await readStore(remoteUrl);
           if (lookup?._tag === "captured") {
-            return lookup.ref;
+            // A store hit has no dims on hand; decoding again would defeat
+            // the cache, so the ratio falls back at render for hits.
+            return { height: null, ref: lookup.ref, width: null };
           }
           if (lookup?._tag === "failed") {
             const fresh = isFailureFresh(lookup, now());
@@ -132,7 +157,7 @@ export const makeCaptureManager = (
                 remoteUrl,
               })
             );
-            return ref;
+            return { ...dimsOf(result.bytes), ref };
           }
           if (
             result._tag === "not-image" ||

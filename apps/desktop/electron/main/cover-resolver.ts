@@ -20,8 +20,10 @@ import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
 import type { ScreenshotResult } from "./screenshot";
 
 export interface ResolvedCover {
+  readonly height: number | null;
   readonly ref: string;
   readonly source: CoverSource;
+  readonly width: number | null;
 }
 
 export interface CoverResolver {
@@ -130,14 +132,15 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
     remoteUrl: string,
     source: CoverSource
   ): Promise<ResolvedCover | null> => {
-    const ref = await manager.capture({
+    const captured = await manager.capture({
       byteCap: COVER_BYTE_CAP,
       kind: "cover",
       remoteUrl,
     });
-    if (ref === null) {
+    if (captured === null) {
       return null;
     }
+    const { height, ref, width } = captured;
     const parsed = parseCaptureRef(ref);
     if (parsed === null) {
       return null;
@@ -156,7 +159,7 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
       // The capture itself won; the offline-path row can retry next ask.
       log(`page_cover write failed (${String(error)})`);
     }
-    return { ref, source };
+    return { height, ref, source, width };
   };
 
   // Screenshot leg: store-first by page URL (a prior shot is already on
@@ -167,7 +170,9 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
     const lookup = await run(store.get(pageUrl));
     if (lookup?._tag === "captured") {
       const parsed = parseCaptureRef(lookup.ref);
-      return parsed === null ? null : { ref: lookup.ref, source: "screenshot" };
+      return parsed === null
+        ? null
+        : { height: null, ref: lookup.ref, source: "screenshot", width: null };
     }
     if (lookup !== null && isFailureFresh(lookup, now())) {
       return null;
@@ -201,7 +206,12 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
         // The shot is saved; the offline-path row can retry next ask.
         log(`page_cover write failed (${String(error)})`);
       }
-      return { ref, source: "screenshot" };
+      return {
+        height: result.height,
+        ref,
+        source: "screenshot",
+        width: result.width,
+      };
     }
     await manager.fail({
       kind: "cover",
@@ -252,7 +262,14 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
       }
       const cached = await run(store.getPageCover(pageUrl));
       if (cached !== null) {
-        return { ref: cached.ref, source: cached.source };
+        // The capture cache stores no dims by design; the renderer node
+        // already carries dims from the first resolve.
+        return {
+          height: null,
+          ref: cached.ref,
+          source: cached.source,
+          width: null,
+        };
       }
       for (const candidate of candidatesFor(pageUrl)) {
         // Fallback legs are inherently sequential — each runs only if the

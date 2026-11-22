@@ -23,7 +23,9 @@ const NOW = 1_700_000_000_000;
 const okShot = (): ScreenshotResult => ({
   _tag: "ok",
   bytes: new Uint8Array([1, 2, 3]),
+  height: 630,
   mime: "image/jpeg",
+  width: 1200,
 });
 
 const makeFakes = () => {
@@ -33,7 +35,11 @@ const makeFakes = () => {
   const manager: CaptureManager = {
     capture: (request) => {
       captures.push(request);
-      return Promise.resolve(COVER_REF);
+      return Promise.resolve({
+        height: 400,
+        ref: COVER_REF,
+        width: 800,
+      });
     },
     fail: (args) => {
       fails.push(args);
@@ -118,7 +124,12 @@ describe("makeCoverResolver", () => {
     });
     const resolver = makeResolver(service, manager);
     const result = await resolver.resolveCover(PAGE_URL);
-    expect(result).toEqual({ ref: COVER_REF, source: "youtube" });
+    expect(result).toEqual({
+      height: null,
+      ref: COVER_REF,
+      source: "youtube",
+      width: null,
+    });
     expect(captures).toHaveLength(0);
     expect(pins).toHaveLength(0);
   });
@@ -136,7 +147,12 @@ describe("makeCoverResolver", () => {
       remoteUrl: THUMB_URL,
       source: "youtube",
     });
-    expect(result).toEqual({ ref: COVER_REF, source: "youtube" });
+    expect(result).toEqual({
+      height: 400,
+      ref: COVER_REF,
+      source: "youtube",
+      width: 800,
+    });
   });
 
   it("spotify pages resolve the oembed thumbnail and pin source spotify", async () => {
@@ -151,7 +167,12 @@ describe("makeCoverResolver", () => {
     const result = await resolver.resolveCover(SPOTIFY_URL);
     expect(captures[0]?.remoteUrl).toBe(OG_IMAGE_URL);
     expect(pins[0]?.source).toBe("spotify");
-    expect(result).toEqual({ ref: COVER_REF, source: "spotify" });
+    expect(result).toEqual({
+      height: 400,
+      ref: COVER_REF,
+      source: "spotify",
+      width: 800,
+    });
     void OE_URL;
   });
 
@@ -173,7 +194,12 @@ describe("makeCoverResolver", () => {
     const result = await resolver.resolveCover(SPOTIFY_URL);
     expect(fails[0]?.reason).toBe("no-source");
     expect(captures[0]?.remoteUrl).toBe(OG_IMAGE_URL);
-    expect(result).toEqual({ ref: COVER_REF, source: "opengraph" });
+    expect(result).toEqual({
+      height: 400,
+      ref: COVER_REF,
+      source: "opengraph",
+      width: 800,
+    });
   });
 
   it("returns null when every candidate misses", async () => {
@@ -204,7 +230,12 @@ describe("makeCoverResolver", () => {
       }
     );
     const result = await resolver.resolveCover(PLAIN_URL);
-    expect(result).toEqual({ ref: COVER_REF, source: "opengraph" });
+    expect(result).toEqual({
+      height: 400,
+      ref: COVER_REF,
+      source: "opengraph",
+      width: 800,
+    });
     expect(pins[0]?.source).toBe("opengraph");
     expect(shots).toHaveLength(0);
   });
@@ -229,7 +260,12 @@ describe("makeCoverResolver", () => {
       }
     );
     const result = await resolver.resolveCover(PLAIN_URL);
-    expect(result).toEqual({ ref: COVER_REF, source: "screenshot" });
+    expect(result).toEqual({
+      height: 630,
+      ref: COVER_REF,
+      source: "screenshot",
+      width: 1200,
+    });
     expect(captures).toHaveLength(0);
     expect(fails).toHaveLength(0);
     expect(pins[0]).toEqual({
@@ -275,7 +311,12 @@ describe("makeCoverResolver", () => {
       }
     );
     const result = await resolver.resolveCover(PLAIN_URL);
-    expect(result).toEqual({ ref: COVER_REF, source: "screenshot" });
+    expect(result).toEqual({
+      height: null,
+      ref: COVER_REF,
+      source: "screenshot",
+      width: null,
+    });
     expect(shots).toHaveLength(0);
   });
 });

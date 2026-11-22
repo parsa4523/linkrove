@@ -11,7 +11,9 @@ export type ScreenshotResult =
   | {
       readonly _tag: "ok";
       readonly bytes: Uint8Array;
+      readonly height: number;
       readonly mime: "image/jpeg";
+      readonly width: number;
     }
   | { readonly _tag: "oversized" }
   | { readonly _tag: "timeout" }
@@ -29,7 +31,8 @@ export interface ScreenshotterDeps {
 
 const JPEG_QUALITY = 80;
 const JPEG_RETRY_QUALITY = 60;
-const WINDOW_HEIGHT = 800;
+// The OG band: the fallback leg converges on the 1200x630 card default.
+const WINDOW_HEIGHT = 630;
 const WINDOW_WIDTH = 1200;
 
 const delay = async (ms: number): Promise<void> => {
@@ -93,6 +96,8 @@ export const makeScreenshotter = (deps: ScreenshotterDeps): Screenshotter => {
     }
     try {
       const image = await target.webContents.capturePage();
+      // Real pixels (Retina reports 2x logical); only the ratio survives.
+      const size = image.getSize();
       let jpeg = image.toJPEG(JPEG_QUALITY);
       if (jpeg.byteLength > COVER_BYTE_CAP) {
         jpeg = image.toJPEG(JPEG_RETRY_QUALITY);
@@ -100,7 +105,13 @@ export const makeScreenshotter = (deps: ScreenshotterDeps): Screenshotter => {
       if (jpeg.byteLength > COVER_BYTE_CAP) {
         return { _tag: "oversized" };
       }
-      return { _tag: "ok", bytes: jpeg, mime: "image/jpeg" };
+      return {
+        _tag: "ok",
+        bytes: jpeg,
+        height: size.height,
+        mime: "image/jpeg",
+        width: size.width,
+      };
     } catch {
       return { _tag: "unreachable" };
     }

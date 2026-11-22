@@ -42,8 +42,10 @@ export interface ExtensionStatus {
 
 /** A locally captured image ref served by the capture:// scheme. */
 export interface ResolvedCover {
+  readonly height: number | null;
   readonly ref: string;
   readonly source: "opengraph" | "screenshot" | "spotify" | "youtube";
+  readonly width: number | null;
 }
 
 export type Unsubscribe = () => void;

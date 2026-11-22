@@ -54,7 +54,12 @@ export const registerCapturesIpc = (deps: CapturesIpcDeps): void => {
         kind: "icon",
         remoteUrl,
       };
-      return manager.capture(request);
+      // The icon pipeline keeps its bare-ref shape; dims are cover-only.
+      const capture = async (): Promise<string | null> => {
+        const captured = await manager.capture(request);
+        return captured?.ref ?? null;
+      };
+      return capture();
     }
   );
 };
