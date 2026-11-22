@@ -18,6 +18,9 @@ local.db-*
 .env
 .env*.local
 
+# Codegraph local index (rebuildable; 11MB binary + daemon log)
+.codegraph/
+
 # IDEs and editors
 .vscode/*
 !.vscode/settings.json
