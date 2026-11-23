@@ -3,6 +3,7 @@
 // the dnd root drop target. Hover highlight is the AnimatedBackground pill
 // (it slides between rows); the active row's solid fill paints over it.
 import { useDroppable } from "@dnd-kit/core";
+import { Archive, LayoutGrid, Star, Upload } from "lucide-react";
 import type { MouseEventHandler, ReactNode } from "react";
 
 import { AnimatedBackground } from "../../ui/animated-background";
@@ -75,59 +76,34 @@ const LibraryRow = ({
   </button>
 );
 
-const GridGlyph = ({ tinted }: { readonly tinted: boolean }) => (
-  <svg
-    aria-hidden
+const GridIcon = ({ tinted }: { readonly tinted: boolean }) => (
+  <LayoutGrid
     className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas"}`}
     fill="currentColor"
-    viewBox="0 0 24 24"
-  >
-    <path d="M4 4h7v7H4V4Zm9 0h7v7h-7V4ZM4 13h7v7H4v-7Zm9 0h7v7h-7v-7Z" />
-  </svg>
+    strokeWidth={0}
+  />
 );
 
-const StarGlyph = ({ tinted }: { readonly tinted: boolean }) => (
-  <svg
-    aria-hidden
+const StarIcon = ({ tinted }: { readonly tinted: boolean }) => (
+  <Star
     className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
     fill="currentColor"
-    viewBox="0 0 24 24"
-  >
-    <path d="m12 3.6 2.6 5.4 5.9.8-4.3 4.1 1.05 5.9L12 17l-5.5 2.8 1.05-5.9L3.5 9.8l5.9-.8L12 3.6Z" />
-  </svg>
+    strokeWidth={0}
+  />
 );
 
-const ArchiveGlyph = ({ tinted }: { readonly tinted: boolean }) => (
-  <svg
-    aria-hidden
+const ArchiveIcon = ({ tinted }: { readonly tinted: boolean }) => (
+  <Archive
     className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    viewBox="0 0 24 24"
-  >
-    <path
-      d="M4 8h16v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V8Zm0-3h16v2H4V5Zm6 6h4v2h-4v-2Z"
-      strokeLinejoin="round"
-    />
-  </svg>
+    strokeWidth={1.6}
+  />
 );
 
-const UnsortedGlyph = ({ tinted }: { readonly tinted: boolean }) => (
-  <svg
-    aria-hidden
+const UnsortedIcon = ({ tinted }: { readonly tinted: boolean }) => (
+  <Upload
     className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    viewBox="0 0 24 24"
-  >
-    <path
-      d="M12 3v10m0-10-3.5 3.5M12 3l3.5 3.5M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
+    strokeWidth={1.6}
+  />
 );
 
 export const SectionLabel = ({
@@ -203,7 +179,7 @@ export const LibrarySection = ({
           <LibraryRow
             active={activeView === "all"}
             count={counts.live}
-            icon={<GridGlyph tinted={activeView !== "all"} />}
+            icon={<GridIcon tinted={activeView !== "all"} />}
             label="All bookmarks"
             onSelect={() => {
               onSelect("all");
@@ -214,7 +190,7 @@ export const LibrarySection = ({
           active={activeView === "favorites"}
           count={counts.favorited}
           data-id="view-favorites"
-          icon={<StarGlyph tinted={activeView !== "favorites"} />}
+          icon={<StarIcon tinted={activeView !== "favorites"} />}
           label="Favorites"
           onSelect={() => {
             onSelect("favorites");
@@ -224,7 +200,7 @@ export const LibrarySection = ({
           active={activeView === "archive"}
           count={counts.trashed}
           data-id="view-archive"
-          icon={<ArchiveGlyph tinted={activeView !== "archive"} />}
+          icon={<ArchiveIcon tinted={activeView !== "archive"} />}
           label="Archived"
           onSelect={() => {
             onSelect("archive");
@@ -234,7 +210,7 @@ export const LibrarySection = ({
           active={activeView === "unsorted"}
           count={counts.unsorted}
           data-id="view-unsorted"
-          icon={<UnsortedGlyph tinted={activeView !== "unsorted"} />}
+          icon={<UnsortedIcon tinted={activeView !== "unsorted"} />}
           label="Unsorted"
           onSelect={() => {
             onSelect("unsorted");

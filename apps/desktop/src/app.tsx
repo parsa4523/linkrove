@@ -18,6 +18,7 @@ import {
   nowIso,
   tagPatch,
 } from "@bookmark/schema/writes";
+import { Archive, ChevronLeft, Folder, Inbox, Star } from "lucide-react";
 import { MotionConfig } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -69,7 +70,6 @@ import {
 import { prefsOf, writePrefs } from "./lib/ui-prefs";
 import { Button } from "./ui/button";
 import { EmptyState } from "./ui/empty-state";
-import { ArchiveGlyph, FolderGlyph, InboxGlyph, StarGlyph } from "./ui/glyphs";
 import { TagChip } from "./ui/tag-chip";
 
 type MainView = "bookmarks" | "settings";
@@ -584,7 +584,7 @@ export default function App() {
     if (libraryView === "archive") {
       return (
         <EmptyState
-          glyph={<ArchiveGlyph />}
+          glyph={<Archive />}
           hint="Archived items rest here until you restore them."
           title="Archive is empty"
         />
@@ -593,7 +593,7 @@ export default function App() {
     if (libraryView === "favorites") {
       return (
         <EmptyState
-          glyph={<StarGlyph />}
+          glyph={<Star />}
           hint="Star a bookmark to pin it here."
           title="No favorites yet"
         />
@@ -602,7 +602,7 @@ export default function App() {
     if (libraryView === "unsorted") {
       return (
         <EmptyState
-          glyph={<InboxGlyph />}
+          glyph={<Inbox />}
           hint="Everything is filed. New top-level bookmarks land here."
           title="Nothing unsorted"
         />
@@ -620,7 +620,7 @@ export default function App() {
     if (currentCollectionId !== null) {
       return (
         <EmptyState
-          glyph={<FolderGlyph />}
+          glyph={<Folder />}
           hint="Bookmarks you file here will appear. Drag cards in, or move them from the sheet."
           title={`Nothing in ${collectionNameOf(currentCollectionId)} yet`}
         />
@@ -634,7 +634,7 @@ export default function App() {
             setSheet({ mode: "add" });
           },
         }}
-        glyph={<InboxGlyph />}
+        glyph={<Inbox />}
         hint="Save your first link — paste a URL or press ⌘N."
         title="No bookmarks yet"
       />
@@ -792,18 +792,7 @@ export default function App() {
                       }}
                       type="button"
                     >
-                      <svg
-                        aria-hidden
-                        className="size-4"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth="2"
-                        viewBox="0 0 24 24"
-                      >
-                        <path d="m15 6-6 6 6 6" />
-                      </svg>
+                      <ChevronLeft className="size-4" />
                     </button>
                     <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
                       Settings

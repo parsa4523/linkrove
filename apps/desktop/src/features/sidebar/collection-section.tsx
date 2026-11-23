@@ -4,6 +4,7 @@
 // entry list — the DOM order — wrapped by AnimatedBackground so the hover
 // pill slides between rows.
 import { useDroppable } from "@dnd-kit/core";
+import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type {
   Dispatch,
@@ -327,17 +328,7 @@ export const CollectionSection = ({
           }}
           type="button"
         >
-          <svg
-            aria-hidden
-            className="size-3"
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeWidth="2"
-            viewBox="0 0 24 24"
-          >
-            <path d="M12 5v14M5 12h14" />
-          </svg>
+          <Plus className="size-3" />
         </button>
       </div>
       <div className="flex flex-col gap-0.5">

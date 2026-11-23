@@ -1,5 +1,7 @@
 // CollectionRow: the design's sidebar collection row — disclosure chevron, tone-
 // colored collection glyph, name, subtree count, hover rename/add-child actions.
+import { ChevronRight, Folder, Pencil, Plus } from "lucide-react";
+
 export interface CollectionRowProps {
   readonly active: boolean;
   readonly count: number;
@@ -17,6 +19,7 @@ export interface CollectionRowProps {
 
 const chevronClassOf = (active: boolean, expanded: boolean): string =>
   [
+    "size-4",
     active ? "text-canvas/70" : "text-ink-faint",
     expanded ? "rotate-90" : "",
     "transition-transform",
@@ -63,28 +66,13 @@ export const CollectionRow = ({
         }}
         className={hasChildren ? "cursor-pointer" : "invisible"}
       >
-        <svg
-          className={chevronClassOf(active, expanded)}
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          viewBox="0 0 24 24"
-          width="16"
-          height="16"
-        >
-          <path d="m9 6 6 6-6 6" />
-        </svg>
+        <ChevronRight className={chevronClassOf(active, expanded)} />
       </span>
-      <svg
-        aria-hidden
+      <Folder
         className="mx-1 size-[18px] shrink-0"
-        style={{ fill: toneColor }}
-        viewBox="0 0 24 24"
-      >
-        <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.6a1.5 1.5 0 0 1 1.06.44l1.4 1.4a.5.5 0 0 0 .35.16H19A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z" />
-      </svg>
+        fill={toneColor}
+        strokeWidth={0}
+      />
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span
         className={`text-xs font-medium group-hover/fr:hidden ${
@@ -104,18 +92,7 @@ export const CollectionRow = ({
         }}
         type="button"
       >
-        <svg
-          aria-hidden
-          className="size-3"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="1.6"
-          viewBox="0 0 24 24"
-        >
-          <path d="m16.5 4.5 3 3M4 20l.9-3.6L15.6 5.7a1.5 1.5 0 0 1 2.12 0l.58.58a1.5 1.5 0 0 1 0 2.12L7.6 19.1 4 20Z" />
-        </svg>
+        <Pencil className="size-3" strokeWidth={1.6} />
       </button>
       <button
         aria-label={`New collection inside ${title}`}
@@ -126,17 +103,7 @@ export const CollectionRow = ({
         }}
         type="button"
       >
-        <svg
-          aria-hidden
-          className="size-3"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="2"
-          viewBox="0 0 24 24"
-        >
-          <path d="M12 5v14M5 12h14" />
-        </svg>
+        <Plus className="size-3" />
       </button>
     </span>
   </div>

@@ -1,5 +1,7 @@
 // Title/URL fields of the bookmark sheet — edit mode is Title-first, add mode
 // is URL-first with the "Fetched from page" chip. Meta line lives in SheetMeta.
+import { Check } from "lucide-react";
+
 import { FieldRow } from "../../../ui/field-row";
 import { TextField } from "../../../ui/text-field";
 import type { NodeRow } from "./commits";
@@ -93,18 +95,7 @@ export const SheetFields = ({
         <TextField onChange={onTitleChange} value={title} />
         {autoTitle && fetchedTitle !== null && fetchedTitle !== "" ? (
           <span className="fetched">
-            <svg
-              aria-hidden
-              fill="none"
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2.4"
-              viewBox="0 0 24 24"
-              width="12"
-            >
-              <path d="m5 13 4 4L19 7" />
-            </svg>
+            <Check className="size-3" strokeWidth={2.4} />
             Fetched from page
           </span>
         ) : null}

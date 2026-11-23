@@ -3,9 +3,9 @@
 // keyboard selection (data-selected drives the row styles in index.css).
 import { bookmarks as bookmarkQueries } from "@bookmark/schema/queries";
 import { Command } from "cmdk";
+import { Archive, LayoutGrid, Plus, Settings, SquarePlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { ReactElement } from "react";
 
 import { useQuery } from "../../evolu/store";
 import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
@@ -30,52 +30,6 @@ interface CommandPaletteProps {
 const noopSelect = (): void => {
   // Disabled row: no selection model exists yet (future multi-select).
 };
-
-const glyphProps = {
-  "aria-hidden": true,
-  fill: "none",
-  stroke: "currentColor",
-  strokeLinecap: "round" as const,
-  strokeLinejoin: "round" as const,
-  strokeWidth: 1.8,
-  viewBox: "0 0 24 24",
-};
-
-const NewBookmarkGlyph = (): ReactElement => (
-  <svg {...glyphProps}>
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-);
-
-const NewCollectionGlyph = (): ReactElement => (
-  <svg {...glyphProps}>
-    <path d="M3.5 6.5A1.5 1.5 0 0 1 5 5h4.6a1.5 1.5 0 0 1 1.06.44l1.4 1.4a.5.5 0 0 0 .35.16H19A1.5 1.5 0 0 1 20.5 8.5v9A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5v-11Z" />
-    <path d="M12 10.5v5M9.5 13h5" />
-  </svg>
-);
-
-const GridGlyph = (): ReactElement => (
-  <svg {...glyphProps}>
-    <rect height="7" rx="1.5" width="7" x="4" y="4" />
-    <rect height="7" rx="1.5" width="7" x="13" y="4" />
-    <rect height="7" rx="1.5" width="7" x="4" y="13" />
-    <rect height="7" rx="1.5" width="7" x="13" y="13" />
-  </svg>
-);
-
-const ArchiveGlyph = (): ReactElement => (
-  <svg {...glyphProps}>
-    <rect height="4" rx="1" width="18" x="3" y="3" />
-    <path d="M5 7v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M10 12h4" />
-  </svg>
-);
-
-const SettingsGlyph = (): ReactElement => (
-  <svg {...glyphProps}>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9c.66.28 1.1.92 1.03 1.63" />
-  </svg>
-);
 
 export const CommandPalette = ({
   onCreateBookmark,
@@ -196,27 +150,27 @@ export const CommandPalette = ({
                   below the fold by a wall of bookmark hits. */}
                 <Command.Group heading="Commands">
                   <Command.Item className="pcmd" onSelect={onCreateBookmark}>
-                    <NewBookmarkGlyph />
+                    <Plus strokeWidth={1.8} />
                     <span>New bookmark</span>
                     <span className="pck">⌘ N</span>
                   </Command.Item>
                   <Command.Item className="pcmd" onSelect={onCreateCollection}>
-                    <NewCollectionGlyph />
+                    <SquarePlus strokeWidth={1.8} />
                     <span>New collection</span>
                     <span className="pck">⇧ ⌘ N</span>
                   </Command.Item>
                   <Command.Item className="pcmd" onSelect={onToggleView}>
-                    <GridGlyph />
+                    <LayoutGrid strokeWidth={1.8} />
                     <span>Toggle grid / list</span>
                     <span className="pck">⌘ G</span>
                   </Command.Item>
                   <Command.Item className="pcmd" disabled onSelect={noopSelect}>
-                    <ArchiveGlyph />
+                    <Archive strokeWidth={1.8} />
                     <span>Archive selection</span>
                     <span className="pck">⌘ ⌫</span>
                   </Command.Item>
                   <Command.Item className="pcmd" onSelect={onOpenSettings}>
-                    <SettingsGlyph />
+                    <Settings strokeWidth={1.8} />
                     <span>Open settings</span>
                     <span className="pck">⌘ ,</span>
                   </Command.Item>

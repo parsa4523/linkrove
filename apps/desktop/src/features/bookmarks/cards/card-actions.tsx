@@ -1,57 +1,10 @@
 // CardActions: the design's hover-revealed circular blur actions (favorite /
-// edit / trash) and glyphs shared by the card + sidebar.
+// edit / trash).
+import { Pencil, Star, Trash } from "lucide-react";
 
 /** Circular blur action button (hover-revealed), per the design's sc-actions. */
 export const ACTION_CLASS =
   "app-no-drag flex size-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65";
-
-const StarGlyph = ({ filled = false }: { readonly filled?: boolean }) => (
-  <svg
-    aria-hidden
-    className="size-3.5"
-    fill={filled ? "currentColor" : "none"}
-    stroke="currentColor"
-    strokeLinejoin="round"
-    strokeWidth="1.6"
-    viewBox="0 0 24 24"
-  >
-    <path d="m12 3.6 2.6 5.4 5.9.8-4.3 4.1 1.05 5.9L12 17l-5.25 2.8 1.05-5.9L3.5 9.8l5.9-.8L12 3.6Z" />
-  </svg>
-);
-
-export const PencilGlyph = () => (
-  <svg
-    aria-hidden
-    className="size-3.5"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    viewBox="0 0 24 24"
-  >
-    <path
-      d="m16.5 4.5 3 3M4 20l.9-3.6L15.6 5.7a1.5 1.5 0 0 1 2.12 0l.58.58a1.5 1.5 0 0 1 0 2.12L7.6 19.1 4 20Z"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-export const TrashGlyph = () => (
-  <svg
-    aria-hidden
-    className="size-3.5"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.6"
-    viewBox="0 0 24 24"
-  >
-    <path
-      d="M6 7.5h12M9.5 7.5V6a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 6v1.5m-7 0 .6 10a1.5 1.5 0 0 0 1.5 1.4h4.8a1.5 1.5 0 0 0 1.5-1.4l.6-10"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
 
 interface CardActionsProps {
   readonly favorited: boolean;
@@ -97,7 +50,11 @@ export const CardActions = ({
         }}
         type="button"
       >
-        <StarGlyph filled={favorited} />
+        <Star
+          className="size-3.5"
+          fill={favorited ? "currentColor" : "none"}
+          strokeWidth={1.6}
+        />
       </button>
       {onEdit === undefined ? null : (
         <button
@@ -108,7 +65,7 @@ export const CardActions = ({
           }}
           type="button"
         >
-          <PencilGlyph />
+          <Pencil className="size-3.5" strokeWidth={1.6} />
         </button>
       )}
       <button
@@ -119,7 +76,7 @@ export const CardActions = ({
         }}
         type="button"
       >
-        <TrashGlyph />
+        <Trash className="size-3.5" strokeWidth={1.6} />
       </button>
     </div>
   );

@@ -1,6 +1,7 @@
 // TagCloud: the sidebar's TAGS chips (design TagChip) — click filters the
 // grid; hover reveals rename/delete. Selection/commits stay in App.
 import { tags as tagQueries } from "@bookmark/schema/queries";
+import { Pencil, X } from "lucide-react";
 import { useState } from "react";
 
 import { useQuery } from "../../evolu/store";
@@ -173,18 +174,7 @@ export const TagCloud = ({
                   }}
                   type="button"
                 >
-                  <svg
-                    aria-hidden
-                    className="size-2.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth="1.8"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="m16.5 4.5 3 3M4 20l.9-3.6L15.6 5.7a1.5 1.5 0 0 1 2.12 0l.58.58a1.5 1.5 0 0 1 0 2.12L7.6 19.1 4 20Z" />
-                  </svg>
+                  <Pencil className="size-2.5" strokeWidth={1.8} />
                 </button>
                 <button
                   aria-label={`Delete tag ${row.name}`}
@@ -194,16 +184,7 @@ export const TagCloud = ({
                   }}
                   type="button"
                 >
-                  <svg
-                    aria-hidden
-                    className="size-2.5"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" />
-                  </svg>
+                  <X className="size-2.5" />
                 </button>
               </span>
             </span>

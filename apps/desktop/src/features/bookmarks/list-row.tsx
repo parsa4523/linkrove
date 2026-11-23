@@ -1,7 +1,8 @@
 // ListRow: single-line bookmark row for the list view (favicon, title,
 // collection-tone meta, hover star/edit/trash; trashed shows restore).
+import { Pencil, Star, Trash } from "lucide-react";
+
 import { detectSite } from "../../lib/site-detect";
-import { PencilGlyph } from "./cards/card-actions";
 import { Favicon } from "./cards/favicon";
 import { savedLabelOf } from "./cards/save-card";
 import type { CardRow } from "./cards/save-card";
@@ -57,17 +58,11 @@ export const ListRow = ({
               }}
               type="button"
             >
-              <svg
-                aria-hidden
+              <Star
                 className="size-4"
                 fill={favorited ? "currentColor" : "none"}
-                stroke="currentColor"
-                strokeLinejoin="round"
-                strokeWidth="1.6"
-                viewBox="0 0 24 24"
-              >
-                <path d="m12 3.6 2.6 5.4 5.9.8-4.3 4.1 1.05 5.9L12 17l-5.25 2.8 1.05-5.9L3.5 9.8l5.9-.8L12 3.6Z" />
-              </svg>
+                strokeWidth={1.6}
+              />
             </button>
             {onEdit === undefined ? null : (
               <button
@@ -78,7 +73,7 @@ export const ListRow = ({
                 }}
                 type="button"
               >
-                <PencilGlyph />
+                <Pencil className="size-3.5" strokeWidth={1.6} />
               </button>
             )}
             <button
@@ -89,20 +84,7 @@ export const ListRow = ({
               }}
               type="button"
             >
-              <svg
-                aria-hidden
-                className="size-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  d="M6 7.5h12M9.5 7.5V6a1.5 1.5 0 0 1 1.5-1.5h2A1.5 1.5 0 0 1 14.5 6v1.5m-7 0 .6 10a1.5 1.5 0 0 0 1.5 1.4h4.8a1.5 1.5 0 0 0 1.5-1.4l.6-10"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
+              <Trash className="size-4" strokeWidth={1.6} />
             </button>
           </>
         ) : (

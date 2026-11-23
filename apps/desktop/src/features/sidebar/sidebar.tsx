@@ -1,8 +1,9 @@
-import type { SourceView } from "../../lib/library";
 // Sidebar: the design's left rail — drag strip (traffic lights), wordmark,
 // ⌘K search row, Library / Collections / Browsers / Tags sections and the sync +
 // user footer. 232px, transparent over the canvas.
-import { SearchGlyph } from "../bookmarks/glyphs";
+import { Search } from "lucide-react";
+
+import type { SourceView } from "../../lib/library";
 import type { TagRow } from "../tags/tag-cloud";
 import { TagCloud } from "../tags/tag-cloud";
 import { BrowserSection } from "./browser-section";
@@ -57,7 +58,7 @@ export const Sidebar = (props: SidebarProps) => (
       onClick={props.onOpenPalette}
       type="button"
     >
-      <SearchGlyph className="size-3.5" />
+      <Search className="size-3.5" />
       <span className="flex-1 text-left">Search bookmarks…</span>
       <kbd className="bg-surface text-ink-faint rounded-md px-1.5 py-1 text-[11px] font-medium">
         ⌘K

@@ -1,3 +1,4 @@
+import { ChevronDown, LayoutGrid, Menu, Plus } from "lucide-react";
 // Toolbar: the design's panel header — view title, count pill, active-tag
 // chip, sort dropdown, grid/list segmented control and the accent New button.
 import { AnimatePresence, motion } from "motion/react";
@@ -5,12 +6,6 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../../ui/button";
 import { POP_SPRING } from "../../ui/motion";
-import {
-  ChevronDownGlyph,
-  GridIconGlyph,
-  ListIconGlyph,
-  PlusGlyph,
-} from "./glyphs";
 import type { SortMode } from "./sort-rows";
 
 interface ToolbarProps {
@@ -99,7 +94,7 @@ export const Toolbar = ({
           type="button"
         >
           {SORT_LABELS[sortMode]}
-          <ChevronDownGlyph />
+          <ChevronDown className="size-3.5" />
         </button>
         <AnimatePresence>
           {sortOpen ? (
@@ -153,7 +148,7 @@ export const Toolbar = ({
             />
           ) : null}
           <span className="relative z-10">
-            <GridIconGlyph className="size-4" />
+            <LayoutGrid className="size-4" strokeWidth={1.8} />
           </span>
         </button>
         <button
@@ -175,13 +170,13 @@ export const Toolbar = ({
             />
           ) : null}
           <span className="relative z-10">
-            <ListIconGlyph className="size-4" />
+            <Menu className="size-4" />
           </span>
         </button>
       </div>
       <Button
         className="shadow-card h-9"
-        icon={<PlusGlyph />}
+        icon={<Plus className="size-3.5" />}
         onClick={onCreate}
         shape="pill"
         size="md"

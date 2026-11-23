@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 // SheetShell — the 460px right side sheet, mirroring the Doop `SheetShell`
 // (cvsmk9ccyo). Visuals in the Doop-port CSS in index.css. Escape closes the
 // sheet unless a descendant consumed the key (defaultPrevented); Tab is
@@ -97,19 +98,7 @@ export const SheetShell = ({
           onClick={onClose}
           type="button"
         >
-          <svg
-            aria-hidden
-            fill="none"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.6"
-            viewBox="0 0 24 24"
-            width="18"
-            height="18"
-          >
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
+          <X className="size-[18px]" />
         </button>
       </div>
       <div className="bbody">{children}</div>

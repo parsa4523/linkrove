@@ -1,5 +1,7 @@
 // CollectionPicker — the sheet's collection row, mirroring the Doop
 // `CollectionPicker` (cjp6cb9hdr). Visuals in the Doop-port CSS in index.css.
+import { ChevronDown } from "lucide-react";
+
 interface CollectionPickerProps {
   readonly count?: number;
   /** Combobox semantics: whether the options popover is open. */
@@ -28,18 +30,7 @@ export const CollectionPicker = ({
     {typeof count === "number" ? (
       <span className="ccnt">· {String(count)}</span>
     ) : null}
-    <svg
-      aria-hidden
-      className="cchev"
-      fill="none"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="2"
-      viewBox="0 0 24 24"
-    >
-      <path d="m6 9 6 6 6-6" />
-    </svg>
+    <ChevronDown className="cchev" />
   </button>
 );
 

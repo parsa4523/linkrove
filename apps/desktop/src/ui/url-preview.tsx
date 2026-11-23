@@ -1,8 +1,7 @@
+import { Inbox, Lock } from "lucide-react";
 // UrlPreview — the sheet's browser-chrome preview block, mirroring the Doop
 // `UrlPreview` (cvgf71m7bz). Visuals in the Doop-port CSS in index.css.
 import type { ReactElement, ReactNode } from "react";
-
-import { InboxGlyph } from "./glyphs";
 
 interface UrlPreviewProps {
   readonly loading: boolean;
@@ -14,7 +13,7 @@ const TRAFFIC_COLORS = ["#FF5F57", "#FEBC2E", "#28C840"] as const;
 
 const NoMedia = (): ReactElement => (
   <div className="umedia-empty">
-    <InboxGlyph />
+    <Inbox />
     <span>No preview captured</span>
   </div>
 );
@@ -38,19 +37,7 @@ export const UrlPreview = ({ loading, media, url }: UrlPreviewProps) => (
         ))}
       </div>
       <div className="upill">
-        <svg
-          aria-hidden
-          className="upv-lock"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          strokeWidth="2"
-          viewBox="0 0 24 24"
-        >
-          <rect height="11" rx="2" width="18" x="3" y="11" />
-          <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-        </svg>
+        <Lock className="upv-lock" />
         <span>{url}</span>
       </div>
     </div>

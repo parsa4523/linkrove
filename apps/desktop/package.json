@@ -33,6 +33,7 @@
     "cmdk": "^1.1.1",
     "effect": "^4.0.6",
     "image-size": "^2.1.0",
+    "lucide-react": "^1.78.0",
     "metascraper": "^5.58.5",
     "metascraper-description": "^5.58.4",
     "metascraper-image": "^5.58.4",
