@@ -120,6 +120,9 @@ export const AspectRatioPicker = ({
             <rect
               height={MARKS[markKeyOf(shape.id)].height}
               rx={2}
+              // Dashed outline: dynamic is no fixed ratio, so its mark is
+              // deliberately indeterminate (the placeholder idiom).
+              strokeDasharray={shape.id === null ? "3 2.4" : undefined}
               stroke="currentColor"
               strokeWidth={1.5}
               width={MARKS[markKeyOf(shape.id)].width}
