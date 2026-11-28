@@ -222,6 +222,39 @@ describe("makeCaptureManager", () => {
     expect(fetches).toBe(1);
   });
 
+  it("separates concurrent icon and cover captures of one URL", async () => {
+    const { service } = makeFakeStore();
+    const seen: number[] = [];
+    const manager = makeCaptureManager({
+      fetchBytes: async (_url, byteCap) => {
+        seen.push(byteCap);
+        await sleep(5);
+        return OK_PNG;
+      },
+      log: () => {},
+      now: () => NOW,
+      run: Effect.runPromise,
+      semaphore: Semaphore.makeUnsafe(4),
+      store: service,
+    });
+    const [icon, cover] = await Promise.all([
+      manager.capture({
+        byteCap: 1024 * 1024,
+        kind: "icon",
+        remoteUrl: URL_UNDER_TEST,
+      }),
+      manager.capture({
+        byteCap: 2 * 1024 * 1024,
+        kind: "cover",
+        remoteUrl: URL_UNDER_TEST,
+      }),
+    ]);
+    expect(seen).toEqual([1024 * 1024, 2 * 1024 * 1024]);
+    expect(icon).not.toBeNull();
+    expect(cover).not.toBeNull();
+    expect(icon).not.toBe(cover);
+  });
+
   it("caps concurrent fetches at the semaphore permit count", async () => {
     const { service } = makeFakeStore();
     let inFetch = 0;

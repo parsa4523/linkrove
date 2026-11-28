@@ -1,5 +1,8 @@
 // actuator-ops tests: pure op builders for pushes toward one target source.
-import { remoteStateHashKey } from "@bookmark/extension-protocol";
+import {
+  contentHashKey,
+  remoteStateHashKey,
+} from "@bookmark/extension-protocol";
 import type { MappingRow } from "@bookmark/ingest/diff";
 import { describe, expect, it } from "vitest";
 
@@ -56,7 +59,7 @@ describe("buildNodePushOps", () => {
       url: "https://docs.example",
     });
     expect(plan.pendings[0]).toMatchObject({
-      echoHash: "Docs https://docs.example",
+      echoHash: contentHashKey("Docs", "https://docs.example"),
       hash: remoteStateHashKey("Docs", "https://docs.example", null),
       kind: "create",
       nodeId: "n1",

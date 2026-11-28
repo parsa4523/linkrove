@@ -128,7 +128,10 @@ export const makeCaptureManager = (
         log(`rejected capture url (caller bug): ${remoteUrl}`);
         return Promise.resolve(null);
       }
-      const pending = inFlight.get(remoteUrl);
+      // Keyed by kind too: icon (1 MiB cap) and cover (2 MiB) requests for
+      // one URL must not share a promise — the lower cap would deny the other.
+      const key = `${kind}:${remoteUrl}`;
+      const pending = inFlight.get(key);
       if (pending !== undefined) {
         return pending;
       }
@@ -172,10 +175,10 @@ export const makeCaptureManager = (
           log(`capture failed without a typed reason (${String(error)})`);
           return null;
         } finally {
-          inFlight.delete(remoteUrl);
+          inFlight.delete(key);
         }
       })();
-      inFlight.set(remoteUrl, promise);
+      inFlight.set(key, promise);
       return promise;
     },
 
