@@ -8,11 +8,14 @@ import {
   ESTIMATED_CARD_HEIGHT,
   MAX_COLUMNS,
   MIN_COLUMNS,
+  SECTION_HEADER_HEIGHT,
   TARGET_CARD_WIDTH,
   WALL_GAP,
   columnCountOf,
   columnWidthOf,
+  layoutSectionedWall,
   layoutWall,
+  sectionOfOrder,
 } from "./wall-layout";
 
 const heightMap = (entries: Record<string, number>): Map<string, number> =>
@@ -179,5 +182,103 @@ describe("layoutWall", () => {
     expect(after.positions.get("c")).toEqual({ x: 0, y: 100 });
     expect(after.positions.get("d")).toEqual({ x: 0, y: 200 });
     expect(after.positions.get("a")).toEqual({ x: 0, y: 300 });
+  });
+});
+
+describe("sectionOfOrder", () => {
+  const now = Date.now();
+  const DAY = 86_400_000;
+  const age = (days: number): Date => new Date(now - days * DAY);
+
+  it("bands recency into Today / This week / Earlier", () => {
+    const groups = sectionOfOrder(
+      ["a", "b", "c", "d"],
+      new Map([
+        ["a", age(0.1)],
+        ["b", age(2)],
+        ["c", age(30)],
+        ["d", age(0.5)],
+      ])
+    );
+    expect(groups).toEqual([["a", "d"], ["b"], ["c"]]);
+  });
+
+  it("returns a single unlabelled group when nothing is fresh", () => {
+    const groups = sectionOfOrder(
+      ["a", "b"],
+      new Map([
+        ["a", age(10)],
+        ["b", age(40)],
+      ])
+    );
+    expect(groups).toEqual([["a", "b"]]);
+  });
+
+  it("routes rows without a date to the older band", () => {
+    const groups = sectionOfOrder(
+      ["a", "b"],
+      new Map([
+        ["a", null],
+        ["b", age(0.2)],
+      ])
+    );
+    expect(groups).toEqual([["b"], ["a"]]);
+  });
+});
+
+describe("layoutSectionedWall", () => {
+  it("reserves the header band above each labelled section's cards", () => {
+    const laid = layoutSectionedWall(
+      [["a", "b"], ["c"]],
+      ["Today", "This week"],
+      heightMap({ a: 100, b: 100, c: 100 }),
+      100,
+      0,
+      1
+    );
+    expect(laid.sections).toHaveLength(2);
+    expect(laid.sections[0]?.top).toBe(0);
+    expect(laid.sections[0]?.positions.get("a")).toEqual({
+      x: 0,
+      y: SECTION_HEADER_HEIGHT,
+    });
+    expect(laid.sections[0]?.positions.get("b")).toEqual({
+      x: 0,
+      y: SECTION_HEADER_HEIGHT + 100,
+    });
+    const secondTop = SECTION_HEADER_HEIGHT + 200;
+    expect(laid.sections[1]?.top).toBe(secondTop);
+    expect(laid.sections[1]?.positions.get("c")).toEqual({
+      x: 0,
+      y: secondTop + SECTION_HEADER_HEIGHT,
+    });
+    expect(laid.wallHeight).toBe(secondTop + SECTION_HEADER_HEIGHT + 100);
+  });
+
+  it("lays an unlabelled single group flat from the top", () => {
+    const laid = layoutSectionedWall(
+      [["a", "b"]],
+      [null],
+      heightMap({ a: 100, b: 100 }),
+      100,
+      0,
+      1
+    );
+    expect(laid.sections[0]?.positions.get("a")).toEqual({ x: 0, y: 0 });
+    expect(laid.sections[0]?.positions.get("b")).toEqual({ x: 0, y: 100 });
+    expect(laid.wallHeight).toBe(200);
+  });
+
+  it("returns an empty layout for zero columns", () => {
+    const laid = layoutSectionedWall(
+      [["a"]],
+      ["Today"],
+      heightMap({}),
+      100,
+      0,
+      0
+    );
+    expect(laid.wallHeight).toBe(0);
+    expect(laid.sections).toHaveLength(0);
   });
 });

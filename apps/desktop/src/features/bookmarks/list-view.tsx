@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-// ListView: single-column rows (favicon, title, collection-tone meta, hover
+// ListView: single-column dense rows (favicon, title, url, tags, meta, hover
 // star/trash) for the toolbar's list view mode.
 import type { CardRow } from "./cards/bookmark-card";
 import { ListRow } from "./list-row";
@@ -10,9 +10,13 @@ interface ListViewProps {
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
+  readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
-  onTrash: (nodeId: string) => void;
+  readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
+  readonly onTrash: (nodeId: string) => void;
   readonly rows: readonly CardRow[];
+  readonly selectedIds?: ReadonlySet<string>;
+  readonly selectionMode?: boolean;
   readonly toneColorOf: (collectionId: string | null) => string;
 }
 
@@ -21,9 +25,13 @@ export const ListView = ({
   collectionNameOf,
   onEdit,
   onRestore,
+  onTagClick,
   onToggleFavorite,
+  onToggleSelect,
   onTrash,
   rows,
+  selectedIds,
+  selectionMode,
   toneColorOf,
 }: ListViewProps) => (
   <div className="app-no-drag flex min-h-0 flex-1 flex-col overflow-auto">
@@ -38,9 +46,13 @@ export const ListView = ({
             key={row.id}
             onEdit={onEdit}
             onRestore={onRestore}
+            onTagClick={onTagClick}
             onToggleFavorite={onToggleFavorite}
+            onToggleSelect={onToggleSelect}
             onTrash={onTrash}
             row={row}
+            selected={selectedIds?.has(row.id) ?? false}
+            selectionMode={(selectionMode ?? false) && row.deletedAt === null}
             toneColor={toneColorOf(row.parentId)}
           />
         ))}

@@ -37,7 +37,7 @@ const ROW_CLASS =
   "app-no-drag relative flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-[13px] font-medium";
 
 const rowClassOf = (active: boolean): string =>
-  active ? "bg-ink text-canvas shadow-float" : "text-ink-soft hover:text-ink";
+  active ? "bg-ink text-on-ink shadow-float" : "text-ink-soft hover:text-ink";
 
 const LibraryRow = ({
   active,
@@ -67,7 +67,7 @@ const LibraryRow = ({
     <span
       className={
         active
-          ? "text-canvas/70 text-xs font-medium"
+          ? "text-on-ink-soft text-xs font-medium"
           : "text-ink-faint text-xs font-medium"
       }
     >
@@ -78,7 +78,7 @@ const LibraryRow = ({
 
 const GridIcon = ({ tinted }: { readonly tinted: boolean }) => (
   <LayoutGrid
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas"}`}
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink"}`}
     fill="currentColor"
     strokeWidth={0}
   />
@@ -86,7 +86,7 @@ const GridIcon = ({ tinted }: { readonly tinted: boolean }) => (
 
 const StarIcon = ({ tinted }: { readonly tinted: boolean }) => (
   <Star
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink opacity-90"}`}
     fill="currentColor"
     strokeWidth={0}
   />
@@ -94,14 +94,14 @@ const StarIcon = ({ tinted }: { readonly tinted: boolean }) => (
 
 const ArchiveIcon = ({ tinted }: { readonly tinted: boolean }) => (
   <Archive
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink opacity-90"}`}
     strokeWidth={1.6}
   />
 );
 
 const UnsortedIcon = ({ tinted }: { readonly tinted: boolean }) => (
   <Upload
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-canvas opacity-90"}`}
+    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink opacity-90"}`}
     strokeWidth={1.6}
   />
 );

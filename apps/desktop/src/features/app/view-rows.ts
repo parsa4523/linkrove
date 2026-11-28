@@ -118,3 +118,72 @@ export const viewTitleOf = (args: ViewTitleArgs): string => {
   }
   return "All bookmarks";
 };
+
+export interface CrumbRow {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly title: string;
+}
+
+/** Breadcrumb path (root → current collection) for the toolbar. Pure; a
+ * cycle or missing row truncates the path at the deepest resolvable id. */
+export const crumbsOf = (
+  collectionId: string | null,
+  rows: readonly CrumbRow[]
+): readonly { id: string | null; title: string }[] => {
+  if (collectionId === null) {
+    return [];
+  }
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const chain: { id: string | null; title: string }[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = collectionId;
+  while (cursor !== null && !seen.has(cursor)) {
+    const row = byId.get(cursor);
+    if (row === undefined) {
+      break;
+    }
+    seen.add(cursor);
+    chain.push({ id: row.id, title: row.title });
+    cursor = row.parentId;
+  }
+  return chain.toReversed();
+};
+
+/** Case-insensitive substring filter over title/url/tag names for the
+ * toolbar type-to-filter. Empty term returns the rows unchanged. */
+export const filterRowsByTerm = (
+  rows: readonly CardRow[],
+  term: string
+): readonly CardRow[] => {
+  const needle = term.trim().toLowerCase();
+  if (needle === "") {
+    return rows;
+  }
+  return rows.filter((row) => {
+    if (row.title.toLowerCase().includes(needle)) {
+      return true;
+    }
+    const url = row.url ?? "";
+    if (url.toLowerCase().includes(needle)) {
+      return true;
+    }
+    const tags = row.tagNames ?? "";
+    return tags.toLowerCase().includes(needle);
+  });
+};
+
+/** Direct child collections of a collection (id-keyed), with live counts of
+ * their child bookmarks+collections — drives the subcollection strip. */
+export const childCollectionsOf = (
+  collectionId: string | null,
+  collections: readonly CrumbRow[],
+  childCountById: ReadonlyMap<string, number>
+): readonly { count: number; id: string; title: string }[] =>
+  collections
+    .filter((row) => row.parentId === collectionId)
+    .map((row) => ({
+      count: childCountById.get(row.id) ?? 0,
+      id: row.id,
+      title: row.title === "" ? "Untitled" : row.title,
+    }));

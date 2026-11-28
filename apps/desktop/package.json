@@ -15,6 +15,7 @@
     "check-types": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json"
   },
   "dependencies": {
+    "@base-ui/react": "^1.9.0",
     "@bookmark/extension-protocol": "workspace:*",
     "@bookmark/ingest": "workspace:*",
     "@bookmark/schema": "workspace:*",

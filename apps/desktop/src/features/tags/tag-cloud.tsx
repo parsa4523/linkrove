@@ -23,7 +23,7 @@ interface TagCloudProps {
 
 const chipClassOf = (active: boolean): string =>
   active
-    ? "bg-ink text-canvas shadow-float"
+    ? "bg-ink text-on-ink shadow-float"
     : "bg-surface-muted text-ink-2 hover:bg-ink/10 hover:text-ink";
 
 export const TagCloud = ({
@@ -160,7 +160,9 @@ export const TagCloud = ({
                   }`}
                 />
                 {row.name}
-                <span className={active ? "text-canvas/60" : "text-ink-faint"}>
+                <span
+                  className={active ? "text-on-ink-soft" : "text-ink-faint"}
+                >
                   {String(row.count)}
                 </span>
               </button>

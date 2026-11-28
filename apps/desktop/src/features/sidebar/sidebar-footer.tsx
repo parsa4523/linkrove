@@ -60,7 +60,7 @@ export const SidebarFooter = ({
         <span className="min-w-0 flex-1 truncate">{label}</span>
       </div>
       <div className="border-line flex items-center gap-2.5 border-t px-1.5 pt-2.5 pb-1">
-        <span className="bg-ink text-canvas flex size-7 items-center justify-center rounded-full text-[10.5px] font-semibold">
+        <span className="bg-ink text-on-ink flex size-7 items-center justify-center rounded-full text-[10.5px] font-semibold">
           {initialsOf(name)}
         </span>
         <span className="text-ink min-w-0 flex-1 truncate text-[13px] font-medium">

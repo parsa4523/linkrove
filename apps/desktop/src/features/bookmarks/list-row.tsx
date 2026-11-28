@@ -1,49 +1,119 @@
-// ListRow: single-line bookmark row for the list view (favicon, title,
-// collection-tone meta, hover star/edit/trash; trashed shows restore).
+// ListRow: dense table-like line (favicon | title | url | tag chips | meta |
+// hover star/edit/trash; trashed shows restore). The row body toggles
+// selection when a selection exists; the url cell opens the bookmark.
 import { Pencil, Star, Trash } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
 
 import { detectSite } from "../../lib/site-detect";
 import { Favicon } from "./cards/favicon";
-import { savedLabelOf } from "./cards/save-card";
+import { savedLabelOf, tagNamesOf, titleDisplayOf } from "./cards/save-card";
 import type { CardRow } from "./cards/save-card";
 
 interface ListRowProps {
   readonly collectionName: string;
   readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
+  readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
+  readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly row: CardRow;
+  readonly selected?: boolean;
+  readonly selectionMode?: boolean;
+  readonly tags?: readonly string[];
   readonly toneColor: string;
 }
+
+const tagChipsOf = (
+  names: readonly string[],
+  onTagClick: ((tagName: string) => void) | undefined
+): readonly ReactNode[] =>
+  names.slice(0, 2).map((name, index) => {
+    const key = `${name}#${String(index)}`;
+    if (onTagClick === undefined) {
+      return (
+        <span className="tchip" key={key}>
+          {name}
+        </span>
+      );
+    }
+    return (
+      <button
+        className="tchip"
+        key={key}
+        onClick={(event) => {
+          event.stopPropagation();
+          onTagClick(name);
+        }}
+        type="button"
+      >
+        {name}
+      </button>
+    );
+  });
 
 export const ListRow = ({
   collectionName,
   onEdit,
   onRestore,
+  onTagClick,
   onToggleFavorite,
+  onToggleSelect,
   onTrash,
   row,
+  selected,
+  selectionMode,
+  tags,
   toneColor,
 }: ListRowProps) => {
   const live = row.deletedAt === null;
   const site = detectSite(row.url ?? "");
-  const meta = [collectionName, savedLabelOf(row)].filter(Boolean).join(" · ");
   const favorited = (row.favoritedAt ?? null) !== null;
+  const names = tags ?? tagNamesOf(row.tagNames);
+  const meta = [collectionName, savedLabelOf(row)].filter(Boolean).join(" · ");
+  const rowClass = `lr text-ink hover:bg-ink/5 group ${
+    (selected ?? false) ? "card-selected" : ""
+  }`;
+
+  const onBodyClick = (event: MouseEvent<HTMLDivElement>): void => {
+    if (onToggleSelect === undefined || !(selectionMode ?? false)) {
+      return;
+    }
+    onToggleSelect(row.id, event.shiftKey || event.metaKey || event.ctrlKey);
+  };
+
+  let urlCell: ReactNode = <span className="lr-url" />;
+  if (row.url !== null && live) {
+    urlCell = (
+      <a
+        className="lr-url"
+        draggable={false}
+        href={row.url}
+        onClick={(event) => {
+          event.stopPropagation();
+        }}
+        rel="noopener noreferrer"
+        target="_blank"
+      >
+        {row.url}
+      </a>
+    );
+  } else if (row.url !== null) {
+    urlCell = <span className="lr-url">{row.url}</span>;
+  }
+
   return (
-    <div className="text-ink hover:bg-ink/5 group rounded-row mx-1 flex items-center gap-3 px-2.5 py-2.5 transition-colors">
+    <div className={rowClass} onClick={onBodyClick}>
       <Favicon host={site.domain} title={row.title} />
-      <div className="min-w-0 flex-1">
-        <p className="font-display truncate text-[13px] font-semibold tracking-[-0.01em]">
-          {row.title === "" ? "Untitled" : row.title}
-        </p>
-        <p className="text-ink-faint mt-0.5 flex items-center gap-1.5 text-[11px] leading-none">
-          <span
-            className="inline-block size-[7px] shrink-0 rounded-full"
-            style={{ backgroundColor: toneColor }}
-          />
-          <span className="truncate">{meta}</span>
-        </p>
+      <p className="lr-title">{titleDisplayOf(row.title)}</p>
+      {urlCell}
+      <div className="lr-tags">{tagChipsOf(names, onTagClick)}</div>
+      <div className="lr-meta">
+        <span
+          className="inline-block size-[7px] shrink-0 rounded-full"
+          style={{ backgroundColor: toneColor }}
+        />
+        <span className="truncate">{meta}</span>
       </div>
       <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
         {live ? (
@@ -53,7 +123,8 @@ export const ListRow = ({
                 favorited ? "Remove from favorites" : "Add to favorites"
               }
               className="text-ink-faint hover:text-ink rounded-md p-1.5"
-              onClick={() => {
+              onClick={(event) => {
+                event.stopPropagation();
                 onToggleFavorite(row.id, !favorited);
               }}
               type="button"
@@ -68,7 +139,8 @@ export const ListRow = ({
               <button
                 aria-label="Edit bookmark"
                 className="text-ink-faint hover:text-ink rounded-md p-1.5"
-                onClick={() => {
+                onClick={(event) => {
+                  event.stopPropagation();
                   onEdit(row.id);
                 }}
                 type="button"
@@ -79,7 +151,8 @@ export const ListRow = ({
             <button
               aria-label="Trash bookmark"
               className="text-ink-faint rounded-md p-1.5 hover:text-[var(--color-danger)]"
-              onClick={() => {
+              onClick={(event) => {
+                event.stopPropagation();
                 onTrash(row.id);
               }}
               type="button"
@@ -90,7 +163,8 @@ export const ListRow = ({
         ) : (
           <button
             className="app-no-drag rounded-full bg-[var(--color-fresh)]/90 px-3 py-1 text-[11px] font-medium text-white hover:bg-[var(--color-fresh)]"
-            onClick={() => {
+            onClick={(event) => {
+              event.stopPropagation();
               onRestore(row.id);
             }}
             type="button"

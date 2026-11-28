@@ -1,8 +1,8 @@
-// The card wall: flow masonry over one sorted id array. layoutWall places
-// every id (trashed rows included — dimmed, non-draggable, still occupying
-// a slot) in the currently-shortest column. Drags move cards into
-// collections only; manual reorder is retired, so there is no live-preview
-// session state.
+// The card wall: flow masonry over one sorted id array, banded into Today /
+// This week / Earlier sections when recency-sorted. layoutSectionedWall
+// places every id (trashed rows included — dimmed, non-draggable, still
+// occupying a slot). Drags move cards into collections only; manual reorder
+// is retired, so there is no live-preview session state.
 import { SortableContext } from "@dnd-kit/sortable";
 import { useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
@@ -12,10 +12,12 @@ import { BookmarkCard } from "./cards/bookmark-card";
 import { useDndWall } from "./dnd-wall";
 import { useCardHeights, useContainerWidth } from "./use-card-heights";
 import {
+  SECTION_LABELS,
   WALL_GAP,
   columnCountOf,
   columnWidthOf,
-  layoutWall,
+  layoutSectionedWall,
+  sectionOfOrder,
 } from "./wall-layout";
 
 interface BookmarkGridProps {
@@ -23,9 +25,14 @@ interface BookmarkGridProps {
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
+  readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
+  readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly rows: readonly CardRow[];
+  readonly sectioned: boolean;
+  readonly selectedIds?: ReadonlySet<string>;
+  readonly selectionMode?: boolean;
   readonly toneColorOf: (collectionId: string | null) => string;
 }
 
@@ -34,9 +41,14 @@ export const BookmarkGrid = ({
   collectionNameOf,
   onEdit,
   onRestore,
+  onTagClick,
   onToggleFavorite,
+  onToggleSelect,
   onTrash,
   rows,
+  sectioned,
+  selectedIds,
+  selectionMode,
   toneColorOf,
 }: BookmarkGridProps) => {
   const { ref: wallRef, width: containerWidth } = useContainerWidth();
@@ -56,10 +68,35 @@ export const BookmarkGrid = ({
 
   const columnCount = columnCountOf(containerWidth);
   const columnWidth = columnWidthOf(containerWidth, columnCount, WALL_GAP);
+
+  // Recency bands only when the sort is recency and no filter is narrowing
+  // the view (a filtered subset with headers reads as noise).
+  const createdAtById = useMemo(() => {
+    if (!sectioned) {
+      return null;
+    }
+    return new Map(rows.map((row) => [row.id, row.createdAt]));
+  }, [rows, sectioned]);
+  const groups = useMemo(() => {
+    if (createdAtById === null) {
+      return [rowsIds];
+    }
+    return sectionOfOrder(rowsIds, createdAtById);
+  }, [createdAtById, rowsIds]);
+
   const layout = useMemo(
-    () => layoutWall(rowsIds, heights, columnWidth, WALL_GAP, columnCount),
-    [rowsIds, heights, columnWidth, columnCount]
+    () =>
+      layoutSectionedWall(
+        groups,
+        groups.length === 1 ? [null] : SECTION_LABELS,
+        heights,
+        columnWidth,
+        WALL_GAP,
+        columnCount
+      ),
+    [columnCount, columnWidth, groups, heights]
   );
+
   const sortableIds = useMemo(
     () => rows.filter((row) => row.deletedAt === null).map((row) => row.id),
     [rows]
@@ -91,9 +128,13 @@ export const BookmarkGrid = ({
     collectionName: collectionNameOf(row.parentId),
     onEdit,
     onRestore,
+    onTagClick,
     onToggleFavorite,
+    onToggleSelect,
     onTrash,
     row,
+    selected: selectedIds?.has(row.id) ?? false,
+    selectionMode: (selectionMode ?? false) && row.deletedAt === null,
     toneColor: toneColorOf(row.parentId),
   });
 
@@ -112,20 +153,38 @@ export const BookmarkGrid = ({
           once the container width is known. */}
         {columnWidth > 0 ? (
           <SortableContext items={sortableIds}>
-            {rowsIds.map((id) => {
-              const row = rowById.get(id);
-              const slot = layout.positions.get(id);
-              if (row === undefined || slot === undefined) {
-                return null;
-              }
+            {layout.sections.map((section, sectionIndex) => {
+              const { label } = section;
               return (
-                <BookmarkCard
-                  key={id}
-                  ref={observe(id)}
-                  slot={slot}
-                  width={columnWidth}
-                  {...shared(row)}
-                />
+                <div key={sectionIndex}>
+                  {label === null ? null : (
+                    <div
+                      className="wsec"
+                      style={{ position: "absolute", top: section.top }}
+                    >
+                      <span className="wsec-label">{label}</span>
+                      <span className="wsec-count">
+                        {String(section.count)}
+                      </span>
+                      <span className="wsec-rule" />
+                    </div>
+                  )}
+                  {[...section.positions.entries()].map(([id, slot]) => {
+                    const row = rowById.get(id);
+                    if (row === undefined) {
+                      return null;
+                    }
+                    return (
+                      <BookmarkCard
+                        key={id}
+                        ref={observe(id)}
+                        slot={slot}
+                        width={columnWidth}
+                        {...shared(row)}
+                      />
+                    );
+                  })}
+                </div>
               );
             })}
           </SortableContext>

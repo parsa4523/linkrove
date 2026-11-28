@@ -17,6 +17,10 @@ export interface PaletteEntry {
 }
 
 interface CommandPaletteProps {
+  /** Archives the current wall selection (⌘⌫ parity from the palette). */
+  readonly archiveSelection?: () => void;
+  /** Whether a selection exists — gates the archive command's enabled state. */
+  readonly hasSelection: boolean;
   readonly onCreateBookmark: () => void;
   readonly onCreateCollection: () => void;
   readonly onOpenChange: (open: boolean) => void;
@@ -27,11 +31,9 @@ interface CommandPaletteProps {
   readonly open: boolean;
 }
 
-const noopSelect = (): void => {
-  // Disabled row: no selection model exists yet (future multi-select).
-};
-
 export const CommandPalette = ({
+  archiveSelection,
+  hasSelection,
   onCreateBookmark,
   onCreateCollection,
   onOpenChange,
@@ -164,7 +166,14 @@ export const CommandPalette = ({
                     <span>Toggle grid / list</span>
                     <span className="pck">⌘ G</span>
                   </Command.Item>
-                  <Command.Item className="pcmd" disabled onSelect={noopSelect}>
+                  <Command.Item
+                    className="pcmd"
+                    disabled={!hasSelection || archiveSelection === undefined}
+                    onSelect={() => {
+                      onOpenChange(false);
+                      archiveSelection?.();
+                    }}
+                  >
                     <Archive strokeWidth={1.8} />
                     <span>Archive selection</span>
                     <span className="pck">⌘ ⌫</span>

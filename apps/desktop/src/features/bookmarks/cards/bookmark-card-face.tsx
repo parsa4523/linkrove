@@ -11,7 +11,7 @@ import { asNodeId } from "../../../lib/library";
 import { detectSite } from "../../../lib/site-detect";
 import { HOVER_SPRING } from "../../../ui/motion";
 import { CardActions } from "./card-actions";
-import { SaveCard, isFresh } from "./save-card";
+import { SaveCard, isFresh, tagNamesOf } from "./save-card";
 import type { CardRow } from "./save-card";
 import { useCover } from "./use-cover";
 
@@ -25,9 +25,13 @@ interface CardFaceProps {
   readonly collectionName: string;
   readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
+  readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
+  readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly row: CardRow;
+  readonly selected?: boolean;
+  readonly selectionMode?: boolean;
   readonly toneColor: string;
 }
 
@@ -36,9 +40,13 @@ export const CardFace = ({
   collectionName,
   onEdit,
   onRestore,
+  onTagClick,
   onToggleFavorite,
+  onToggleSelect,
   onTrash,
   row,
+  selected,
+  selectionMode,
   toneColor,
 }: CardFaceProps) => {
   const live = row.deletedAt === null;
@@ -72,7 +80,9 @@ export const CardFace = ({
   }, [dimsToCommit, evolu, live, row.id]);
   return (
     <motion.article
-      className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}`}
+      className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}${
+        selected === true ? " card-selected" : ""
+      }`}
       // Hover reads as grow-into-shadow (user rejected vertical lift), shadow deepens via hover:shadow-float CSS.
       transition={HOVER_SPRING}
       whileHover={live ? { scale: 1.02 } : undefined}
@@ -93,16 +103,21 @@ export const CardFace = ({
         onEdit={onEdit}
         onRestore={onRestore}
         onToggleFavorite={onToggleFavorite}
+        onToggleSelect={onToggleSelect}
         onTrash={onTrash}
         rowId={row.id}
+        selected={selected}
+        selectionMode={selectionMode}
         trashed={!live}
       />
       <SaveCard
         collectionName={collectionName}
         cover={cover}
+        onTagClick={onTagClick}
         row={row}
         siteBrand={site.brand}
         siteDomain={site.domain}
+        tags={tagNamesOf(row.tagNames)}
         toneColor={toneColor}
       />
       {fresh ? (

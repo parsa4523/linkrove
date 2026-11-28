@@ -4,35 +4,38 @@ import {
   tags as tagQueries,
   prefs as prefQueries,
 } from "@bookmark/schema/queries";
-// App shell (Doop redesign): transparent sidebar rail over the canvas —
-// wordmark, ⌘K search, Library/Collections/Browsers/Tags sections, sync footer —
-// beside a floating white panel (toolbar + masonry wall or settings). Wires
-// the IPC bridge to the ingest pipeline; dnd spans sidebar + wall. Reads and
-// writes go through the Evolu binding and the schema's write builders.
+// App shell: transparent sidebar rail over the canvas — wordmark, ⌘K search,
+// Library/Collections/Browsers/Tags sections, sync footer — beside a floating
+// white panel (toolbar + sectioned masonry wall or settings). Wires the IPC
+// bridge to the ingest pipeline; dnd spans sidebar + wall. Reads and writes
+// go through the Evolu binding and the schema's write builders.
 import { MotionConfig } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { collectionsAllIncludingTrashed } from "./evolu/queries";
 import { useEvolu, useQuery } from "./evolu/store";
 import { emptyStateOf } from "./features/app/empty-state-of";
 import { SettingsView } from "./features/app/settings-view";
+import { useGlobalKeys } from "./features/app/use-global-keys";
 import { useIngestBridge } from "./features/app/use-ingest-bridge";
 import {
   pushTargetOf,
   useLibraryActions,
 } from "./features/app/use-library-actions";
+import { useNavigation } from "./features/app/use-navigation";
+import { useViewDerivation } from "./features/app/use-view-derivation";
 import { selectViewRows, viewTitleOf } from "./features/app/view-rows";
-import { BookmarkGrid } from "./features/bookmarks/bookmark-grid";
 import { BookmarkSheet } from "./features/bookmarks/bookmark-sheet";
 import type { SheetRequest } from "./features/bookmarks/bookmark-sheet";
+import { BookmarksView } from "./features/bookmarks/bookmarks-view";
 import type { CardRow } from "./features/bookmarks/cards/bookmark-card";
 import { BookmarkDndContext } from "./features/bookmarks/dnd-context";
-import { ListView } from "./features/bookmarks/list-view";
-import { sortRows } from "./features/bookmarks/sort-rows";
 import type { SortMode } from "./features/bookmarks/sort-rows";
-import { Toolbar } from "./features/bookmarks/toolbar";
 import { CommandPalette } from "./features/command/command-palette";
-import type { PaletteEntry } from "./features/command/command-palette";
+import { ToastViewport } from "./features/feedback/toast-viewport";
+import { useToast } from "./features/feedback/use-toast";
+import { SelectionBar } from "./features/selection/selection-bar";
+import { useSelectionActions } from "./features/selection/use-selection-actions";
 import { buildCollections } from "./features/sidebar/build-collections";
 import { toneColorOf } from "./features/sidebar/collection-palette";
 import type { LibraryView } from "./features/sidebar/library-section";
@@ -51,8 +54,6 @@ import {
 import { prefsOf, writePrefs } from "./lib/ui-prefs";
 
 type MainView = "bookmarks" | "settings";
-
-const COMMAND_KEY = "k";
 
 export default function App() {
   const evolu = useEvolu();
@@ -77,6 +78,10 @@ export default function App() {
   const [rootCreateOpen, setRootCreateOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [syncingToBrowsers, setSyncingToBrowsers] = useState(false);
+  const [filterTerm, setFilterTerm] = useState("");
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
+    new Set()
+  );
   const collectionRows = useQuery(
     bookmarkQueries.inCollection(asNodeId(currentCollectionId ?? ""))
   );
@@ -215,39 +220,28 @@ export default function App() {
     }
   };
 
-  const selectCollection = (collectionId: string | null): void => {
-    setCurrentCollectionId(collectionId);
-    setLibraryView("all");
-    setMainView("bookmarks");
-  };
+  const { dismissToast, showToast, toast } = useToast();
 
-  // Palette ⌘↵ reveal: navigate to the bookmark's containing collection (or
-  // All bookmarks when unfiled) and open its edit sheet. The palette closes
-  // itself on select.
-  const revealBookmark = (entry: PaletteEntry): void => {
-    const row = allBookmarkRows.find((candidate) => candidate.id === entry.id);
-    const parentId = row?.parentId ?? null;
-    if (parentId !== null && collectionTitles.has(parentId)) {
-      setCurrentCollectionId(parentId);
-    } else {
-      setCurrentCollectionId(null);
-    }
-    setLibraryView("all");
-    setActiveTagId(null);
-    setMainView("bookmarks");
-    setSheet({ mode: "edit", nodeId: entry.id });
-  };
-  const selectTag = (tagId: string | null): void => {
-    setActiveTagId(tagId);
-    setLibraryView("all");
-    setMainView("bookmarks");
-  };
-  const selectView = (view: LibraryView): void => {
-    setLibraryView(view);
-    setActiveTagId(null);
-    setCurrentCollectionId(null);
-    setMainView("bookmarks");
-  };
+  const clearSelection = useCallback((): void => {
+    setSelectedIds(new Set());
+  }, []);
+
+  const openEditSheet = useCallback((nodeId: string): void => {
+    setSheet({ mode: "edit", nodeId });
+  }, []);
+
+  const { revealBookmark, selectCollection, selectTag, selectView } =
+    useNavigation({
+      allBookmarkRows,
+      clearSelection,
+      collectionTitles,
+      onOpenEdit: openEditSheet,
+      setActiveTagId,
+      setCurrentCollectionId,
+      setFilterTerm,
+      setLibraryView,
+      setMainView,
+    });
 
   // View row selection + sort are memoized: re-sorting the whole library on
   // every keystroke-visible state change is a real stall at 5k bookmarks.
@@ -276,19 +270,32 @@ export default function App() {
       unsortedRows,
     ]
   );
+  const {
+    childCountById,
+    crumbs,
+    liveCollectionRows,
+    rows,
+    showOnboarding,
+    showStrip,
+    subcollections,
+  } = useViewDerivation({
+    activeTagId,
+    allCollectionRows,
+    currentCollectionId,
+    filterTerm,
+    inBookmarksView: mainView === "bookmarks",
+    libraryView,
+    liveBookmarks,
+    rawRows,
+    sortMode,
+  });
 
-  const rows = useMemo(() => sortRows(rawRows, sortMode), [rawRows, sortMode]);
   const counts = {
     favorited: countsRow?.favorited ?? 0,
     live: countsRow?.live ?? 0,
     trashed: countsRow?.trashed ?? 0,
     unsorted: unsortedRows.length,
   };
-  const title = viewTitleOf({
-    collectionNameOf: (collectionId) => collectionNameOf(collectionId),
-    currentCollectionId,
-    libraryView,
-  });
 
   const emptyNode = emptyStateOf({
     activeTagName: activeTag?.name ?? null,
@@ -300,6 +307,67 @@ export default function App() {
     },
   });
 
+  const {
+    archiveSelection,
+    moveOptions,
+    moveSelectionTo,
+    onToggleSelect,
+    toggleSelectAll,
+  } = useSelectionActions({
+    actions: { moveNode, restoreNode, trashNode },
+    allRows,
+    childCountById,
+    clearSelection,
+    collectionNameOf,
+    liveCollectionRows,
+    rows,
+    selectedIds,
+    setSelectedIds,
+    showToast,
+  });
+
+  const onTrashWithUndo = useCallback(
+    (nodeId: string): void => {
+      trashNode(nodeId);
+      showToast({
+        actionLabel: "Undo",
+        message: "Moved to Archive",
+        onAction: () => {
+          restoreNode(nodeId, true);
+        },
+      });
+    },
+    [restoreNode, showToast, trashNode]
+  );
+
+  // Drag-move feedback: the toast names the destination and undo restores
+  // the previous parent — a mis-drop no longer eats the card silently.
+  const onMoveWithUndo = useCallback(
+    (nodeId: string, collectionId: string | null): void => {
+      const previousParent =
+        allRows.find((row) => row.id === nodeId)?.parentId ?? null;
+      moveNode(nodeId, collectionId);
+      showToast({
+        actionLabel: "Undo",
+        message: `Moved to ${collectionNameOf(collectionId)}`,
+        onAction: () => {
+          moveNode(nodeId, previousParent);
+        },
+      });
+    },
+    [allRows, collectionNameOf, moveNode, showToast]
+  );
+
+  const onTagClick = useCallback(
+    (tagName: string): void => {
+      const tag = tagViews.find((row) => row.name === tagName);
+      if (tag !== undefined) {
+        selectTag(tag.tagId);
+      }
+    },
+    [tagViews]
+  );
+
   const gridProps = {
     collectionNameOf,
     empty: emptyNode,
@@ -307,18 +375,27 @@ export default function App() {
       setSheet({ mode: "edit", nodeId });
     },
     onRestore: restoreNode,
+    onTagClick,
     onToggleFavorite: toggleFavorite,
-    onTrash: trashNode,
+    onToggleSelect,
+    onTrash: onTrashWithUndo,
     rows,
+    sectioned: sortMode === "added" && filterTerm === "",
+    selectedIds,
+    selectionMode: selectedIds.size > 0,
     toneColorOf,
   };
   const listProps = {
     collectionNameOf,
     empty: emptyNode,
     onRestore: restoreNode,
+    onTagClick,
     onToggleFavorite: toggleFavorite,
-    onTrash: trashNode,
+    onToggleSelect,
+    onTrash: onTrashWithUndo,
     rows,
+    selectedIds,
+    selectionMode: selectedIds.size > 0,
     toneColorOf,
   };
 
@@ -329,61 +406,34 @@ export default function App() {
     writePrefs(evolu, prefs, { viewMode: mode });
   };
 
-  // Global keys: ⌘K palette, ⌘N add sheet, ⇧⌘N new root collection, ⌘G
-  // grid/list, ⌘, settings. Registered without deps so every render's
-  // closures are current.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      const commandHeld = event.metaKey || event.ctrlKey;
-      if (commandHeld && event.key.toLowerCase() === COMMAND_KEY) {
-        event.preventDefault();
-        setPaletteOpen(true);
-        return;
-      }
-      if (commandHeld && event.key.toLowerCase() === "n") {
-        event.preventDefault();
-        if (event.shiftKey) {
-          createCollectionThenRename();
-          return;
-        }
-        setSheet({ mode: "add" });
-        return;
-      }
-      if (commandHeld && event.key.toLowerCase() === "g") {
-        event.preventDefault();
-        setViewMode(viewMode === "grid" ? "list" : "grid");
-        return;
-      }
-      if (commandHeld && event.key === ",") {
-        event.preventDefault();
-        setMainView("settings");
-        return;
-      }
-      // Settings has no close button to press twice: bare Escape backs out —
-      // but only when the sheet/palette (which own their Escapes) are closed.
-      if (
-        event.key === "Escape" &&
-        !event.metaKey &&
-        !event.ctrlKey &&
-        !event.altKey &&
-        !event.shiftKey &&
-        mainView === "settings" &&
-        document.querySelector(".bshell, .palette") === null
-      ) {
-        event.preventDefault();
-        setMainView("bookmarks");
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-    };
+  useGlobalKeys({
+    archiveSelection,
+    clearSelection,
+    createCollectionThenRename,
+    mainView,
+    onAddBookmark: () => {
+      setSheet({ mode: "add" });
+    },
+    onFocusFilter: () => {
+      document.querySelector<HTMLInputElement>(".tbar-filter")?.focus();
+    },
+    onOpenPalette: () => {
+      setPaletteOpen(true);
+    },
+    onOpenSettings: () => {
+      setMainView("settings");
+    },
+    selectedCount: selectedIds.size,
+    toggleSelectAll,
+    toggleViewMode: () => {
+      setViewMode(viewMode === "grid" ? "list" : "grid");
+    },
   });
 
   return (
     <MotionConfig reducedMotion="user">
       <div className="text-ink flex h-screen min-w-0">
-        <BookmarkDndContext onMoveNode={moveNode}>
+        <BookmarkDndContext onMoveNode={onMoveWithUndo}>
           <Sidebar
             activeCollectionId={currentCollectionId}
             activeTagId={activeTagId}
@@ -414,32 +464,50 @@ export default function App() {
           <main className="bg-canvas flex min-w-0 flex-1 flex-col pt-2 pr-2 pb-2">
             <div className="border-line bg-surface shadow-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
               {mainView === "bookmarks" ? (
-                <>
-                  <Toolbar
-                    countLabel={rows.length.toLocaleString()}
-                    onClearTag={
-                      activeTag === null
-                        ? undefined
-                        : () => {
-                            setActiveTagId(null);
-                          }
-                    }
-                    onCreate={() => {
-                      setSheet({ mode: "add" });
-                    }}
-                    onSortMode={setSortMode}
-                    onViewMode={setViewMode}
-                    sortMode={sortMode}
-                    tagName={activeTag?.name ?? null}
-                    title={title}
-                    viewMode={viewMode}
-                  />
-                  {viewMode === "list" ? (
-                    <ListView {...listProps} />
-                  ) : (
-                    <BookmarkGrid {...gridProps} />
-                  )}
-                </>
+                <BookmarksView
+                  activeTagName={activeTag?.name ?? null}
+                  bookmarksLive={counts.live}
+                  crumbs={crumbs}
+                  empty={emptyNode}
+                  filterTerm={filterTerm}
+                  gridProps={gridProps}
+                  listProps={listProps}
+                  onClearTag={
+                    activeTag === null
+                      ? undefined
+                      : () => {
+                          setActiveTagId(null);
+                        }
+                  }
+                  onCreate={() => {
+                    setSheet({ mode: "add" });
+                  }}
+                  onFilterTerm={setFilterTerm}
+                  onOpenSettings={() => {
+                    setMainView("settings");
+                  }}
+                  onSelectCrumb={selectCollection}
+                  onSortMode={setSortMode}
+                  onViewMode={setViewMode}
+                  pairedBrowsers={
+                    sourceRows.filter((row) => row.enabled === 1).length
+                  }
+                  rowsCount={rows.length}
+                  showOnboarding={showOnboarding}
+                  showStrip={showStrip}
+                  sortMode={sortMode}
+                  subcollections={subcollections.map((child) => ({
+                    ...child,
+                    toneColor: toneColorOf(child.id),
+                  }))}
+                  title={viewTitleOf({
+                    collectionNameOf: (collectionId) =>
+                      collectionNameOf(collectionId),
+                    currentCollectionId,
+                    libraryView,
+                  })}
+                  viewMode={viewMode}
+                />
               ) : (
                 <SettingsView
                   onBack={() => {
@@ -454,6 +522,16 @@ export default function App() {
             </div>
           </main>
         </BookmarkDndContext>
+        {selectedIds.size > 0 && mainView === "bookmarks" ? (
+          <SelectionBar
+            collections={moveOptions}
+            count={selectedIds.size}
+            onArchive={archiveSelection}
+            onClear={clearSelection}
+            onMoveTo={moveSelectionTo}
+          />
+        ) : null}
+        <ToastViewport onExpire={dismissToast} toast={toast} />
         <BookmarkSheet
           currentCollectionId={currentCollectionId}
           onClose={() => {
@@ -461,10 +539,12 @@ export default function App() {
           }}
           onCommitEdit={commitEdit}
           onMove={moveNode}
-          onTrash={trashNode}
+          onTrash={onTrashWithUndo}
           request={sheet}
         />
         <CommandPalette
+          archiveSelection={archiveSelection}
+          hasSelection={selectedIds.size > 0}
           onCreateBookmark={() => {
             setSheet({ mode: "add" });
           }}

@@ -69,6 +69,15 @@ export const isFresh = (row: CardRow): boolean =>
 export const titleDisplayOf = (title: string): string =>
   title === "" ? "Untitled" : title;
 
+/** Split CardRow.tagNames — group_concat joins tag names on unit separators. */
+export const tagNamesOf = (raw: string | null | undefined): string[] =>
+  raw === null || raw === undefined || raw === ""
+    ? []
+    : raw
+        .split("\u001F")
+        .map((tag) => tag.trim())
+        .filter(Boolean);
+
 // Dynamic ratio band: natural ratio clamped between square and the OG band.
 const MIN_DYNAMIC_RATIO = 1;
 const MAX_DYNAMIC_RATIO = 2.2;
@@ -210,21 +219,81 @@ const CardMeta = ({
   </p>
 );
 
+/** Photo-layout chip styling: translucent white on the scrim, mirroring the
+ * brand pill treatment. */
+const CHIP_CLASS_PHOTO = "bg-white/15 backdrop-blur-md text-white/90";
+const CHIP_CLASS_PLAIN = "bg-sunk text-ink-2";
+
+/** Tag chips row: up to 3 chips + "+N" overflow, click-to-filter. Renders the
+ * empty min-height row when tagless so measured wall heights stay stable
+ * across tag edits. */
+const MAX_TAG_CHIPS = 3;
+
+const CardTags = ({
+  onTagClick,
+  tags,
+  variant,
+}: {
+  readonly onTagClick?: (tagName: string) => void;
+  readonly tags: readonly string[];
+  readonly variant: "photo" | "plain";
+}) => {
+  const base =
+    variant === "photo"
+      ? `${CHIP_CLASS_PHOTO} rounded-full px-2 py-1`
+      : `${CHIP_CLASS_PLAIN} rounded-full px-[7px]`;
+  const overflow = tags.length - MAX_TAG_CHIPS;
+  return (
+    <p className="mt-2 flex min-h-[18px] flex-wrap items-center gap-1.5 text-[11px] leading-none">
+      {tags.slice(0, MAX_TAG_CHIPS).map((name, index) => {
+        const key = `${name}#${String(index)}`;
+        if (onTagClick === undefined) {
+          return (
+            <span className={base} key={key}>
+              {name}
+            </span>
+          );
+        }
+        return (
+          <button
+            className={base}
+            key={key}
+            onClick={(event) => {
+              event.stopPropagation();
+              onTagClick(name);
+            }}
+            type="button"
+          >
+            {name}
+          </button>
+        );
+      })}
+      {overflow > 0 ? (
+        <span className="opacity-70">+{String(overflow)}</span>
+      ) : null}
+    </p>
+  );
+};
+
 interface SaveCardProps {
   readonly collectionName: string;
   readonly cover: ResolvedCover | null;
+  readonly onTagClick?: (tagName: string) => void;
   readonly row: CardRow;
   readonly siteBrand: string | null;
   readonly siteDomain: string;
+  readonly tags: readonly string[];
   readonly toneColor: string;
 }
 
 export const SaveCard = ({
   collectionName,
   cover,
+  onTagClick,
   row,
   siteBrand,
   siteDomain,
+  tags,
   toneColor,
 }: SaveCardProps) => {
   const savedLabel = savedLabelOf(row);
@@ -246,6 +315,7 @@ export const SaveCard = ({
             {titleDisplayOf(row.title)}
           </p>
           <CardMeta label={meta} tone={toneColor} />
+          <CardTags onTagClick={onTagClick} tags={tags} variant="plain" />
         </div>
       ) : (
         // Photo card: cover + overlay body on the design's bottom gradient.
@@ -288,6 +358,7 @@ export const SaveCard = ({
               />
               <span className="truncate">{meta}</span>
             </p>
+            <CardTags onTagClick={onTagClick} tags={tags} variant="photo" />
           </div>
         </div>
       )}

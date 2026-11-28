@@ -12,6 +12,23 @@ export interface WallLayout {
   readonly wallHeight: number;
 }
 
+/** Sectioned wall: label bands interleaved with per-section masonry. */
+export interface WallSection {
+  readonly count: number;
+  readonly label: string | null;
+  readonly positions: ReadonlyMap<string, WallSlot>;
+  /** Top of the section header within the wall. */
+  readonly top: number;
+}
+
+export interface SectionedWallLayout {
+  readonly sections: readonly WallSection[];
+  readonly wallHeight: number;
+}
+
+/** Height the rendered section header occupies (label + margins, CSS-owned). */
+export const SECTION_HEADER_HEIGHT = 46;
+
 export const WALL_GAP = 14;
 
 /** Cards aim for this rendered width; the column count derives from it, not from breakpoints. */
@@ -80,4 +97,117 @@ export const layoutWall = (
     }
   }
   return { positions, wallHeight };
+};
+
+const DAY_MS = 86_400_000;
+const TODAY = 0;
+const WEEK = 1;
+const OLDER = 2;
+
+const bandOf = (ageDays: number): number => {
+  if (ageDays < 1) {
+    return TODAY;
+  }
+  return ageDays < 7 ? WEEK : OLDER;
+};
+
+/**
+ * Bands rows into Today / This week / Earlier sections by createdAt age.
+ * Only meaningful when the wall order is recency-sorted (sortMode "added");
+ * single null-label section otherwise. Pure, order-preserving.
+ */
+export const sectionOfOrder = (
+  order: readonly string[],
+  createdAtById: ReadonlyMap<string, Date | null>
+): readonly (readonly string[])[] => {
+  const today: string[] = [];
+  const week: string[] = [];
+  const older: string[] = [];
+  const now = Date.now();
+  let banded = false;
+  for (const id of order) {
+    const createdAt = createdAtById.get(id) ?? null;
+    if (createdAt === null) {
+      older.push(id);
+      continue;
+    }
+    const ageDays = (now - createdAt.getTime()) / DAY_MS;
+    const band = bandOf(ageDays);
+    if (band === TODAY) {
+      today.push(id);
+      banded = true;
+    } else if (band === WEEK) {
+      week.push(id);
+    } else {
+      older.push(id);
+    }
+  }
+  if (!banded) {
+    return [order];
+  }
+  const groups = [today, week, older].filter((group) => group.length > 0);
+  return groups.length === 1 ? [order] : groups;
+};
+
+export const SECTION_LABELS: readonly (string | null)[] = [
+  "Today",
+  "This week",
+  "Earlier",
+];
+
+/**
+ * Sectioned masonry: each group from sectionOfOrder lays out as its own
+ * short wall. A labelled section reserves SECTION_HEADER_HEIGHT above its
+ * cards for the header band (the header renders at section.top); an
+ * unlabelled one starts cards at the cursor directly. Sections stack with
+ * one gap.
+ */
+export const layoutSectionedWall = (
+  groups: readonly (readonly string[])[],
+  labels: readonly (string | null)[],
+  heights: ReadonlyMap<string, number>,
+  columnWidth: number,
+  gap: number,
+  columnCount: number
+): SectionedWallLayout => {
+  const sections: WallSection[] = [];
+  let cursor = 0;
+  if (columnCount <= 0 || groups.length === 0) {
+    return { sections, wallHeight: 0 };
+  }
+  for (const [index, group] of groups.entries()) {
+    const label = labels[index] ?? null;
+    const hasHeader = label !== null;
+    const contentTop = cursor + (hasHeader ? SECTION_HEADER_HEIGHT : 0);
+    const positions = new Map<string, WallSlot>();
+    const columnHeights = Array.from({ length: columnCount }, () => 0);
+    let sectionBottom = contentTop;
+    for (const id of group) {
+      let shortest = 0;
+      for (const [column, height] of columnHeights.entries()) {
+        if (height < columnHeights[shortest]) {
+          shortest = column;
+        }
+      }
+      const height = heights.get(id) ?? ESTIMATED_CARD_HEIGHT;
+      positions.set(id, {
+        x: shortest * (columnWidth + gap),
+        y: contentTop + columnHeights[shortest],
+      });
+      columnHeights[shortest] += height + gap;
+      const bottom = contentTop + columnHeights[shortest] - gap;
+      if (bottom > sectionBottom) {
+        sectionBottom = bottom;
+      }
+    }
+    sections.push({
+      count: group.length,
+      label,
+      positions,
+      top: cursor,
+    });
+    cursor = sectionBottom + gap;
+  }
+  const wallHeight = sections.length === 0 ? 0 : cursor - gap;
+  return { sections, wallHeight };
 };

@@ -1,18 +1,30 @@
-import { ChevronDown, LayoutGrid, Menu, Plus } from "lucide-react";
-// Toolbar: the design's panel header — view title, count pill, active-tag
-// chip, sort dropdown, grid/list segmented control and the accent New button.
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronRight, LayoutGrid, Menu, Plus } from "lucide-react";
+// Toolbar: the panel header — breadcrumb path into the collection tree,
+// count pill, active-tag chip, type-to-filter input, sort menu (Base UI),
+// grid/list segmented control and the New button.
+import { motion } from "motion/react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../../ui/button";
+import { MenuKit } from "../../ui/menu-kit";
+import type { MenuKitItem } from "../../ui/menu-kit";
 import { POP_SPRING } from "../../ui/motion";
 import type { SortMode } from "./sort-rows";
 
+export interface Crumb {
+  readonly id: string | null;
+  readonly title: string;
+}
+
 interface ToolbarProps {
   readonly countLabel: string;
+  readonly crumbs: readonly Crumb[];
+  readonly filterTerm: string;
   readonly onClearTag?: () => void;
   readonly onCreate: () => void;
+  readonly onFilterTerm: (term: string) => void;
   readonly onSortMode: (mode: SortMode) => void;
+  readonly onSelectCrumb: (collectionId: string | null) => void;
   readonly onViewMode: (mode: "grid" | "list") => void;
   readonly sortMode: SortMode;
   readonly tagName: string | null;
@@ -26,49 +38,79 @@ const SORT_LABELS: Record<SortMode, string> = {
   url: "URL",
 };
 
-const SORT_ORDER: readonly SortMode[] = ["added", "title", "url"];
+const SORT_ITEMS: readonly MenuKitItem[] = [
+  { id: "added", label: "Recently added" },
+  { id: "title", label: "Title" },
+  { id: "url", label: "URL" },
+];
 
 export const Toolbar = ({
   countLabel,
+  crumbs,
+  filterTerm,
   onClearTag,
   onCreate,
+  onFilterTerm,
   onSortMode,
+  onSelectCrumb,
   onViewMode,
   sortMode,
   tagName,
   title,
   viewMode,
 }: ToolbarProps) => {
-  const [sortOpen, setSortOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [filterFocused, setFilterFocused] = useState(false);
 
   useEffect(() => {
-    if (sortOpen) {
-      const onDown = (event: MouseEvent): void => {
-        if (
-          menuRef.current !== null &&
-          !menuRef.current.contains(event.target as Node)
-        ) {
-          setSortOpen(false);
-        }
-      };
-      window.addEventListener("mousedown", onDown);
-      return () => {
-        window.removeEventListener("mousedown", onDown);
-      };
+    if (!filterFocused) {
+      return;
     }
-  }, [sortOpen]);
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === "Escape") {
+        onFilterTerm("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [filterFocused, onFilterTerm]);
 
   return (
     <div className="border-line app-drag flex h-[60px] shrink-0 items-center gap-2.5 border-b px-4">
-      <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
-        {title}
-      </h1>
-      <span className="bg-surface-muted text-ink-2 rounded-full px-2.5 py-1.5 text-[11px] font-medium">
+      {crumbs.length === 0 ? (
+        <h1 className="font-display text-ink truncate text-xl leading-none font-bold tracking-[-0.02em]">
+          {tagName === null ? title : `#${tagName}`}
+        </h1>
+      ) : (
+        <nav aria-label="Collection path" className="crumbs">
+          {crumbs.map((crumb, index) => {
+            const last = index === crumbs.length - 1;
+            return (
+              <span className="flex items-center" key={crumb.id ?? "root"}>
+                <button
+                  aria-current={last ? "page" : undefined}
+                  className="crumbs-crumb"
+                  onClick={() => {
+                    onSelectCrumb(crumb.id);
+                  }}
+                  type="button"
+                >
+                  {crumb.title}
+                </button>
+                {last ? null : (
+                  <ChevronRight aria-hidden className="crumbs-sep" />
+                )}
+              </span>
+            );
+          })}
+        </nav>
+      )}
+      <span className="bg-surface-muted text-ink-2 shrink-0 rounded-full px-2.5 py-1.5 text-[11px] font-medium">
         {countLabel}
       </span>
       {tagName === null ? null : (
-        <span className="bg-accent-soft text-accent inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium">
+        <span className="bg-accent-soft text-accent inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium">
           #{tagName}
           {onClearTag === undefined ? null : (
             <button
@@ -82,51 +124,34 @@ export const Toolbar = ({
           )}
         </span>
       )}
-      <span className="flex-1" />
-      <div className="app-no-drag relative" ref={menuRef}>
-        <button
-          aria-expanded={sortOpen}
-          aria-haspopup="menu"
-          className="border-line text-ink-2 hover:bg-ink/5 bg-surface flex h-[34px] items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium"
-          onClick={() => {
-            setSortOpen(!sortOpen);
+      <span className="w-1 flex-1" />
+      <input
+        aria-label="Filter current view"
+        className="tbar-filter app-no-drag"
+        onChange={(event) => {
+          onFilterTerm(event.target.value);
+        }}
+        onFocus={() => {
+          setFilterFocused(true);
+        }}
+        onBlur={() => {
+          setFilterFocused(false);
+        }}
+        placeholder="Filter…  ⌘F"
+        type="text"
+        value={filterTerm}
+      />
+      <div className="app-no-drag flex items-center">
+        <MenuKit
+          items={SORT_ITEMS}
+          label="Sort order"
+          onSelect={(id) => {
+            onSortMode(id as SortMode);
           }}
-          type="button"
-        >
-          {SORT_LABELS[sortMode]}
-          <ChevronDown className="size-3.5" />
-        </button>
-        <AnimatePresence>
-          {sortOpen ? (
-            <motion.div
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              className="border-line bg-surface shadow-float absolute top-10 right-0 z-20 w-44 rounded-2xl border p-1.5"
-              exit={{ opacity: 0, scale: 0.97, y: -4 }}
-              initial={{ opacity: 0, scale: 0.96, y: -4 }}
-              key="sort-menu"
-              style={{ transformOrigin: "top right" }}
-              transition={POP_SPRING}
-            >
-              {SORT_ORDER.map((mode) => (
-                <button
-                  className={`rounded-row flex w-full items-center px-2.5 py-1.5 text-left text-[13px] ${
-                    mode === sortMode
-                      ? "bg-accent-soft text-accent font-medium"
-                      : "text-ink-2 hover:bg-ink/5"
-                  }`}
-                  key={mode}
-                  onClick={() => {
-                    onSortMode(mode);
-                    setSortOpen(false);
-                  }}
-                  type="button"
-                >
-                  {SORT_LABELS[mode]}
-                </button>
-              ))}
-            </motion.div>
-          ) : null}
-        </AnimatePresence>
+          selectedId={sortMode}
+          triggerClassName="menu-trigger"
+          triggerLabel={SORT_LABELS[sortMode]}
+        />
       </div>
       <div className="border-line app-no-drag bg-surface flex items-center rounded-full border p-[3px]">
         <button

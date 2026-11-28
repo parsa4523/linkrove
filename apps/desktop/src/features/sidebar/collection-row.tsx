@@ -20,7 +20,7 @@ export interface CollectionRowProps {
 const chevronClassOf = (active: boolean, expanded: boolean): string =>
   [
     "size-4",
-    active ? "text-canvas/70" : "text-ink-faint",
+    active ? "text-on-ink-soft" : "text-ink-faint",
     expanded ? "rotate-90" : "",
     "transition-transform",
   ]
@@ -32,7 +32,7 @@ const stateClassOf = (dropping: boolean, active: boolean): string => {
     return "ring-accent/60 bg-accent-soft ring-2";
   }
   if (active) {
-    return "bg-ink text-canvas shadow-float";
+    return "bg-ink text-on-ink shadow-float";
   }
   return "text-ink-2 hover:text-ink";
 };
@@ -76,7 +76,7 @@ export const CollectionRow = ({
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span
         className={`text-xs font-medium group-hover/fr:hidden ${
-          active ? "text-canvas/70" : "text-ink-faint"
+          active ? "text-on-ink-soft" : "text-ink-faint"
         }`}
       >
         {String(count)}

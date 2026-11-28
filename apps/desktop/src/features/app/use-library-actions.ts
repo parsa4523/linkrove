@@ -59,7 +59,7 @@ export interface LibraryActions {
   readonly moveNode: (nodeId: string, collectionId: string | null) => void;
   readonly renameCollection: (collectionId: string, title: string) => void;
   readonly renameTag: (tagId: string, name: string) => void;
-  readonly restoreNode: (nodeId: string) => void;
+  readonly restoreNode: (nodeId: string, force?: boolean) => void;
   readonly toggleFavorite: (nodeId: string, next: boolean) => void;
   readonly trashNode: (nodeId: string) => void;
 }
@@ -171,10 +171,15 @@ export const useLibraryActions = (args: LibraryActionsArgs): LibraryActions => {
 
   // Restore mirrors trash: the subtree returns in one batch and is pushed so
   // browser mirrors see it without waiting for a manual reconcile.
-  const restoreNode = (nodeId: string): void => {
+  // `force` is for the undo path: the toast's closure holds a pre-trash
+  // allRows snapshot where the row is still live, so the trashed-filter
+  // would drop every id and silently no-op.
+  const restoreNode = (nodeId: string, force = false): void => {
     const subtree = descendantIdsOf(allRows, nodeId);
     const byId = new Map(allRows.map((row) => [row.id, row]));
-    const ids = [...subtree].filter((id) => byId.get(id)?.deletedAt !== null);
+    const ids = force
+      ? [...subtree]
+      : [...subtree].filter((id) => byId.get(id)?.deletedAt !== null);
     if (ids.length === 0) {
       return;
     }

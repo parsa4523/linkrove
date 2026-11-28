@@ -23,7 +23,9 @@ interface BookmarkCardProps {
   readonly collectionName: string;
   readonly onEdit?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
+  readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
+  readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   /** Called with the slot element for wall height measurement. */
   readonly ref?: Ref<HTMLDivElement>;
@@ -31,6 +33,9 @@ interface BookmarkCardProps {
   /** Wall slot from layoutWall; absent renders in normal flow. */
   readonly slot?: WallSlot;
   readonly toneColor: string;
+  /** Selection state (wall cards participate in multi-select). */
+  readonly selected?: boolean;
+  readonly selectionMode?: boolean;
   /** Slot width (the wall's column width); absent fills the container. */
   readonly width?: number;
 }
@@ -62,10 +67,14 @@ export const BookmarkCard = ({
   collectionName,
   onEdit,
   onRestore,
+  onTagClick,
   onToggleFavorite,
+  onToggleSelect,
   onTrash,
   ref,
   row,
+  selected,
+  selectionMode,
   slot,
   toneColor,
   width,
@@ -116,9 +125,13 @@ export const BookmarkCard = ({
         collectionName={collectionName}
         onEdit={onEdit}
         onRestore={onRestore}
+        onTagClick={onTagClick}
         onToggleFavorite={onToggleFavorite}
+        onToggleSelect={onToggleSelect}
         onTrash={onTrash}
         row={row}
+        selected={selected}
+        selectionMode={selectionMode}
         toneColor={toneColor}
       />
     </motion.div>

@@ -1,0 +1,134 @@
+// Global keyboard shortcuts for the bookmarks view: ⌘K palette, ⌘N add,
+// ⇧⌘N new root collection, ⌘G view toggle, ⌘A select-all, ⌫ archive
+// selection, ⌘, settings. Sheet/palette own their Escape handling; this hook
+// clears the selection first and backs out of settings last.
+import { useEffect } from "react";
+
+export interface GlobalKeysArgs {
+  readonly archiveSelection: () => void;
+  readonly clearSelection: () => void;
+  readonly createCollectionThenRename: () => void;
+  readonly mainView: "bookmarks" | "settings";
+  readonly onAddBookmark: () => void;
+  readonly onFocusFilter: () => void;
+  readonly onOpenPalette: () => void;
+  readonly onOpenSettings: () => void;
+  readonly selectedCount: number;
+  readonly toggleSelectAll: () => void;
+  readonly toggleViewMode: () => void;
+}
+
+const inEditableField = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.tagName === "INPUT" ||
+    target.tagName === "TEXTAREA" ||
+    target.isContentEditable);
+
+/** Stateful gate each rule gets: decides whether the current app state lets
+ * it fire. Pure over (rule, event, state). */
+type Gate = (
+  event: KeyboardEvent,
+  inField: boolean,
+  state: GlobalKeysArgs
+) => boolean;
+
+interface KeyRule {
+  readonly gate?: Gate;
+  readonly key: string;
+  readonly needsCommand: boolean;
+  readonly run: (state: GlobalKeysArgs) => void;
+  /** ⇧ variant of a command rule (⇧⌘N). */
+  readonly shiftRun?: (state: GlobalKeysArgs) => void;
+}
+
+const layerClosed = (): boolean =>
+  document.querySelector(".bshell, .palette") === null;
+
+const rules: readonly KeyRule[] = [
+  { key: "k", needsCommand: true, run: (s) => s.onOpenPalette() },
+  {
+    key: "n",
+    needsCommand: true,
+    run: (s) => s.onAddBookmark(),
+    shiftRun: (s) => s.createCollectionThenRename(),
+  },
+  { key: "g", needsCommand: true, run: (s) => s.toggleViewMode() },
+  {
+    gate: (_event, inField, state) =>
+      state.mainView === "bookmarks" && !inField && layerClosed(),
+    key: "a",
+    needsCommand: true,
+    run: (s) => s.toggleSelectAll(),
+  },
+  {
+    gate: (_event, inField, state) =>
+      state.mainView === "bookmarks" && !inField,
+    key: "f",
+    needsCommand: true,
+    run: (s) => s.onFocusFilter(),
+  },
+  {
+    gate: (_event, inField, state) =>
+      state.mainView === "bookmarks" &&
+      !inField &&
+      state.selectedCount > 0 &&
+      layerClosed(),
+    key: "backspace",
+    needsCommand: false,
+    run: (s) => s.archiveSelection(),
+  },
+  {
+    gate: (_event, inField, state) =>
+      state.mainView === "bookmarks" &&
+      !inField &&
+      state.selectedCount > 0 &&
+      layerClosed(),
+    key: "delete",
+    needsCommand: false,
+    run: (s) => s.archiveSelection(),
+  },
+  {
+    gate: (_event, inField, state) => !inField && state.selectedCount > 0,
+    key: "escape",
+    needsCommand: false,
+    run: (s) => s.clearSelection(),
+  },
+  { key: ",", needsCommand: true, run: (s) => s.onOpenSettings() },
+  {
+    gate: (_event, inField, state) =>
+      !inField && state.mainView === "settings" && layerClosed(),
+    key: "escape",
+    needsCommand: false,
+    run: (s) => s.clearSelection(),
+  },
+];
+
+export const useGlobalKeys = (args: GlobalKeysArgs): void => {
+  // Registered without deps so every render's closures are current.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const key = event.key.toLowerCase();
+      const commandHeld = event.metaKey || event.ctrlKey;
+      const inField = inEditableField(event.target);
+      for (const rule of rules) {
+        if (
+          rule.key === key &&
+          rule.needsCommand === commandHeld &&
+          (rule.gate === undefined || rule.gate(event, inField, args))
+        ) {
+          event.preventDefault();
+          if (event.shiftKey && rule.shiftRun !== undefined) {
+            rule.shiftRun(args);
+            return;
+          }
+          rule.run(args);
+          return;
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  });
+};

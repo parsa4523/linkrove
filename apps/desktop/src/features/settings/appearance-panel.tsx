@@ -29,7 +29,7 @@ export const AppearancePanel = () => {
             aria-pressed={option.value === current}
             className={`rounded-full px-3.5 py-1.5 text-xs font-medium ${
               option.value === current
-                ? "bg-ink text-canvas"
+                ? "bg-ink text-on-ink"
                 : "text-ink-2 hover:bg-ink/5"
             }`}
             key={option.value}
