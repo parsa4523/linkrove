@@ -4,20 +4,18 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
     "./diff": "./src/diff/index.ts",
     "./parsers": "./src/parsers/index.ts",
     "./registry": "./src/registry/index.ts"
   },
   "scripts": {
-    "test": "vitest run --passWithNoTests",
+    "test": "bash ../../scripts/test-electron-abi.sh packages/ingest",
     "check-types": "tsc --noEmit",
     "verify:treediff": "bun scripts/verify-treediff-idempotence.ts"
   },
   "dependencies": {
     "@bookmark/extension-protocol": "workspace:*",
     "@bookmark/schema": "workspace:*",
-    "@evolu/common": "^8.29.0",
     "better-sqlite3": "^12.4.1"
   },
   "devDependencies": {

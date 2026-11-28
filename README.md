@@ -1,50 +1,30 @@
-# bookmark
+# Bookmark
 
-This project was created with [Better-T-Stack](https://github.com/AmanVarshney01/create-better-t-stack), a modern TypeScript stack.
+Cross-browser bookmark sync: an Electron desktop shell, a WXT browser extension (sensor + actuator), and an embedded relay sync server — built on Effect 4 and Evolu 2 local-first sync. Bun workspaces + Turborepo monorepo.
 
-## Features
+See [AGENTS.md](AGENTS.md) for architecture, invariants, and commands.
 
-- **TypeScript** - For type safety and improved developer experience
-- **Husky** - Git hooks for code quality
-- **Turborepo** - Optimized monorepo build system
-
-## Getting Started
-
-First, install the dependencies:
+## Commands
 
 ```bash
-bun install
+bun install                # postinstall fixes better-sqlite3 ABI for Electron
+bun run dev                # all apps via turbo (persistent)
+bun run build              # turbo run build
+bun run check-types        # tsc --noEmit per package
+bun run test               # vitest per package
+bun run check              # ultracite check (lint)
+bun run fix                # ultracite fix (format + autofix)
 ```
 
-Then, run the development server:
+## Project structure
 
-```bash
-bun run dev
-```
+- `apps/desktop` — the Electron app (main process, preload, React renderer)
+- `apps/extension` — the WXT browser extension
+- `packages/schema` — Evolu schema, queries, write builders
+- `packages/extension-protocol` — wire protocol v1 between app and extension
+- `packages/ingest` — browser bookmark parsers + treeDiff
+- `packages/server-core` — shared Effect layers/services for the main process
 
-## Environment Configuration
+## Environment (Varlock)
 
-Each app owns its environment schema in `.env.schema`. Varlock generates `src/env.ts` during installation; run `bun run env:generate` after changing a schema. Commit schemas, and keep secrets in ignored env files or your deployment platform.
-
-Import the generated `ENV` accessor in application code. Shared database and auth packages receive configuration or initialized clients from the application. See [Varlock's monorepo guide](https://varlock.dev/guides/monorepos/).
-
-Bun's automatic env loading is disabled in `bunfig.toml`; the framework integration or server bootstrap loads Varlock. Node deployments must include Varlock and its dependencies alongside the app schema.
-
-Run standalone Node/Bun tools that use Varlock from the owning app directory so they load that app's schema and env files. `env:generate` only generates TypeScript files; it does not initialize environment values in a subsequent command.
-
-## Git Hooks and Formatting
-
-- Initialize hooks: `bun run prepare`
-
-## Project Structure
-
-```
-bookmark/
-├── apps/
-```
-
-## Available Scripts
-
-- `bun run dev`: Start all applications in development mode
-- `bun run build`: Build all applications
-- `bun run check-types`: Check TypeScript types across all apps
+Each app owns its env schema in `.env.schema`; Varlock generates `src/env.ts`. Run `bun run env:generate` in the app after changing a schema. Bun's automatic env loading is disabled in `bunfig.toml`; run standalone tools from the owning app directory so they pick up that app's schema.

@@ -400,10 +400,7 @@ const classify = (info: TargetInfo): string => {
   if (info.type === "shared_worker" || /shared.?worker/iu.test(info.url)) {
     return "shared-worker";
   }
-  if (
-    info.type === "worker" &&
-    /livestore[.]worker|worker_file/u.test(info.url)
-  ) {
+  if (info.type === "worker" && /worker_file/u.test(info.url)) {
     return "leader";
   }
   if (info.type === "worker") {

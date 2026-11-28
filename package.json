@@ -14,10 +14,8 @@
     "check": "ultracite check",
     "fix": "ultracite fix",
     "prepare": "husky",
-    "postinstall": "husky && bash scripts/fix-sqlite-abi.sh"
-  },
-  "dependencies": {
-    "zod": "^4.5.4"
+    "postinstall": "husky && bash scripts/fix-sqlite-abi.sh",
+    "test:electron": "bash scripts/test-electron-abi.sh"
   },
   "devDependencies": {
     "@bookmark/config": "workspace:*",
