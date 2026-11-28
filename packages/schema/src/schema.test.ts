@@ -48,8 +48,6 @@ describe("schema", () => {
         externalId: "folder1",
         lastSeenAt: tagTime,
         name: "Reading",
-        sourceBrowser: "chrome",
-        sourceProfile: "Default",
       }),
       bookmarkUpsert(bookmarkId, {
         aspect: "landscape",

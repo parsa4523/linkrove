@@ -163,11 +163,11 @@ export interface CollectionUpsertInput {
   readonly name: string;
   readonly originClientId?: string | null;
   readonly parentId?: NodeId | null;
-  readonly sourceBrowser?: string | null;
-  readonly sourceProfile?: string | null;
 }
 
-/** Insert-or-update of one collection row. */
+/** Insert-or-update of one collection row. No provenance columns: unlike
+ * bookmark, the collection table stores none (mapping rows already carry
+ * browser/profile in their key). */
 export const collectionUpsert = (
   id: NodeId,
   input: CollectionUpsertInput
@@ -184,9 +184,6 @@ export const collectionUpsert = (
     originClientId: optText(Text100, input.originClientId),
 
     parentId: input.parentId,
-    sourceBrowser: optText(Text50, input.sourceBrowser),
-
-    sourceProfile: optText(Text100, input.sourceProfile),
   }),
 });
 

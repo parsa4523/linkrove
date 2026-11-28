@@ -240,8 +240,6 @@ const rowUpsertFor = (
       name: args.node.title,
       originClientId: null,
       parentId,
-      sourceBrowser: args.browser,
-      sourceProfile: args.profile,
     });
   }
   return bookmarkUpsert(nodeId, {

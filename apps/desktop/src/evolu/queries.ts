@@ -1,13 +1,7 @@
-import { bookmarkSchema } from "@bookmark/schema/schema";
-// Queries the desktop app needs beyond the schema's named set, built with
-// the schema's own createQueryBuilder over the same schema instance.
-import { createQueryBuilder } from "@evolu/common";
+// The desktop's own query set. `collectionsAllIncludingTrashed` moved to the
+// schema package's named set (collections.allIncludingTrashed); this module
+// re-exports it for the existing import sites and holds any future
+// desktop-only queries.
+import { collections } from "@bookmark/schema/queries";
 
-const createQuery = createQueryBuilder(bookmarkSchema);
-
-/** All collection rows incl. trashed (the schema's tree() is live-only);
- * drives the diff canonical set and subtree trash/restore walks. */
-export const collectionsAllIncludingTrashed = () =>
-  createQuery((db) =>
-    db.selectFrom("collection").selectAll().orderBy("createdAt", "asc")
-  );
+export const collectionsAllIncludingTrashed = collections.allIncludingTrashed;
