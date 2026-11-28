@@ -2,20 +2,22 @@
 // pinned IPC contract. When window.bookmark is absent (plain-browser dev via
 // `bun run dev`) a stub is returned so the renderer still boots: no events
 // arrive, config reports no relay, and outbound calls resolve harmlessly.
-import type {
-  ActuatorBatch,
-  OpAck,
-  PageMetadata,
-  SensorBatch,
-  SensorBatchAck,
-} from "@bookmark/extension-protocol";
 import { EXTENSION_WS_PORT, RELAY_PORT } from "@bookmark/extension-protocol";
+import type {
+  ActuatorBatchMessage,
+  OpAckMessage,
+  PageMetadata,
+  SensorBatchAckMessage,
+  SensorBatchMessage,
+} from "@bookmark/extension-protocol";
 import type { ParsedNode } from "@bookmark/ingest/diff";
 
-export type ActuatorBatchMessage = typeof ActuatorBatch.Type;
-export type OpAckMessage = typeof OpAck.Type;
-export type SensorBatchMessage = typeof SensorBatch.Type;
-export type SensorBatchAckMessage = typeof SensorBatchAck.Type;
+export type {
+  ActuatorBatchMessage,
+  OpAckMessage,
+  SensorBatchAckMessage,
+  SensorBatchMessage,
+} from "@bookmark/extension-protocol";
 
 /** One parsed node from a browser bookmark snapshot (@bookmark/ingest parsers). */
 export type ParsedNodeMessage = ParsedNode;

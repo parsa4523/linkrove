@@ -6,12 +6,13 @@ import { ipcMain, protocol } from "electron";
 import type { CaptureManager, CaptureRequest } from "./capture-manager";
 import { ICON_BYTE_CAP } from "./capture-manager";
 import type { CoverResolver } from "./cover-resolver";
+import { IPC_CHANNELS } from "./ipc-channels";
 import { isWebUrl } from "./page-metadata";
 
 export const CAPTURE_CHANNELS = {
-  captureImage: "bookmark:captureImage",
+  captureImage: IPC_CHANNELS.captureImage,
   captureProtocol: "capture",
-  resolveCover: "bookmark:resolveCover",
+  resolveCover: IPC_CHANNELS.resolveCover,
 } as const;
 
 interface CapturesIpcDeps {

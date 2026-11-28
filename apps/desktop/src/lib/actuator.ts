@@ -36,11 +36,16 @@ export interface PushOutcome {
 interface SentBatch {
   readonly frame: ActuatorBatchMessage;
   readonly remaining: Set<string>;
+  readonly sentAt: number;
   readonly target: ActuatorTarget;
 }
 
 const sentBatches = new Map<string, SentBatch>();
 const pendingOps = new Map<string, PushPending>();
+
+/** Unacked batches older than this stop re-sending on reconnects (their ops
+ * are stale; reconcileBrowsers re-derives whatever still differs). */
+const SENT_BATCH_TTL_MS = 10 * 60 * 1000;
 
 /** Follow-up reconciles are deduplicated per target and short-delayed so a
  * whole batch of create acks converges into one re-push. */
@@ -84,6 +89,7 @@ const sendBatch = (
   sentBatches.set(batchId, {
     frame,
     remaining: new Set(plan.pendings.map((pending) => pending.opId)),
+    sentAt: now.getTime(),
     target,
   });
   const send = async (): Promise<void> => {
@@ -162,9 +168,17 @@ export const reconcileBrowsers = async (
   return sendBatch(target, plan, evolu.appOwner.id);
 };
 
-/** Re-sends every batch whose ops have not all been acked (reconnect path). */
+/** Re-sends every batch whose ops have not all been acked (reconnect path).
+ * Batches past the TTL are dropped instead — the next full reconcile
+ * re-derives whatever still differs, so unbounded retry queues cannot
+ * accumulate across repeated offline sessions. */
 export const flushUnackedBatches = (): void => {
-  for (const batch of sentBatches.values()) {
+  const now = Date.now();
+  for (const [batchId, batch] of sentBatches) {
+    if (now - batch.sentAt > SENT_BATCH_TTL_MS) {
+      sentBatches.delete(batchId);
+      continue;
+    }
     const send = async (): Promise<void> => {
       try {
         await bookmarkBridge().sendActuatorBatch(batch.frame);

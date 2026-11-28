@@ -224,6 +224,13 @@ export const bookmarks = {
 };
 
 export const collections = {
+  /** Every collection row incl. trashed; drives the diff's canonical set
+   * (same shape as bookmarks.allIncludingTrashed). */
+  allIncludingTrashed: () =>
+    createQuery((db) =>
+      db.selectFrom("collection").selectAll().orderBy("createdAt", "asc")
+    ),
+
   /** Every version of one collection row. */
   byId: (nodeId: NodeId) =>
     createQuery((db) =>

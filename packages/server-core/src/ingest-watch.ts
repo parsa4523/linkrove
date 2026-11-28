@@ -18,7 +18,7 @@ import { Context, Effect, Layer, Schema } from "effect";
 
 import { Config } from "./config.ts";
 import { Logger } from "./logger.ts";
-import { errorMessage, isPermissionDenied, loadIngestClient } from "./ports.ts";
+import { errorMessage, isPermissionDenied, makeIngestClient } from "./ports.ts";
 import type {
   BrowserSource,
   IngestClient,
@@ -96,7 +96,7 @@ export const mergeSourcesConfig = (
 export type LogLevel = "debug" | "info" | "warn";
 
 export interface IngestWatchCoreArgs {
-  readonly client: () => Promise<IngestClient | null>;
+  readonly client: IngestClient;
   readonly log: (level: LogLevel, message: string, details?: unknown) => void;
   readonly onSourceError: (error: SourceErrorEvent) => void;
   readonly onSourceSnapshot: (snapshot: SourceSnapshot) => void;
@@ -108,9 +108,9 @@ type ParsedNodes = SourceSnapshot["nodes"];
 export interface IngestWatchCore {
   readonly requestReingest: (sourceId: string) => Promise<boolean>;
   readonly setBridge: (bridge: IngestWatchBridge) => void;
-  readonly start: () => Promise<
-    { ok: true } | { readonly error: string; readonly ok: false }
-  >;
+  readonly start: () =>
+    | { ok: true }
+    | { readonly error: string; readonly ok: false };
   readonly sources: () => SourceRuntime[];
   readonly stop: () => void;
 }
@@ -163,13 +163,7 @@ export const makeIngestWatchCore = (
     }
     inFlight.add(runtime.source.id);
     try {
-      const client = await args.client();
-      if (client === null) {
-        runtime.status = "error";
-        runtime.error = "@bookmark/ingest is not available yet";
-        return;
-      }
-      const nodes = await client.parseSource(runtime.source);
+      const nodes = await args.client.parseSource(runtime.source);
       runtime.error = null;
       runtime.lastParsedAt = new Date().toISOString();
       runtime.status = "ok";
@@ -320,22 +314,13 @@ export const makeIngestWatchCore = (
       bridge = next;
     },
     sources: () => [...runtimes.values()],
-    start: async () => {
+    start: () => {
       if (started) {
-        return { ok: true };
-      }
-      const client = await args.client();
-      if (client === null) {
-        args.log(
-          "warn",
-          "@bookmark/ingest unavailable; source watching disabled"
-        );
-        started = true;
         return { ok: true };
       }
       let discovered: BrowserSource[];
       try {
-        discovered = client.listBrowserSources();
+        discovered = args.client.listBrowserSources();
       } catch (error) {
         return { error: errorMessage(error), ok: false };
       }
@@ -392,7 +377,7 @@ export const IngestWatchLive: Layer.Layer<IngestWatch, never, Config | Logger> =
       const logger = yield* Logger;
 
       const core = makeIngestWatchCore({
-        client: () => loadIngestClient(),
+        client: makeIngestClient(),
         log: (level, message, details) => {
           if (level === "debug") {
             logger.debug(message, details);
@@ -441,7 +426,7 @@ export const IngestWatchLive: Layer.Layer<IngestWatch, never, Config | Logger> =
         sources: () => Effect.sync(() => core.sources()),
         start: () =>
           Effect.gen(function* startIngestWatch() {
-            const result = yield* Effect.promise(() => core.start());
+            const result = core.start();
             if (!result.ok) {
               return yield* new IngestWatchError({ message: result.error });
             }

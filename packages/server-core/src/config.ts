@@ -43,6 +43,11 @@ export interface ConfigService {
   readonly paths: ConfigPaths;
   readonly ports: ConfigPorts;
   readonly getToken: () => Effect.Effect<string, ConfigError>;
+  /** Sync twin of getToken for sync-only call sites (gateway pairing reads).
+   * Reads the current token file each call, so rotation takes effect
+   * immediately. Returns "" on filesystem failure — the caller logs that; a
+   * "" token simply rejects every pairing attempt until the fs recovers. */
+  readonly getTokenSync: () => string;
   readonly rotateToken: () => Effect.Effect<string, ConfigError>;
 }
 
@@ -138,6 +143,13 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
           attempt("read pairing token", () =>
             readToken(paths.pairingTokenPath)
           ),
+        getTokenSync: () => {
+          try {
+            return readToken(paths.pairingTokenPath);
+          } catch {
+            return "";
+          }
+        },
         paths,
         ports,
         rotateToken: () =>

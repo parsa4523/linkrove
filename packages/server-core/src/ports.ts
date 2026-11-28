@@ -1,26 +1,19 @@
-// Cross-package ports shared by server-core services. The ingest contracts
-// mirror docs/implementation-notes.md ("@bookmark/ingest" section); the module
-// loader resolves @bookmark/ingest at runtime so server-core stays green while
-// sibling packages are still stubs.
+// Cross-package ports shared by server-core services. Types come straight
+// from @bookmark/ingest via type-only imports (the package is a static
+// dependency; the old runtime probe for a not-yet-landed stub is gone), so
+// an ingest signature change typechecks here instead of silently drifting.
+import {
+  parseChromium,
+  parseFirefox,
+  parseSafari,
+} from "@bookmark/ingest/parsers";
+import type { ParsedNode } from "@bookmark/ingest/parsers";
+import { listBrowserSources } from "@bookmark/ingest/registry";
+import type { BrowserSource } from "@bookmark/ingest/registry";
 import { Predicate } from "effect";
 
-export interface BrowserSource {
-  readonly bookmarkPath: string;
-  readonly browser: string;
-  readonly id: string;
-  readonly kind: "chromium" | "firefox" | "safari";
-  readonly profile: string;
-}
-
-export interface ParsedNode {
-  readonly dateAdded?: number;
-  readonly externalId: string;
-  readonly index: number;
-  readonly kind: "bookmark" | "collection" | "separator";
-  readonly parentExternalId: string | null;
-  readonly title: string;
-  readonly url: string | null;
-}
+export type { ParsedNode } from "@bookmark/ingest/parsers";
+export type { BrowserSource } from "@bookmark/ingest/registry";
 
 export interface SourceSnapshot {
   readonly browser: string;
@@ -40,69 +33,20 @@ export interface IngestClient {
   readonly parseSource: (source: BrowserSource) => Promise<ParsedNode[]>;
 }
 
-/** Contract shape of `@bookmark/ingest/registry`. */
-export interface IngestRegistryModule {
-  readonly listBrowserSources: () => BrowserSource[];
-}
-
-/** Contract shape of `@bookmark/ingest/parsers`. */
-export interface IngestParsersModule {
-  readonly parseChromium: (filePath: string) => Promise<ParsedNode[]>;
-  readonly parseFirefox: (profileDir: string) => Promise<ParsedNode[]>;
-  readonly parseSafari: (plistPath: string) => Promise<ParsedNode[]>;
-}
-
-const INGEST_REGISTRY_SPECIFIER = ["@bookmark", "ingest/registry"].join("/");
-const INGEST_PARSERS_SPECIFIER = ["@bookmark", "ingest/parsers"].join("/");
-
-const parseWithParsers = (
-  parsers: IngestParsersModule,
-  source: BrowserSource
-): Promise<ParsedNode[]> => {
+const parseSource = (source: BrowserSource): Promise<ParsedNode[]> => {
   if (source.kind === "firefox") {
-    return parsers.parseFirefox(source.bookmarkPath);
+    return parseFirefox(source.bookmarkPath);
   }
   if (source.kind === "safari") {
-    return parsers.parseSafari(source.bookmarkPath);
+    return parseSafari(source.bookmarkPath);
   }
-  return parsers.parseChromium(source.bookmarkPath);
+  return parseChromium(source.bookmarkPath);
 };
 
-/**
- * Resolve the ingest registry + parsers at runtime. Returns `null` when the
- * package has not landed yet (callers degrade gracefully).
- */
-export const loadIngestClient = async (): Promise<IngestClient | null> => {
-  try {
-    const registry = (await import(
-      INGEST_REGISTRY_SPECIFIER
-    )) as Partial<IngestRegistryModule>;
-    const parsers = (await import(
-      INGEST_PARSERS_SPECIFIER
-    )) as Partial<IngestParsersModule>;
-    const { listBrowserSources } = registry;
-    const { parseChromium, parseFirefox, parseSafari } = parsers;
-    if (
-      listBrowserSources === undefined ||
-      parseChromium === undefined ||
-      parseFirefox === undefined ||
-      parseSafari === undefined
-    ) {
-      return null;
-    }
-    const concreteParsers: IngestParsersModule = {
-      parseChromium,
-      parseFirefox,
-      parseSafari,
-    };
-    return {
-      listBrowserSources: () => listBrowserSources(),
-      parseSource: (source) => parseWithParsers(concreteParsers, source),
-    };
-  } catch {
-    return null;
-  }
-};
+export const makeIngestClient = (): IngestClient => ({
+  listBrowserSources,
+  parseSource,
+});
 
 const hasErrorCode = Predicate.hasProperty("code");
 

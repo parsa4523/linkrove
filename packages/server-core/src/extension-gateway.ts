@@ -39,6 +39,9 @@ type SensorBatchMessage = typeof SensorBatch.Type;
 
 export const REPLAY_BUFFER_LIMIT = 200;
 
+/** Max actuator batches parked while no paired client is connected. */
+export const ACTUATOR_PARK_LIMIT = 100;
+
 export interface PairedClientsFile {
   clients: Record<string, string>;
 }
@@ -219,6 +222,12 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
   const sockets = new Map<GatewaySocketLike, ConnectionEntry>();
   const byClientId = new Map<string, ConnectionEntry>();
   let bridge: GatewayBridge = {};
+  // Actuator batches emitted while no paired client is connected park here
+  // and drain on the next register — the extension reconnects between the
+  // renderer's push and its own listen window, and without this the batch
+  // is silently lost (the sensor path has a replay buffer; the actuator
+  // path had none).
+  let pendingActuator: ActuatorBatchMessage[] = [];
 
   const trace = (message: string): void => {
     args.trace?.(message);
@@ -236,6 +245,21 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     }
   };
 
+  const drainPendingActuator = (): void => {
+    if (pendingActuator.length === 0 || byClientId.size === 0) {
+      return;
+    }
+    const parked = pendingActuator;
+    pendingActuator = [];
+    for (const batch of parked) {
+      for (const entry of byClientId.values()) {
+        if (entry.browserClientId !== batch.originClientId) {
+          send(entry, batch);
+        }
+      }
+    }
+  };
+
   const register = (
     entry: ConnectionEntry,
     browser: Browser,
@@ -246,6 +270,10 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     if (previous !== undefined && previous !== entry) {
       previous.browserClientId = null;
       previous.paired = false;
+      // The evicted socket stays connected otherwise and could re-hello to
+      // steal the id back.
+      previous.socket.close();
+      sockets.delete(previous.socket);
     }
     entry.browser = browser;
     entry.browserClientId = browserClientId;
@@ -253,6 +281,7 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     entry.profileAlias = profileAlias;
     byClientId.set(browserClientId, entry);
     statusChanged();
+    drainPendingActuator();
   };
 
   const handleClientHello = (
@@ -457,9 +486,32 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
       return infos;
     },
     sendActuatorBatch: (batch) => {
+      if (byClientId.size === 0) {
+        pendingActuator.push(batch);
+        if (pendingActuator.length > ACTUATOR_PARK_LIMIT) {
+          pendingActuator.splice(
+            0,
+            pendingActuator.length - ACTUATOR_PARK_LIMIT
+          );
+        }
+        return;
+      }
+      let delivered = false;
       for (const entry of byClientId.values()) {
         if (entry.browserClientId !== batch.originClientId) {
           send(entry, batch);
+          delivered = true;
+        }
+      }
+      // Every connected client was the origin (single-browser setup mid
+      // reconnect): park instead of dropping.
+      if (!delivered) {
+        pendingActuator.push(batch);
+        if (pendingActuator.length > ACTUATOR_PARK_LIMIT) {
+          pendingActuator.splice(
+            0,
+            pendingActuator.length - ACTUATOR_PARK_LIMIT
+          );
         }
       }
     },
@@ -485,6 +537,7 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
       }
       sockets.clear();
       byClientId.clear();
+      pendingActuator = [];
     },
   };
 };
@@ -545,11 +598,11 @@ export const ExtensionGatewayLive: Layer.Layer<
         }
       },
       token: () => {
-        try {
-          return Effect.runSync(config.getToken());
-        } catch {
-          return "";
+        const token = config.getTokenSync();
+        if (token === "") {
+          logger.warn("pairing token unreadable; pairing is disabled");
         }
+        return token;
       },
       trace: (message) => {
         logger.debug(message);

@@ -16,7 +16,7 @@
     "./sql": "./src/sql.ts"
   },
   "scripts": {
-    "test": "vitest run --passWithNoTests",
+    "test": "bash ../../scripts/test-electron-abi.sh packages/server-core",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

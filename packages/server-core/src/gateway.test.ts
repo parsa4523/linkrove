@@ -395,6 +395,42 @@ describe("makeGatewayCore", () => {
     ).toBe(true);
   });
 
+  it("parks actuator batches while disconnected and drains them on register", () => {
+    const store = makeStore();
+    const { core } = makeCore(store);
+    // No client connected: the batch parks instead of vanishing.
+    core.sendActuatorBatch({
+      _tag: "actuatorBatch",
+      batchId: "parked-1",
+      ops: [],
+      originClientId: "gone-client",
+      v: PROTOCOL_VERSION,
+    });
+    // A client pairs: the parked batch drains to it (originClientId differs,
+    // so the new client receives it).
+    const fresh = pairSocket(core, store, "A");
+    expect(
+      fresh.socket.frames.some(
+        (frame) =>
+          frame._tag === "actuatorBatch" && frame.batchId === "parked-1"
+      )
+    ).toBe(true);
+    // The queue is drained, not re-sent on the next register.
+    const second = pairSocket(core, store, "B");
+    expect(
+      second.socket.frames.some((frame) => frame._tag === "actuatorBatch")
+    ).toBe(false);
+  });
+
+  it("closes the evicted socket when a client id re-registers", () => {
+    const store = makeStore();
+    const { core } = makeCore(store);
+    const first = pairSocket(core, store, "A");
+    const second = pairSocket(core, store, "A");
+    expect(second.browserClientId).toBe(first.browserClientId);
+    expect(first.socket.closed).toBe(true);
+  });
+
   it("answers pings and forwards opAcks from paired clients", () => {
     const store = makeStore();
     const { core } = makeCore(store);

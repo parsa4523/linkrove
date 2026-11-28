@@ -11,7 +11,8 @@
     "./queries": "./src/queries.ts",
     "./schema": "./src/schema.ts",
     "./url": "./src/url.ts",
-    "./writes": "./src/writes.ts"
+    "./writes": "./src/writes.ts",
+    "./test/node-client": "./src/test/node-client.ts"
   },
   "scripts": {
     "test": "vitest run",
