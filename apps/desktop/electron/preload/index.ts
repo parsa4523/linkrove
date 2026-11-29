@@ -46,6 +46,12 @@ export interface ResolvedCover {
   readonly width: number | null;
 }
 
+export interface ResolveFaviconRequest {
+  readonly host: string;
+  readonly logoUrl?: string | null;
+  readonly pageUrl?: string | null;
+}
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkPreload {
@@ -65,6 +71,9 @@ export interface BookmarkPreload {
   readonly registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   readonly requestReingest: (sourceId: string) => Promise<void>;
   readonly resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
+  readonly resolveFavicon: (
+    input: ResolveFaviconRequest
+  ) => Promise<string | null>;
   readonly rotatePairingToken: () => Promise<string>;
   readonly sendActuatorBatch: (batch: ActuatorBatchMessage) => Promise<void>;
   readonly sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
@@ -116,6 +125,10 @@ const api: BookmarkPreload = {
       IPC_CHANNELS.resolveCover,
       pageUrl
     ) as Promise<ResolvedCover | null>,
+  resolveFavicon: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.resolveFavicon, input) as Promise<
+      string | null
+    >,
   rotatePairingToken: () =>
     ipcRenderer.invoke(IPC_CHANNELS.rotatePairingToken) as Promise<string>,
   sendActuatorBatch: (batch) =>

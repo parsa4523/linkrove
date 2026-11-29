@@ -63,6 +63,9 @@ describe("captureRefFor", () => {
     expect(captureRefFor(hash, "image/png")).toBe(`capture://b/${hash}.png`);
     expect(captureRefFor(hash, "image/jpeg")).toBe(`capture://b/${hash}.jpeg`);
     expect(captureRefFor(hash, "image/x-icon")).toBe(`capture://b/${hash}.ico`);
+    expect(captureRefFor(hash, "image/svg+xml")).toBe(
+      `capture://b/${hash}.svg`
+    );
     expect(captureRefFor(hash, "image/avif")).toBeNull();
   });
 });
@@ -200,6 +203,42 @@ describe("makeCaptureStore", () => {
     const hit = await run(store.getPageCover("https://example.com/gone"));
     expect(hit).toBeNull();
   });
+
+  it("site_favicon roundtrips and reads absent when blob vanished", async () => {
+    const { capturesDir, store } = makeStore();
+    cleanupDir = capturesDir;
+    const ref = await run(
+      store.save({
+        bytes: PNG_BYTES,
+        kind: "icon",
+        mime: "image/png",
+        nowMs: NOW,
+        remoteUrl: "https://example.com/favicon.png",
+      })
+    );
+    const hash = ref.slice("capture://b/".length, -".png".length);
+    await run(
+      store.putSiteFavicon({
+        contentHash: hash,
+        host: "example.com",
+        nowMs: NOW,
+        remoteUrl: "https://example.com/favicon.png",
+      })
+    );
+    expect(await run(store.getSiteFavicon("example.com"))).toEqual({
+      host: "example.com",
+      ref,
+      remoteUrl: "https://example.com/favicon.png",
+    });
+    const filePath = path.join(
+      capturesDir,
+      "b",
+      ref.slice("capture://b/".length, "capture://b/".length + 2),
+      ref.slice("capture://b/".length)
+    );
+    rmSync(filePath);
+    expect(await run(store.getSiteFavicon("example.com"))).toBeNull();
+  });
 });
 
 describe("blobResponse", () => {
@@ -242,6 +281,31 @@ describe("blobResponse", () => {
     const response = blobResponse(ref, capturesDir);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/x-icon");
+  });
+
+  it("serves svg refs with svg content type and sandbox csp", async () => {
+    const { capturesDir, store } = makeStore();
+    cleanupDir = capturesDir;
+    const svgBytes = new TextEncoder().encode(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8"/></svg>'
+    );
+    const ref = await run(
+      store.save({
+        bytes: svgBytes,
+        kind: "icon",
+        mime: "image/svg+xml",
+        nowMs: 0,
+        remoteUrl: "https://icons.example.com/x.svg",
+      })
+    );
+    expect(ref.endsWith(".svg")).toBe(true);
+    const response = blobResponse(ref, capturesDir);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("image/svg+xml");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("content-security-policy")).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'"
+    );
   });
 
   it("404s on malformed refs and missing files", async () => {

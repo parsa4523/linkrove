@@ -53,7 +53,9 @@ const makeFakeStore = () => {
         return null;
       }),
     getPageCover: () => Effect.sync(() => null),
+    getSiteFavicon: () => Effect.sync(() => null),
     putPageCover: () => Effect.sync(() => {}),
+    putSiteFavicon: () => Effect.sync(() => {}),
     save: (args) =>
       Effect.sync(() => {
         rows.set(args.remoteUrl, {

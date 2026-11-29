@@ -56,11 +56,24 @@ const MAGIC_PROBES: readonly MagicProbe[] = [
   { mime: "image/webp", pattern: WEBP_PATTERN },
 ];
 
+const SVG_SNIFF_BYTES = 1024;
+const XML_PROLOG_RE = /^(?:\uFEFF)?(?:\s|<!--[\s\S]*?-->|<\?xml[^>]*\?>)*/iu;
+const SVG_START_RE = /^<svg(?:[\s>/]|$)/iu;
+
 /** Accept header derived from the sniff table — CDNs obey it, so avif (no
  * sniffer case) is never served. */
-const IMAGE_ACCEPT_HEADER = [...new Set(MAGIC_PROBES.map((p) => p.mime))].join(
-  ","
-);
+const IMAGE_ACCEPT_HEADER = [
+  ...new Set([...MAGIC_PROBES.map((p) => p.mime), "image/svg+xml"]),
+].join(",");
+
+const isSvgBytes = (bytes: Uint8Array): boolean => {
+  if (bytes.length === 0) {
+    return false;
+  }
+  const head = new TextDecoder().decode(bytes.subarray(0, SVG_SNIFF_BYTES));
+  const trimmed = head.replace(XML_PROLOG_RE, "");
+  return SVG_START_RE.test(trimmed);
+};
 
 /** Magic-byte sniff over the first bytes; null when nothing matches. */
 export const sniffImageMime = (bytes: Uint8Array): ImageMime | null => {
@@ -72,7 +85,7 @@ export const sniffImageMime = (bytes: Uint8Array): ImageMime | null => {
       return probe.mime;
     }
   }
-  return null;
+  return isSvgBytes(bytes) ? "image/svg+xml" : null;
 };
 
 const isAbortError = (error: unknown): boolean =>

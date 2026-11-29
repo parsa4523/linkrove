@@ -63,6 +63,7 @@ const makeFakeStore = () => {
     get: (remoteUrl) => Effect.sync(() => rows.get(remoteUrl) ?? null),
     getPageCover: (pageUrl) =>
       Effect.sync(() => pageCovers.get(pageUrl) ?? null),
+    getSiteFavicon: () => Effect.sync(() => null),
     putPageCover: (args) =>
       Effect.sync(() => {
         pageCovers.set(args.pageUrl, {
@@ -77,6 +78,7 @@ const makeFakeStore = () => {
           source: args.source,
         });
       }),
+    putSiteFavicon: () => Effect.sync(() => {}),
     save: () => Effect.sync(() => COVER_REF),
   };
   return { pageCovers, pins, rows, service };

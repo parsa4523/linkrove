@@ -1,23 +1,21 @@
-// Favicon <img> with a deterministic letter-tile fallback. A local capture
-// ref is immutable bytes: no retry ladder. Otherwise the hotlink ladder stays.
-import { useEffect, useState } from "react";
+// Favicon <img> with a deterministic letter-tile fallback and persistent
+// capture:// resolution. LetterTile shows only while loading or on hard
+// failure so transparent icons never reveal a colored gradient behind them.
+import { useEffect, useMemo, useState } from "react";
 
 import { faviconUrlFor, hueOf } from "../../../lib/site-detect";
-import { useCapturedImage } from "./use-cover";
+import { useFaviconState } from "./use-cover";
 
-const MAX_FAVICON_ATTEMPTS = 2;
-const FAVICON_RETRY_DELAY_MS = 1500;
+const MAX_FAVICON_ATTEMPTS = 1;
+const FAVICON_RETRY_DELAY_MS = 1200;
 
 interface LetterTileProps {
+  readonly className?: string;
   readonly host: string;
   readonly title: string;
 }
 
-const LetterTile = ({
-  className,
-  host,
-  title,
-}: LetterTileProps & { readonly className?: string }) => {
+const LetterTile = ({ className, host, title }: LetterTileProps) => {
   const hue = hueOf(host === "" ? title : host);
   const letter = (title.trim()[0] ?? host[0] ?? "?").toUpperCase();
   return (
@@ -36,8 +34,9 @@ const LetterTile = ({
 interface FaviconProps {
   readonly className?: string;
   readonly host: string;
-  /** Extracted page logo (page-metadata IPC); preferred over the DDG icon. */
+  /** Extracted page logo (page-metadata IPC); preferred fallback if capture misses. */
   readonly logoUrl?: string | null;
+  readonly pageUrl?: string | null;
   readonly title: string;
 }
 
@@ -45,49 +44,80 @@ export const Favicon = ({
   className,
   host,
   logoUrl = null,
+  pageUrl = null,
   title,
 }: FaviconProps) => {
-  const ref = useCapturedImage(
-    host === "" ? null : (logoUrl ?? faviconUrlFor(host))
+  const boxClass = className ?? "size-4 shrink-0";
+  const { loading: resolving, value: capturedRef } = useFaviconState(
+    host === "" ? null : { host, logoUrl, pageUrl }
   );
+
+  const candidates = useMemo<readonly string[]>(() => {
+    if (host === "") {
+      return [];
+    }
+    if (capturedRef !== null) {
+      return [capturedRef];
+    }
+    const list: string[] = [];
+    if (logoUrl !== null && logoUrl !== "") {
+      list.push(logoUrl);
+    }
+    const ddg = faviconUrlFor(host);
+    if (!list.includes(ddg)) {
+      list.push(ddg);
+    }
+    return list;
+  }, [capturedRef, host, logoUrl]);
+
+  const isLocalCapture = capturedRef !== null;
+  const [sourceIndex, setSourceIndex] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [hardFailed, setHardFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(isLocalCapture);
 
   useEffect(() => {
+    setSourceIndex(0);
     setAttempt(0);
     setHardFailed(false);
-    setLoaded(false);
-  }, [host, logoUrl]);
+    setLoaded(isLocalCapture);
+  }, [capturedRef, host, isLocalCapture, logoUrl]);
 
-  const boxClass = className ?? "size-4 shrink-0";
-  if (host === "" || hardFailed) {
+  const src = candidates[sourceIndex] ?? null;
+
+  if (host === "" || resolving || hardFailed || src === null) {
     return <LetterTile className={boxClass} host={host} title={title} />;
   }
-  const src = ref ?? logoUrl ?? faviconUrlFor(host);
+
   return (
     <span
       aria-hidden
       className={`relative inline-flex overflow-hidden rounded-[4px] ${boxClass}`}
     >
-      <LetterTile
-        className="absolute inset-0 size-full"
-        host={host}
-        title={title}
-      />
+      {loaded ? null : (
+        <LetterTile
+          className="absolute inset-0 size-full"
+          host={host}
+          title={title}
+        />
+      )}
       <img
         alt=""
-        className={`absolute inset-0 size-full object-contain transition-opacity duration-200 ${
+        className={`favicon-img absolute inset-0 size-full object-contain transition-opacity duration-150 ${
           loaded ? "opacity-100" : "opacity-0"
         }`}
+        decoding="async"
         key={`${src}#${String(attempt)}`}
-        loading="lazy"
-        onLoad={() => {
-          setLoaded(true);
-        }}
+        loading="eager"
         onError={() => {
-          if (ref !== null) {
+          if (isLocalCapture) {
             setHardFailed(true);
+            return;
+          }
+          if (sourceIndex + 1 < candidates.length) {
+            setSourceIndex(sourceIndex + 1);
+            setAttempt(0);
+            setLoaded(false);
             return;
           }
           if (attempt < MAX_FAVICON_ATTEMPTS) {
@@ -99,6 +129,14 @@ export const Favicon = ({
             );
           } else {
             setHardFailed(true);
+          }
+        }}
+        onLoad={() => {
+          setLoaded(true);
+        }}
+        ref={(el) => {
+          if (el !== null && el.complete && el.naturalWidth > 0 && !loaded) {
+            setLoaded(true);
           }
         }}
         src={src}

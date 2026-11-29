@@ -8,7 +8,9 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useQuery } from "../../evolu/store";
+import { displayDomain } from "../../lib/site-detect";
 import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
+import { Favicon } from "../bookmarks/cards/favicon";
 
 export interface PaletteEntry {
   id: string;
@@ -195,10 +197,11 @@ export const CommandPalette = ({
                     }}
                     value={entry.id}
                   >
-                    <span
-                      aria-hidden
-                      className="size-[7px] shrink-0 self-center rounded-full"
-                      style={{ backgroundColor: "var(--color-tone-root)" }}
+                    <Favicon
+                      className="size-3.5 shrink-0 self-center"
+                      host={displayDomain(entry.url)}
+                      pageUrl={entry.url}
+                      title={entry.title}
                     />
                     <span className="p-t">{entry.title}</span>
                     <span className="p-u">{entry.url}</span>

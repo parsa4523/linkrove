@@ -50,6 +50,12 @@ export interface ResolvedCover {
   readonly width: number | null;
 }
 
+export interface ResolveFaviconRequest {
+  readonly host: string;
+  readonly logoUrl?: string | null;
+  readonly pageUrl?: string | null;
+}
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkBridge {
@@ -67,6 +73,7 @@ export interface BookmarkBridge {
   registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   requestReingest: (sourceId: string) => Promise<void>;
   resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
+  resolveFavicon: (input: ResolveFaviconRequest) => Promise<string | null>;
   rotatePairingToken: () => Promise<string>;
   sendActuatorBatch: (batch: ActuatorBatchMessage) => Promise<void>;
   sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
@@ -94,6 +101,7 @@ const devStub: BookmarkBridge = {
   registerEvoluOwnerId: () => Promise.resolve(),
   requestReingest: () => Promise.resolve(),
   resolveCover: () => Promise.resolve(null),
+  resolveFavicon: () => Promise.resolve(null),
   rotatePairingToken: () => Promise.resolve(""),
   sendActuatorBatch: () => Promise.resolve(),
   sendSensorBatchAck: () => Promise.resolve(),
@@ -111,6 +119,7 @@ const BRIDGE_METHODS = [
   "registerEvoluOwnerId",
   "requestReingest",
   "resolveCover",
+  "resolveFavicon",
   "rotatePairingToken",
   "sendActuatorBatch",
   "sendSensorBatchAck",

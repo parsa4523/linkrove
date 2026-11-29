@@ -22,6 +22,7 @@ export type ImageMime =
   | "image/gif"
   | "image/jpeg"
   | "image/png"
+  | "image/svg+xml"
   | "image/webp"
   | "image/x-icon";
 
@@ -47,12 +48,12 @@ export type CoverSource = "opengraph" | "screenshot" | "spotify" | "youtube";
 
 /** capture://b/<64-hex-sha256>.<ext> — validated before any path join. */
 export interface CaptureRef {
-  readonly ext: "gif" | "ico" | "jpeg" | "png" | "webp";
+  readonly ext: "gif" | "ico" | "jpeg" | "png" | "svg" | "webp";
   readonly hash: string;
 }
 
 const REF_PATTERN =
-  /^capture:\/\/b\/(?<hash>[0-9a-f]{64})\.(?<ext>gif|ico|jpeg|png|webp)$/u;
+  /^capture:\/\/b\/(?<hash>[0-9a-f]{64})\.(?<ext>gif|ico|jpeg|png|svg|webp)$/u;
 
 export const parseCaptureRef = (ref: string): CaptureRef | null => {
   const match = REF_PATTERN.exec(ref);
@@ -68,6 +69,7 @@ const EXT_FOR_MIME: Record<string, CaptureRef["ext"]> = {
   "image/gif": "gif",
   "image/jpeg": "jpeg",
   "image/png": "png",
+  "image/svg+xml": "svg",
   "image/webp": "webp",
   "image/x-icon": "ico",
 };
@@ -91,6 +93,7 @@ const MIME_FOR_EXT: Record<CaptureRef["ext"], string> = {
   ico: "image/x-icon",
   jpeg: "image/jpeg",
   png: "image/png",
+  svg: "image/svg+xml",
   webp: "image/webp",
 };
 
@@ -109,12 +112,16 @@ export const blobResponse = (ref: string, capturesDir: string): Response => {
     return new Response("not found", { status: 404 });
   }
   const bytes = readFileSync(blobPath);
-  return new Response(bytes, {
-    headers: {
-      "cache-control": "public, max-age=31536000, immutable",
-      "content-type": mimeForRef(parsed),
-    },
-  });
+  const headers: Record<string, string> = {
+    "cache-control": "public, max-age=31536000, immutable",
+    "content-type": mimeForRef(parsed),
+    "x-content-type-options": "nosniff",
+  };
+  if (parsed.ext === "svg") {
+    headers["content-security-policy"] =
+      "default-src 'none'; style-src 'unsafe-inline'";
+  }
+  return new Response(bytes, { headers });
 };
 
 export class CaptureStoreError extends Schema.TaggedError<CaptureStoreError>()(
@@ -145,6 +152,13 @@ export interface PutPageCoverArgs {
   readonly source: CoverSource;
 }
 
+export interface PutSiteFaviconArgs {
+  readonly contentHash: string;
+  readonly host: string;
+  readonly nowMs: number;
+  readonly remoteUrl: string;
+}
+
 export type CaptureLookup =
   | {
       readonly _tag: "captured";
@@ -162,6 +176,12 @@ export interface PageCoverHit {
   readonly source: CoverSource;
 }
 
+export interface SiteFaviconHit {
+  readonly host: string;
+  readonly ref: string;
+  readonly remoteUrl: string;
+}
+
 export interface CaptureStoreService {
   readonly fail: (
     args: FailCaptureArgs
@@ -173,8 +193,14 @@ export interface CaptureStoreService {
   readonly getPageCover: (
     pageUrl: string
   ) => Effect.Effect<PageCoverHit | null, CaptureStoreError>;
+  readonly getSiteFavicon: (
+    host: string
+  ) => Effect.Effect<SiteFaviconHit | null, CaptureStoreError>;
   readonly putPageCover: (
     args: PutPageCoverArgs
+  ) => Effect.Effect<void, CaptureStoreError>;
+  readonly putSiteFavicon: (
+    args: PutSiteFaviconArgs
   ) => Effect.Effect<void, CaptureStoreError>;
   readonly save: (
     args: SaveCaptureArgs
@@ -283,6 +309,29 @@ export const makeCaptureStore = (args: {
           };
         })
       ),
+    getSiteFavicon: (host) =>
+      fromSql(
+        "read site favicon row",
+        Effect.gen(function* readSiteFavicon() {
+          const row = yield* sql.siteFaviconGet(host);
+          if (row === null) {
+            return null;
+          }
+          const blob = yield* sql.imageBlobGet(row.contentHash);
+          if (blob === null) {
+            return null;
+          }
+          const ref = refOnDisk(blob.contentHash, blob.mime);
+          if (ref === null) {
+            return null;
+          }
+          return {
+            host: row.host,
+            ref,
+            remoteUrl: row.remoteUrl,
+          };
+        })
+      ),
     putPageCover: (a) =>
       fromSql(
         "write page cover row",
@@ -293,6 +342,11 @@ export const makeCaptureStore = (args: {
           a.source,
           a.nowMs
         )
+      ),
+    putSiteFavicon: (a) =>
+      fromSql(
+        "write site favicon row",
+        sql.siteFaviconSet(a.host, a.remoteUrl, a.contentHash, a.nowMs)
       ),
     save: (a) =>
       Effect.gen(function* saveCapture() {

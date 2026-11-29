@@ -6,6 +6,7 @@ import { ipcMain, protocol } from "electron";
 import type { CaptureManager, CaptureRequest } from "./capture-manager";
 import { ICON_BYTE_CAP } from "./capture-manager";
 import type { CoverResolver } from "./cover-resolver";
+import type { FaviconResolver, ResolveFaviconInput } from "./favicon-resolver";
 import { IPC_CHANNELS } from "./ipc-channels";
 import { isWebUrl } from "./page-metadata";
 
@@ -13,10 +14,12 @@ export const CAPTURE_CHANNELS = {
   captureImage: IPC_CHANNELS.captureImage,
   captureProtocol: "capture",
   resolveCover: IPC_CHANNELS.resolveCover,
+  resolveFavicon: IPC_CHANNELS.resolveFavicon,
 } as const;
 
 interface CapturesIpcDeps {
   readonly capturesDir: string;
+  readonly faviconResolver: FaviconResolver;
   readonly manager: CaptureManager;
   readonly resolver: CoverResolver;
 }
@@ -24,8 +27,23 @@ interface CapturesIpcDeps {
 const webUrlPayload = (payload: unknown): string | null =>
   typeof payload === "string" && isWebUrl(payload) ? payload : null;
 
+const faviconPayload = (payload: unknown): ResolveFaviconInput | null => {
+  if (typeof payload !== "object" || payload === null) {
+    return null;
+  }
+  const raw = payload as Record<string, unknown>;
+  if (typeof raw.host !== "string" || raw.host.trim() === "") {
+    return null;
+  }
+  return {
+    host: raw.host,
+    logoUrl: typeof raw.logoUrl === "string" ? raw.logoUrl : null,
+    pageUrl: typeof raw.pageUrl === "string" ? raw.pageUrl : null,
+  };
+};
+
 export const registerCapturesIpc = (deps: CapturesIpcDeps): void => {
-  const { capturesDir, manager, resolver } = deps;
+  const { capturesDir, faviconResolver, manager, resolver } = deps;
 
   protocol.handle(
     CAPTURE_CHANNELS.captureProtocol,
@@ -41,6 +59,16 @@ export const registerCapturesIpc = (deps: CapturesIpcDeps): void => {
           return pageUrl === null ? null : resolver.resolveCover(pageUrl);
         })()
       )
+  );
+
+  ipcMain.handle(
+    CAPTURE_CHANNELS.resolveFavicon,
+    (_event, payload: unknown): Promise<string | null> => {
+      const input = faviconPayload(payload);
+      return input === null
+        ? Promise.resolve(null)
+        : faviconResolver.resolveFavicon(input);
+    }
   );
 
   ipcMain.handle(

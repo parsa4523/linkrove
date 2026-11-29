@@ -76,10 +76,24 @@ describe("sniffImageMime", () => {
         bytesOf(0x52, 0x49, 0x46, 0x46, 9, 9, 9, 9, 0x57, 0x45, 0x42, 0x50)
       )
     ).toBe("image/webp");
+    expect(
+      sniffImageMime(
+        new TextEncoder().encode(
+          '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+        )
+      )
+    ).toBe("image/svg+xml");
   });
 
-  it("rejects html bytes", () => {
+  it("rejects html bytes even when an svg element appears inside html", () => {
     expect(sniffImageMime(HTML_BYTES) === null).toBe(true);
+    expect(
+      sniffImageMime(
+        new TextEncoder().encode(
+          "<!doctype html><html><body><svg/></body></html>"
+        )
+      ) === null
+    ).toBe(true);
     expect(sniffImageMime(new Uint8Array(0)) === null).toBe(true);
   });
 });

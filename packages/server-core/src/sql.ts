@@ -42,6 +42,12 @@ const PAGE_COVER_GET_SQL =
   "SELECT content_hash, remote_url, source, updated_at FROM page_cover WHERE page_url = ?";
 const PAGE_COVER_SET_SQL =
   "INSERT INTO page_cover (content_hash, page_url, remote_url, source, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(page_url) DO UPDATE SET content_hash = excluded.content_hash, remote_url = excluded.remote_url, source = excluded.source, updated_at = excluded.updated_at";
+const SITE_FAVICON_TABLE_SQL =
+  "CREATE TABLE IF NOT EXISTS site_favicon (host TEXT PRIMARY KEY, remote_url TEXT NOT NULL, content_hash TEXT NOT NULL, updated_at INTEGER NOT NULL)";
+const SITE_FAVICON_GET_SQL =
+  "SELECT content_hash, remote_url, updated_at FROM site_favicon WHERE host = ?";
+const SITE_FAVICON_SET_SQL =
+  "INSERT INTO site_favicon (content_hash, host, remote_url, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(host) DO UPDATE SET content_hash = excluded.content_hash, remote_url = excluded.remote_url, updated_at = excluded.updated_at";
 
 export type SqlValue = null | Buffer | bigint | number | string;
 
@@ -78,6 +84,13 @@ export interface PageCoverRow {
   readonly pageUrl: string;
   readonly remoteUrl: string;
   readonly source: string;
+  readonly updatedAt: number;
+}
+
+export interface SiteFaviconRow {
+  readonly contentHash: string;
+  readonly host: string;
+  readonly remoteUrl: string;
   readonly updatedAt: number;
 }
 
@@ -132,6 +145,13 @@ export interface SqliteCore {
     meta: PageMetadata,
     nowMs: number
   ) => void;
+  readonly siteFaviconGet: (host: string) => SiteFaviconRow | null;
+  readonly siteFaviconSet: (
+    host: string,
+    remoteUrl: string,
+    contentHash: string,
+    nowMs: number
+  ) => void;
 }
 
 const ensurePageMetadataRichColumn = (db: Database.Database): void => {
@@ -161,6 +181,7 @@ const initSchema = (db: Database.Database): void => {
   db.exec(IMAGE_BLOB_TABLE_SQL);
   db.exec(IMAGE_CAPTURE_TABLE_SQL);
   db.exec(PAGE_COVER_TABLE_SQL);
+  db.exec(SITE_FAVICON_TABLE_SQL);
 };
 
 export const makeSqliteCore = (db: Database.Database): SqliteCore => {
@@ -288,6 +309,23 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
         url
       );
     },
+    siteFaviconGet: (host) => {
+      const row = db.prepare(SITE_FAVICON_GET_SQL).get(host) as
+        | SqlRow
+        | undefined;
+      if (row === undefined) {
+        return null;
+      }
+      return {
+        contentHash: String(row.content_hash),
+        host,
+        remoteUrl: String(row.remote_url),
+        updatedAt: Number(row.updated_at),
+      };
+    },
+    siteFaviconSet: (host, remoteUrl, contentHash, nowMs) => {
+      db.prepare(SITE_FAVICON_SET_SQL).run(contentHash, host, remoteUrl, nowMs);
+    },
   };
   return core;
 };
@@ -347,6 +385,15 @@ export interface SqlClientService {
     meta: PageMetadata,
     nowMs: number
   ) => Effect.Effect<void, SqlError>;
+  readonly siteFaviconGet: (
+    host: string
+  ) => Effect.Effect<SiteFaviconRow | null, SqlError>;
+  readonly siteFaviconSet: (
+    host: string,
+    remoteUrl: string,
+    contentHash: string,
+    nowMs: number
+  ) => Effect.Effect<void, SqlError>;
 }
 
 export class SqlClient extends Context.Service<SqlClient, SqlClientService>()(
@@ -389,6 +436,12 @@ export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
   pageMetadataSet: (url, meta, nowMs) =>
     attempt("write page metadata", () => {
       core.pageMetadataSet(url, meta, nowMs);
+    }),
+  siteFaviconGet: (host) =>
+    attempt("read site favicon row", () => core.siteFaviconGet(host)),
+  siteFaviconSet: (host, remoteUrl, contentHash, nowMs) =>
+    attempt("write site favicon row", () => {
+      core.siteFaviconSet(host, remoteUrl, contentHash, nowMs);
     }),
 });
 

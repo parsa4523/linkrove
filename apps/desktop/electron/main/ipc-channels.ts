@@ -11,6 +11,7 @@ export const IPC_CHANNELS = {
   registerEvoluOwnerId: "bookmark:registerEvoluOwnerId",
   requestReingest: "bookmark:requestReingest",
   resolveCover: "bookmark:resolveCover",
+  resolveFavicon: "bookmark:resolveFavicon",
   rotatePairingToken: "bookmark:rotatePairingToken",
   sendActuatorBatch: "bookmark:sendActuatorBatch",
   sendSensorBatchAck: "bookmark:sendSensorBatchAck",

@@ -73,7 +73,9 @@ export const metadataForUrl = (
   runtime: ManagedRuntime.ManagedRuntime<AppServices, never>,
   sql: SqlClientService
 ): ((pageUrl: string) => Promise<PageMetadata | null>) => {
-  const fetchMetadata = async (
+  const inFlight = new Map<string, Promise<PageMetadata | null>>();
+
+  const loadMetadata = async (
     pageUrl: string
   ): Promise<PageMetadata | null> => {
     const nowMs = Date.now();
@@ -127,7 +129,22 @@ export const metadataForUrl = (
       return enrichPageMetadata({ base, html, pageUrl });
     }
   };
-  return fetchMetadata;
+
+  return (pageUrl) => {
+    const pending = inFlight.get(pageUrl);
+    if (pending !== undefined) {
+      return pending;
+    }
+    const promise = (async (): Promise<PageMetadata | null> => {
+      try {
+        return await loadMetadata(pageUrl);
+      } finally {
+        inFlight.delete(pageUrl);
+      }
+    })();
+    inFlight.set(pageUrl, promise);
+    return promise;
+  };
 };
 
 const candidatesFor = (pageUrl: string): CoverCandidate[] => {

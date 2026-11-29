@@ -90,6 +90,108 @@ const resolveUrlOrNull = (
 /** metascraper-logo-favicon options (the factory's escape hatches for tests). */
 export type LogoFaviconOptions = Parameters<typeof metascraperLogoFavicon>[0];
 
+const FAVICON_PROBE_TIMEOUT_MS = 4000;
+const FAVICON_PROBE_ACCEPT =
+  "image/x-icon,image/vnd.microsoft.icon,image/png,image/svg+xml,image/webp,image/gif,image/jpeg,image/*;q=0.8";
+
+const isHtmlContentType = (contentType: string): boolean =>
+  contentType.includes("text/html") ||
+  contentType.includes("application/xhtml+xml") ||
+  contentType.includes("text/plain");
+
+const cancelSilently = async (
+  target: { readonly cancel: () => Promise<void> } | null | undefined
+): Promise<void> => {
+  if (target === null || target === undefined) {
+    return;
+  }
+  try {
+    await target.cancel();
+  } catch {
+    // Ignore stream cancellation errors during probe cleanup.
+  }
+};
+
+const firstChunkLooksLikeHtml = async (
+  body: ReadableStream<Uint8Array> | null
+): Promise<boolean> => {
+  if (body === null) {
+    return true;
+  }
+  const reader = body.getReader();
+  try {
+    const { done, value } = await reader.read();
+    if (done || value === undefined || value.length === 0) {
+      return true;
+    }
+    const prefix = new TextDecoder()
+      .decode(value.subarray(0, 64))
+      .trimStart()
+      .toLowerCase();
+    return prefix.startsWith("<!doctype") || prefix.startsWith("<html");
+  } finally {
+    await cancelSilently(reader);
+  }
+};
+
+/**
+ * Validates a favicon candidate over Electron's Chromium network stack
+ * (`electronFetch`) so system proxies/VPNs and the spoofed Chrome UA apply,
+ * rejecting HTML soft-404s and empty bodies.
+ */
+const electronResolveFaviconUrl = (async (
+  faviconUrl: string,
+  contentTypes?: readonly [string, readonly string[]]
+) => {
+  if (!isWebUrl(faviconUrl)) {
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => {
+    controller.abort();
+  }, FAVICON_PROBE_TIMEOUT_MS);
+  try {
+    const response = await electronFetch(faviconUrl, {
+      headers: {
+        Accept: FAVICON_PROBE_ACCEPT,
+        "User-Agent": PAGE_USER_AGENT,
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      await cancelSilently(response.body);
+      return;
+    }
+    const contentType = (
+      response.headers.get("content-type")?.split(";")[0] ?? ""
+    )
+      .trim()
+      .toLowerCase();
+    if (isHtmlContentType(contentType)) {
+      await cancelSilently(response.body);
+      return;
+    }
+    if (
+      contentTypes !== undefined &&
+      contentType !== "" &&
+      !contentType.startsWith("image/") &&
+      !contentType.includes("octet-stream") &&
+      !contentTypes[1].some((allowed) => contentType.includes(allowed))
+    ) {
+      await cancelSilently(response.body);
+      return;
+    }
+    if (await firstChunkLooksLikeHtml(response.body)) {
+      return;
+    }
+    return { url: response.url === "" ? faviconUrl : response.url };
+  } catch {
+    // Probe failure is non-fatal; undefined tells metascraper to try the next icon.
+  } finally {
+    clearTimeout(timer);
+  }
+}) as unknown as NonNullable<LogoFaviconOptions>["resolveFaviconUrl"];
+
 export type PageMetadataExtractor = (
   pageUrl: string,
   html: string
@@ -98,8 +200,8 @@ export type PageMetadataExtractor = (
 /**
  * Builds the extractor over a metascraper rules bundle. `logoOptions`
  * override the logo-favicon rule config (tests stub `resolveFaviconUrl` —
- * the default validates candidates with real network fetches). Production
- * always runs with Google's favicon API disabled.
+ * the default validates candidates with `electronFetch`). Production always
+ * runs with Google's favicon API disabled.
  */
 export const createExtractPageMetadata = (
   logoOptions: LogoFaviconOptions = {}
@@ -107,7 +209,11 @@ export const createExtractPageMetadata = (
   const metascraperInstance = metascraper([
     metascraperDescription(),
     metascraperImage(),
-    metascraperLogoFavicon({ google: false, ...logoOptions }),
+    metascraperLogoFavicon({
+      google: false,
+      resolveFaviconUrl: electronResolveFaviconUrl,
+      ...logoOptions,
+    }),
     metascraperTitle(),
   ]);
   return async (pageUrl, html) => {

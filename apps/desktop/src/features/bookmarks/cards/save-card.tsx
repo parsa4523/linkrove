@@ -351,10 +351,12 @@ const CoverPlaceholder = ({
  */
 const ThumbImage = ({
   domain,
+  fit = "cover",
   src,
   title,
 }: {
   readonly domain: string;
+  readonly fit?: "contain" | "cover";
   readonly src: string;
   readonly title: string;
 }) => {
@@ -375,7 +377,9 @@ const ThumbImage = ({
   return (
     <img
       alt=""
-      className={`size-full object-cover transition-opacity duration-150 ease-out ${
+      className={`size-full ${
+        fit === "contain" ? "object-contain" : "object-cover"
+      } transition-opacity duration-150 ease-out ${
         loaded ? "opacity-100" : "opacity-0"
       }`}
       decoding="async"
@@ -425,15 +429,17 @@ const BrandRow = ({
   brand,
   domain,
   logoUrl,
+  pageUrl,
   title,
 }: {
   readonly brand: string | null;
   readonly domain: string;
   readonly logoUrl: string | null;
+  readonly pageUrl: string | null;
   readonly title: string;
 }) => (
   <div className="text-ink-faint flex min-w-0 items-center gap-1.5 text-[11px] font-medium">
-    <Favicon host={domain} logoUrl={logoUrl} title={title} />
+    <Favicon host={domain} logoUrl={logoUrl} pageUrl={pageUrl} title={title} />
     <span className="truncate">{brand ?? domain}</span>
   </div>
 );
@@ -668,12 +674,19 @@ const FullBleedView = ({
               "linear-gradient(180deg, rgba(13,15,19,0) 0%, rgba(13,15,19,0.36) 34%, rgba(13,15,19,0.86) 100%)",
           }}
         />
-        {pill === null ? (
-          <span className="relative mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
-            <Favicon host={site.domain} logoUrl={logoUrl} title={row.title} />
-            <span className="truncate">{site.brand ?? site.domain}</span>
+        <span className="favicon-on-dark relative mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
+          <Favicon
+            host={site.domain}
+            logoUrl={logoUrl}
+            pageUrl={row.url}
+            title={row.title}
+          />
+          <span className="truncate">
+            {pill !== null && pill.label === site.brand
+              ? site.domain
+              : (site.brand ?? site.domain)}
           </span>
-        ) : null}
+        </span>
         <p className="font-display relative line-clamp-2 text-[15px] leading-[1.3] font-semibold tracking-[-0.01em] text-white">
           {titleDisplayOf(row.title)}
         </p>
@@ -703,14 +716,20 @@ const InsetSquareView = ({
           brand={site.brand}
           domain={site.domain}
           logoUrl={logoUrl}
+          pageUrl={row.url}
           title={row.title}
         />
         <p className="font-display text-ink mt-1.5 line-clamp-2 text-[14.5px] leading-[1.3] font-semibold tracking-[-0.01em]">
           {titleDisplayOf(row.title)}
         </p>
       </div>
-      <div className="bg-surface-muted border-line size-12 shrink-0 overflow-hidden rounded-xl border">
-        <ThumbImage domain={site.domain} src={cover.ref} title={row.title} />
+      <div className="bg-surface-muted border-line relative size-12 shrink-0 overflow-hidden rounded-xl border">
+        <ThumbImage
+          domain={site.domain}
+          fit="contain"
+          src={cover.ref}
+          title={row.title}
+        />
       </div>
     </div>
     <CardMeta label={meta} tone={toneColor} />
@@ -766,6 +785,7 @@ const SocialView = ({
   cover,
   coverRatio,
   excerpt,
+  logoUrl,
   meta,
   onTagClick,
   rich,
@@ -797,8 +817,15 @@ const SocialView = ({
             </p>
           </div>
         </div>
-        <span className="bg-sunk text-ink-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium">
-          {site.brand ?? "Post"}
+        <span className="bg-sunk text-ink-2 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium">
+          <Favicon
+            className="size-3 shrink-0"
+            host={site.domain}
+            logoUrl={logoUrl}
+            pageUrl={row.url}
+            title={row.title}
+          />
+          <span>{site.brand ?? "Post"}</span>
         </span>
       </div>
       <p className="text-ink mt-2 line-clamp-4 text-[13px] leading-[1.42]">
@@ -867,7 +894,12 @@ const CodeView = ({
     <div className="card-code-surface flex h-full flex-col px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
         <div className="text-ink flex min-w-0 items-center gap-1.5 font-mono text-[12px] font-semibold">
-          <Favicon host={site.domain} logoUrl={logoUrl} title={row.title} />
+          <Favicon
+            host={site.domain}
+            logoUrl={logoUrl}
+            pageUrl={row.url}
+            title={row.title}
+          />
           <span className="truncate">{site.repoPath ?? site.domain}</span>
         </div>
         <span className="bg-sunk text-ink-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium">
@@ -924,7 +956,12 @@ const SplitView = ({
       <div className="flex flex-col px-3.5 pt-2.5 pb-3">
         {site.variant === "code" && site.repoPath !== null ? (
           <div className="text-ink-soft flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-semibold">
-            <Favicon host={site.domain} logoUrl={logoUrl} title={row.title} />
+            <Favicon
+              host={site.domain}
+              logoUrl={logoUrl}
+              pageUrl={row.url}
+              title={row.title}
+            />
             <span className="truncate">{site.repoPath}</span>
           </div>
         ) : (
@@ -932,6 +969,7 @@ const SplitView = ({
             brand={brandLabel}
             domain={site.domain}
             logoUrl={logoUrl}
+            pageUrl={row.url}
             title={row.title}
           />
         )}
@@ -960,6 +998,7 @@ const PlainView = ({
       brand={site.brand}
       domain={site.domain}
       logoUrl={logoUrl}
+      pageUrl={row.url}
       title={row.title}
     />
     <p className="font-display text-ink mt-2 line-clamp-2 text-[15px] leading-[1.3] font-semibold tracking-[-0.01em]">

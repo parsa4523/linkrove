@@ -1,10 +1,11 @@
+import type { PageMetadata } from "@bookmark/extension-protocol";
 import type { CaptureStore } from "@bookmark/server-core/capture-store";
 import type { AppServices } from "@bookmark/server-core/layers";
 import type { SqlClient } from "@bookmark/server-core/sql";
-// Capture pipeline construction: manager + screenshotter + cover resolver,
-// built once for the app and handed to both captures-ipc and the core IPC
-// handlers. Ownership of the hidden shot window lives here — it is dropped
-// with the app via the will-quit finalizer.
+// Capture pipeline construction: manager + screenshotter + cover/favicon
+// resolvers, built once for the app and handed to both captures-ipc and the
+// core IPC handlers. Ownership of the hidden shot window lives here — it is
+// dropped with the app via the will-quit finalizer.
 import { Effect, Semaphore } from "effect";
 import type { ManagedRuntime } from "effect";
 import { app } from "electron";
@@ -14,11 +15,15 @@ import { makeCaptureManager } from "./capture-manager";
 import type { CaptureManager } from "./capture-manager";
 import { makeCoverResolver, metadataForUrl } from "./cover-resolver";
 import type { CoverResolver } from "./cover-resolver";
+import { makeFaviconResolver } from "./favicon-resolver";
+import type { FaviconResolver } from "./favicon-resolver";
 import { makeScreenshotter } from "./screenshot";
 import type { Screenshotter } from "./screenshot";
 
 export interface CapturePipeline {
+  readonly faviconResolver: FaviconResolver;
   readonly manager: CaptureManager;
+  readonly metadata: (pageUrl: string) => Promise<PageMetadata | null>;
   readonly resolver: CoverResolver;
   readonly screenshotter: Screenshotter;
 }
@@ -33,11 +38,13 @@ export const makeCapturePipeline = (
   deps: CapturePipelineDeps
 ): CapturePipeline => {
   const { captureStore, runtime, sql } = deps;
+  const metadata = metadataForUrl(runtime, sql);
+  const log = (message: string): void => {
+    void runtime.runPromise(Effect.logWarning(message));
+  };
   const manager = makeCaptureManager({
     fetchBytes: fetchImageBytes,
-    log: (message) => {
-      void runtime.runPromise(Effect.logWarning(message));
-    },
+    log,
     now: Date.now,
     run: runtime.runPromise,
     semaphore: Semaphore.makeUnsafe(4),
@@ -52,15 +59,21 @@ export const makeCapturePipeline = (
     screenshotter.close();
   });
   const resolver = makeCoverResolver({
-    log: (message) => {
-      void runtime.runPromise(Effect.logWarning(message));
-    },
+    log,
     manager,
-    metadata: metadataForUrl(runtime, sql),
+    metadata,
     now: Date.now,
     run: runtime.runPromise,
     screenshot: screenshotter.screenshot,
     store: captureStore,
   });
-  return { manager, resolver, screenshotter };
+  const faviconResolver = makeFaviconResolver({
+    log,
+    manager,
+    metadata,
+    now: Date.now,
+    run: runtime.runPromise,
+    store: captureStore,
+  });
+  return { faviconResolver, manager, metadata, resolver, screenshotter };
 };

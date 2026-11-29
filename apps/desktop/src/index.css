@@ -1202,6 +1202,12 @@ html.vibrancy main {
     var(--color-surface) 100%
   );
 }
+/* Keeps black monochrome transparent favicons legible on dark card/pill
+ * surfaces without painting an opaque box around colorful icons. */
+.dark .favicon-img,
+.favicon-on-dark .favicon-img {
+  filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.55));
+}
 
 /*
  * Onboarding card — first-run checklist inside the wall.

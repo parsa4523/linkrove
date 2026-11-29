@@ -31,6 +31,7 @@ describe("makeSqliteCore", () => {
       "image_capture",
       "page_cover",
       "page_metadata",
+      "site_favicon",
     ]);
   });
 
@@ -256,6 +257,31 @@ describe("makeSqliteCore", () => {
       expect(core.pageCoverGet("https://example.com/post")?.source).toBe(
         "youtube"
       );
+    });
+
+    it("site_favicon roundtrips and upserts", () => {
+      const core = makeCore();
+      core.init();
+      expect(core.siteFaviconGet("example.com")).toBeNull();
+      core.siteFaviconSet(
+        "example.com",
+        "https://example.com/favicon.ico",
+        "hash-5",
+        NOW
+      );
+      expect(core.siteFaviconGet("example.com")).toEqual({
+        contentHash: "hash-5",
+        host: "example.com",
+        remoteUrl: "https://example.com/favicon.ico",
+        updatedAt: NOW,
+      });
+      core.siteFaviconSet(
+        "example.com",
+        "https://example.com/favicon.svg",
+        "hash-6",
+        NOW + 1
+      );
+      expect(core.siteFaviconGet("example.com")?.contentHash).toBe("hash-6");
     });
   });
 });

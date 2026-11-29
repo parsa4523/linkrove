@@ -14,9 +14,9 @@ import { Effect, Schema } from "effect";
 import type { ManagedRuntime } from "effect";
 import { ipcMain, nativeTheme } from "electron";
 
+import { displayDomain } from "../../src/lib/site-detect";
 import type { CapturePipeline } from "./capture-pipeline";
 import { registerCapturesIpc } from "./captures-ipc";
-import { metadataForUrl } from "./cover-resolver";
 import { IPC_CHANNELS as CHANNELS } from "./ipc-channels";
 import { isWebUrl } from "./page-metadata";
 
@@ -31,11 +31,17 @@ interface IpcCoreDeps {
 }
 
 export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
-  const { capturePipeline, config, evoluRelay, gateway, ingest, runtime, sql } =
+  const { capturePipeline, config, evoluRelay, gateway, ingest, runtime } =
     deps;
-  const { manager, resolver } = capturePipeline;
+  const {
+    faviconResolver,
+    manager,
+    metadata: fetchMetadata,
+    resolver,
+  } = capturePipeline;
   registerCapturesIpc({
     capturesDir: config.paths.capturesDir,
+    faviconResolver,
     manager,
     resolver,
   });
@@ -73,13 +79,17 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
   // valid page resolves, a detached resolveCover kick warms page_cover (the
   // capture manager's in-flight map collapses it with the card's own ask).
   ipcMain.handle(CHANNELS.fetchPageMetadata, (_event, payload: unknown) => {
-    const fetchMetadata = metadataForUrl(runtime, sql);
     const run = async (): Promise<PageMetadata | null> => {
       if (typeof payload !== "string" || !isWebUrl(payload)) {
         return null;
       }
       const metadata = await fetchMetadata(payload);
       void resolver.resolveCover(payload);
+      void faviconResolver.resolveFavicon({
+        host: displayDomain(payload),
+        logoUrl: metadata?.logo ?? null,
+        pageUrl: payload,
+      });
       return metadata;
     };
     return run();

@@ -5,9 +5,16 @@
 // resolves null and cards fall back to their own art.
 import { useEffect, useState } from "react";
 
+export interface ResourceState<T> {
+  readonly loading: boolean;
+  readonly value: T | null;
+}
+
 export interface CachedResource<T> {
   /** Hook: resolves the key's resource (null while loading / absent). */
   readonly use: (key: string | null) => T | null;
+  /** Hook: resolves the key's resource along with loading state. */
+  readonly useState: (key: string | null) => ResourceState<T>;
 }
 
 export const createCachedResource = <T>(
@@ -80,26 +87,32 @@ export const createCachedResource = <T>(
     return promise;
   };
 
-  const use = (key: string | null): T | null => {
-    const [value, setValue] = useState<T | null>(() =>
-      key === null ? null : (cache.get(key) ?? null)
-    );
+  const useResourceState = (key: string | null): ResourceState<T> => {
+    const [state, setState] = useState<ResourceState<T>>(() => {
+      if (key === null) {
+        return { loading: false, value: null };
+      }
+      if (cache.has(key)) {
+        return { loading: false, value: cache.get(key) ?? null };
+      }
+      return { loading: true, value: null };
+    });
 
     useEffect(() => {
       if (key === null) {
-        setValue(null);
+        setState({ loading: false, value: null });
         return;
       }
-      const cached = cache.get(key);
-      if (cached !== undefined) {
-        setValue(cached);
+      if (cache.has(key)) {
+        setState({ loading: false, value: cache.get(key) ?? null });
         return;
       }
+      setState({ loading: true, value: null });
       let cancelled = false;
       const apply = async (): Promise<void> => {
         const resolved = await loader(key);
         if (cancelled === false) {
-          setValue(resolved);
+          setState({ loading: false, value: resolved });
         }
       };
       void apply();
@@ -108,8 +121,11 @@ export const createCachedResource = <T>(
       };
     }, [key]);
 
-    return value;
+    return state;
   };
 
-  return { use };
+  return {
+    use: (key) => useResourceState(key).value,
+    useState: useResourceState,
+  };
 };

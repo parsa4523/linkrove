@@ -104,7 +104,7 @@ export const ListRow = ({
 
   return (
     <div className={rowClass} onClick={onBodyClick}>
-      <Favicon host={site.domain} title={row.title} />
+      <Favicon host={site.domain} pageUrl={row.url} title={row.title} />
       <p className="lr-title">{titleDisplayOf(row.title)}</p>
       {urlCell}
       <div className="lr-tags">{tagChipsOf(names, onTagClick)}</div>
