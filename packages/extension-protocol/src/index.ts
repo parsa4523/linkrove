@@ -272,11 +272,27 @@ export const remoteStateHashKey = (
 
 // --- Page metadata (main-process extraction, IPC to renderer) ---
 
-/** All-nullable page metadata extracted from a bookmark URL's HTML. */
+/** Site-specific structured fields (tweets, repos, duration, price, music). */
+export const RichPageMetadataSchema = Schema.Struct({
+  authorAvatar: Schema.NullOr(Schema.String),
+  authorHandle: Schema.NullOr(Schema.String),
+  authorName: Schema.NullOr(Schema.String),
+  duration: Schema.NullOr(Schema.String),
+  forks: Schema.NullOr(Schema.Number),
+  language: Schema.NullOr(Schema.String),
+  mediaImages: Schema.Array(Schema.String),
+  price: Schema.NullOr(Schema.String),
+  stars: Schema.NullOr(Schema.Number),
+  text: Schema.NullOr(Schema.String),
+});
+export type RichPageMetadata = typeof RichPageMetadataSchema.Type;
+
+/** All-nullable page metadata extracted from a bookmark URL's HTML / APIs. */
 export const PageMetadataSchema = Schema.Struct({
   description: Schema.NullOr(Schema.String),
   image: Schema.NullOr(Schema.String),
   logo: Schema.NullOr(Schema.String),
+  rich: Schema.optionalKey(Schema.NullOr(RichPageMetadataSchema)),
   title: Schema.NullOr(Schema.String),
 });
 export type PageMetadata = typeof PageMetadataSchema.Type;
@@ -286,5 +302,6 @@ export const EMPTY_PAGE_METADATA: PageMetadata = {
   description: null,
   image: null,
   logo: null,
+  rich: null,
   title: null,
 };

@@ -319,4 +319,22 @@ describe("makeCoverResolver", () => {
     });
     expect(shots).toHaveLength(0);
   });
+
+  it("skips screenshot fallback for tweet status URLs", async () => {
+    const TWEET_URL = "https://x.com/vinoth/status/123456";
+    const { manager, shots } = makeFakes();
+    const { service } = makeFakeStore();
+    const resolver = makeResolver(
+      service,
+      manager,
+      () => Promise.resolve(null),
+      (pageUrl) => {
+        shots.push(pageUrl);
+        return Promise.resolve(okShot());
+      }
+    );
+    const result = await resolver.resolveCover(TWEET_URL);
+    expect(result).toBeNull();
+    expect(shots).toHaveLength(0);
+  });
 });

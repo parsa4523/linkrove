@@ -218,6 +218,9 @@ describe("blobResponse", () => {
     const response = blobResponse(ref, capturesDir);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/png");
+    expect(response.headers.get("cache-control")).toBe(
+      "public, max-age=31536000, immutable"
+    );
     const body = new Uint8Array(await response.arrayBuffer());
     expect([...body]).toEqual([...PNG_BYTES]);
   });

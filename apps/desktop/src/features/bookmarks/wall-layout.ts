@@ -26,8 +26,8 @@ export interface SectionedWallLayout {
   readonly wallHeight: number;
 }
 
-/** Height the rendered section header occupies (label + margins, CSS-owned). */
-export const SECTION_HEADER_HEIGHT = 46;
+/** Height the rendered section header occupies (label + vertical breathing room). */
+export const SECTION_HEADER_HEIGHT = 32;
 
 export const WALL_GAP = 14;
 
@@ -65,6 +65,43 @@ export const columnWidthOf = (
 /** First-render height for cards the ResizeObserver has not measured yet. */
 export const ESTIMATED_CARD_HEIGHT = 420;
 
+const placeColumnItems = (
+  ids: readonly string[],
+  heights: ReadonlyMap<string, number>,
+  columnWidth: number,
+  gap: number,
+  columnCount: number,
+  baseY: number
+): {
+  readonly bottom: number;
+  readonly positions: Map<string, WallSlot>;
+} => {
+  const positions = new Map<string, WallSlot>();
+  const columnHeights = Array.from({ length: columnCount }, () => 0);
+  let maxBottom = baseY;
+
+  for (const id of ids) {
+    let shortest = 0;
+    for (const [index, colHeight] of columnHeights.entries()) {
+      if (colHeight < columnHeights[shortest]) {
+        shortest = index;
+      }
+    }
+    const height = heights.get(id) ?? ESTIMATED_CARD_HEIGHT;
+    positions.set(id, {
+      x: shortest * (columnWidth + gap),
+      y: baseY + columnHeights[shortest],
+    });
+    columnHeights[shortest] += height + gap;
+    const bottom = baseY + columnHeights[shortest] - gap;
+    if (bottom > maxBottom) {
+      maxBottom = bottom;
+    }
+  }
+
+  return { bottom: maxBottom, positions };
+};
+
 export const layoutWall = (
   order: readonly string[],
   heights: ReadonlyMap<string, number>,
@@ -72,31 +109,18 @@ export const layoutWall = (
   gap: number,
   columnCount: number
 ): WallLayout => {
-  const positions = new Map<string, WallSlot>();
   if (columnCount <= 0 || order.length === 0) {
-    return { positions, wallHeight: 0 };
+    return { positions: new Map(), wallHeight: 0 };
   }
-  const columnHeights = Array.from({ length: columnCount }, () => 0);
-  let wallHeight = 0;
-  for (const id of order) {
-    let shortest = 0;
-    for (const [index, height] of columnHeights.entries()) {
-      if (height < columnHeights[shortest]) {
-        shortest = index;
-      }
-    }
-    const height = heights.get(id) ?? ESTIMATED_CARD_HEIGHT;
-    positions.set(id, {
-      x: shortest * (columnWidth + gap),
-      y: columnHeights[shortest],
-    });
-    columnHeights[shortest] += height + gap;
-    const bottom = columnHeights[shortest] - gap;
-    if (bottom > wallHeight) {
-      wallHeight = bottom;
-    }
-  }
-  return { positions, wallHeight };
+  const { bottom, positions } = placeColumnItems(
+    order,
+    heights,
+    columnWidth,
+    gap,
+    columnCount,
+    0
+  );
+  return { positions, wallHeight: bottom };
 };
 
 const DAY_MS = 86_400_000;
@@ -179,34 +203,21 @@ export const layoutSectionedWall = (
     const label = labels[index] ?? null;
     const hasHeader = label !== null;
     const contentTop = cursor + (hasHeader ? SECTION_HEADER_HEIGHT : 0);
-    const positions = new Map<string, WallSlot>();
-    const columnHeights = Array.from({ length: columnCount }, () => 0);
-    let sectionBottom = contentTop;
-    for (const id of group) {
-      let shortest = 0;
-      for (const [column, height] of columnHeights.entries()) {
-        if (height < columnHeights[shortest]) {
-          shortest = column;
-        }
-      }
-      const height = heights.get(id) ?? ESTIMATED_CARD_HEIGHT;
-      positions.set(id, {
-        x: shortest * (columnWidth + gap),
-        y: contentTop + columnHeights[shortest],
-      });
-      columnHeights[shortest] += height + gap;
-      const bottom = contentTop + columnHeights[shortest] - gap;
-      if (bottom > sectionBottom) {
-        sectionBottom = bottom;
-      }
-    }
+    const { bottom, positions } = placeColumnItems(
+      group,
+      heights,
+      columnWidth,
+      gap,
+      columnCount,
+      contentTop
+    );
     sections.push({
       count: group.length,
       label,
       positions,
       top: cursor,
     });
-    cursor = sectionBottom + gap;
+    cursor = bottom + gap;
   }
   const wallHeight = sections.length === 0 ? 0 : cursor - gap;
   return { sections, wallHeight };

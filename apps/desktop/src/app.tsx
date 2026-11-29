@@ -10,7 +10,7 @@ import {
 // bridge to the ingest pipeline; dnd spans sidebar + wall. Reads and writes
 // go through the Evolu binding and the schema's write builders.
 import { MotionConfig } from "motion/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { collectionsAllIncludingTrashed } from "./evolu/queries";
 import { useEvolu, useQuery } from "./evolu/store";
@@ -532,16 +532,18 @@ export default function App() {
           />
         ) : null}
         <ToastViewport onExpire={dismissToast} toast={toast} />
-        <BookmarkSheet
-          currentCollectionId={currentCollectionId}
-          onClose={() => {
-            setSheet(null);
-          }}
-          onCommitEdit={commitEdit}
-          onMove={moveNode}
-          onTrash={onTrashWithUndo}
-          request={sheet}
-        />
+        <Suspense fallback={null}>
+          <BookmarkSheet
+            currentCollectionId={currentCollectionId}
+            onClose={() => {
+              setSheet(null);
+            }}
+            onCommitEdit={commitEdit}
+            onMove={moveNode}
+            onTrash={onTrashWithUndo}
+            request={sheet}
+          />
+        </Suspense>
         <CommandPalette
           archiveSelection={archiveSelection}
           hasSelection={selectedIds.size > 0}

@@ -4,7 +4,10 @@
 // blobs, image captures and page covers. The sync eventlog lives in Evolu's
 // own relay db (`evolu-relay.db`, owned by the EvoluRelay service); bytes stay
 // in files under `<userData>/captures/` (see docs/implementation-notes.md).
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import type {
+  PageMetadata,
+  RichPageMetadata,
+} from "@bookmark/extension-protocol";
 import BetterSqlite3 from "better-sqlite3";
 import type Database from "better-sqlite3";
 import { Context, Effect, Layer, Schema } from "effect";
@@ -12,11 +15,11 @@ import { Context, Effect, Layer, Schema } from "effect";
 import { Config } from "./config.ts";
 
 const PAGE_METADATA_TABLE_SQL =
-  "CREATE TABLE IF NOT EXISTS page_metadata (url TEXT PRIMARY KEY, title TEXT, description TEXT, image TEXT, logo TEXT, fetched_at INTEGER NOT NULL)";
+  "CREATE TABLE IF NOT EXISTS page_metadata (url TEXT PRIMARY KEY, title TEXT, description TEXT, image TEXT, logo TEXT, rich_json TEXT, fetched_at INTEGER NOT NULL)";
 const PAGE_METADATA_GET_SQL =
-  "SELECT description, fetched_at, image, logo, title FROM page_metadata WHERE url = ?";
+  "SELECT description, fetched_at, image, logo, rich_json, title FROM page_metadata WHERE url = ?";
 const PAGE_METADATA_SET_SQL =
-  "INSERT INTO page_metadata (description, fetched_at, image, logo, title, url) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO UPDATE SET description = excluded.description, fetched_at = excluded.fetched_at, image = excluded.image, logo = excluded.logo, title = excluded.title";
+  "INSERT INTO page_metadata (description, fetched_at, image, logo, rich_json, title, url) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(url) DO UPDATE SET description = excluded.description, fetched_at = excluded.fetched_at, image = excluded.image, logo = excluded.logo, rich_json = excluded.rich_json, title = excluded.title";
 /** Rows older than this are cache misses (lazy expiry — upserts overwrite). */
 export const PAGE_METADATA_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const IMAGE_BLOB_TABLE_SQL =
@@ -50,6 +53,7 @@ export interface PageMetadataRow {
   readonly fetchedAt: number;
   readonly image: string | null;
   readonly logo: string | null;
+  readonly rich?: RichPageMetadata | null;
   readonly title: string | null;
 }
 
@@ -130,9 +134,30 @@ export interface SqliteCore {
   ) => void;
 }
 
+const ensurePageMetadataRichColumn = (db: Database.Database): void => {
+  const columns = db.prepare("PRAGMA table_info(page_metadata)").all() as {
+    name?: string;
+  }[];
+  if (!columns.some((col) => col.name === "rich_json")) {
+    db.exec("ALTER TABLE page_metadata ADD COLUMN rich_json TEXT");
+  }
+};
+
+const parseRichJson = (raw: SqlValue | undefined): RichPageMetadata | null => {
+  if (typeof raw !== "string" || raw === "") {
+    return null;
+  }
+  try {
+    return JSON.parse(raw) as RichPageMetadata;
+  } catch {
+    return null;
+  }
+};
+
 const initSchema = (db: Database.Database): void => {
   db.pragma("journal_mode = WAL");
   db.exec(PAGE_METADATA_TABLE_SQL);
+  ensurePageMetadataRichColumn(db);
   db.exec(IMAGE_BLOB_TABLE_SQL);
   db.exec(IMAGE_CAPTURE_TABLE_SQL);
   db.exec(PAGE_COVER_TABLE_SQL);
@@ -238,20 +263,27 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       if (fetchedAt <= nowMs - PAGE_METADATA_TTL_MS) {
         return null;
       }
+      const rich = parseRichJson(row.rich_json);
       return {
         description: textOrNullColumn(row.description),
         fetchedAt,
         image: textOrNullColumn(row.image),
         logo: textOrNullColumn(row.logo),
+        ...(rich === null ? {} : { rich }),
         title: textOrNullColumn(row.title),
       };
     },
     pageMetadataSet: (url, meta, nowMs) => {
+      const richJson =
+        meta.rich === null || meta.rich === undefined
+          ? null
+          : JSON.stringify(meta.rich);
       db.prepare(PAGE_METADATA_SET_SQL).run(
         meta.description,
         nowMs,
         meta.image,
         meta.logo,
+        richJson,
         meta.title,
         url
       );

@@ -3,6 +3,7 @@
 // mode is returned as a value, never thrown.
 import type { ImageMime } from "@bookmark/server-core/capture-store";
 
+import { electronFetch } from "./net-fetch";
 import { isWebUrl, PAGE_USER_AGENT } from "./page-metadata";
 
 const IMAGE_FETCH_TIMEOUT_MS = 10_000;
@@ -128,7 +129,7 @@ export const fetchImageBytes = async (
     controller.abort();
   }, IMAGE_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(remoteUrl, {
+    const response = await electronFetch(remoteUrl, {
       headers: {
         Accept: IMAGE_ACCEPT_HEADER,
         "User-Agent": PAGE_USER_AGENT,
@@ -181,7 +182,7 @@ export const fetchOembedThumbnail = async (
     controller.abort();
   }, OEMBED_TIMEOUT_MS);
   try {
-    const response = await fetch(oembedUrl, {
+    const response = await electronFetch(oembedUrl, {
       headers: {
         Accept: "application/json",
         "User-Agent": PAGE_USER_AGENT,

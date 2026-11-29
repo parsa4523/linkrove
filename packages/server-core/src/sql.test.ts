@@ -105,6 +105,48 @@ describe("makeSqliteCore", () => {
         core.pageMetadataGet("https://walled.example.com", NOW)
       ).not.toBeNull();
     });
+
+    it("persists rich metadata and upgrades legacy page_metadata tables safely", () => {
+      const db = new Database(":memory:");
+      db.exec(
+        "CREATE TABLE page_metadata (url TEXT PRIMARY KEY, title TEXT, description TEXT, image TEXT, logo TEXT, fetched_at INTEGER NOT NULL)"
+      );
+      const core = makeSqliteCore(db);
+      core.init();
+      const rich = {
+        authorAvatar: "https://pbs.twimg.com/avatar.jpg",
+        authorHandle: "@vinoth",
+        authorName: "Vinoth",
+        duration: null,
+        forks: null,
+        language: null,
+        mediaImages: ["https://pbs.twimg.com/media/1.png"],
+        price: null,
+        stars: null,
+        text: "iMessage icon in blue is kinda cute",
+      };
+      core.pageMetadataSet(
+        "https://x.com/vinoth/status/1",
+        {
+          description: null,
+          image: "https://pbs.twimg.com/media/1.png",
+          logo: null,
+          rich,
+          title: "Post",
+        },
+        NOW
+      );
+      expect(
+        core.pageMetadataGet("https://x.com/vinoth/status/1", NOW)
+      ).toEqual({
+        description: null,
+        fetchedAt: NOW,
+        image: "https://pbs.twimg.com/media/1.png",
+        logo: null,
+        rich,
+        title: "Post",
+      });
+    });
   });
 
   describe("capture tables", () => {

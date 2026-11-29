@@ -17,6 +17,11 @@ import { fetchOembedThumbnail } from "./capture-fetch";
 import { COVER_BYTE_CAP, isFailureFresh } from "./capture-manager";
 import type { CaptureManager } from "./capture-manager";
 import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
+import {
+  enrichPageMetadata,
+  githubRepoOf,
+  twitterStatusIdOf,
+} from "./rich-metadata";
 import type { ScreenshotResult } from "./screenshot";
 
 export interface ResolvedCover {
@@ -55,6 +60,14 @@ export interface CoverResolverDeps {
   readonly store: CaptureStoreService;
 }
 
+const needsRichUpgrade = (pageUrl: string): boolean => {
+  if (twitterStatusIdOf(pageUrl) !== null || githubRepoOf(pageUrl) !== null) {
+    return true;
+  }
+  const { variant } = detectSite(pageUrl);
+  return variant === "youtube" || variant === "music";
+};
+
 /** The fetchPageMetadata IPC handler body, extracted (lifecycle delegates to it). */
 export const metadataForUrl = (
   runtime: ManagedRuntime.ManagedRuntime<AppServices, never>,
@@ -68,19 +81,31 @@ export const metadataForUrl = (
       const cached = await runtime.runPromise(
         sql.pageMetadataGet(pageUrl, nowMs)
       );
-      if (cached !== null) {
+      if (
+        cached !== null &&
+        (cached.rich !== undefined || !needsRichUpgrade(pageUrl))
+      ) {
         return {
           description: cached.description,
           image: cached.image,
           logo: cached.logo,
+          ...(cached.rich === undefined ? {} : { rich: cached.rich }),
           title: cached.title,
         };
       }
       const html = await fetchPageHtml(pageUrl);
-      const metadata =
-        html === null
+      const cachedBase: PageMetadata =
+        cached === null
           ? EMPTY_PAGE_METADATA
-          : await extractPageMetadata(pageUrl, html);
+          : {
+              description: cached.description,
+              image: cached.image,
+              logo: cached.logo,
+              title: cached.title,
+            };
+      const base =
+        html === null ? cachedBase : await extractPageMetadata(pageUrl, html);
+      const metadata = await enrichPageMetadata({ base, html, pageUrl });
       await runtime.runPromise(sql.pageMetadataSet(pageUrl, metadata, nowMs));
       return metadata;
     } catch (error) {
@@ -95,9 +120,11 @@ export const metadataForUrl = (
         )
       );
       const html = await fetchPageHtml(pageUrl);
-      return html === null
-        ? EMPTY_PAGE_METADATA
-        : await extractPageMetadata(pageUrl, html);
+      const base =
+        html === null
+          ? EMPTY_PAGE_METADATA
+          : await extractPageMetadata(pageUrl, html);
+      return enrichPageMetadata({ base, html, pageUrl });
     }
   };
   return fetchMetadata;
@@ -116,11 +143,12 @@ const candidatesFor = (pageUrl: string): CoverCandidate[] => {
   if (site.variant === "music" && site.oembedUrl !== null) {
     candidates.push({ _tag: "oembed", oembedUrl: site.oembedUrl });
   }
-  candidates.push(
-    { _tag: "metadata" },
-    // Last rung: no remote image candidate existed, so render the page itself.
-    { _tag: "screenshot" }
-  );
+  candidates.push({ _tag: "metadata" });
+  // Tweets and GitHub repos render bespoke cards from rich metadata; avoid
+  // falling back to login-wall or generic full-page screenshots for them.
+  if (twitterStatusIdOf(pageUrl) === null && githubRepoOf(pageUrl) === null) {
+    candidates.push({ _tag: "screenshot" });
+  }
   return candidates;
 };
 

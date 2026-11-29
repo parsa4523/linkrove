@@ -110,7 +110,10 @@ export const blobResponse = (ref: string, capturesDir: string): Response => {
   }
   const bytes = readFileSync(blobPath);
   return new Response(bytes, {
-    headers: { "content-type": mimeForRef(parsed) },
+    headers: {
+      "cache-control": "public, max-age=31536000, immutable",
+      "content-type": mimeForRef(parsed),
+    },
   });
 };
 

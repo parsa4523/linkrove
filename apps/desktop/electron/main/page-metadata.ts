@@ -12,6 +12,8 @@ import metascraperImage from "metascraper-image";
 import metascraperLogoFavicon from "metascraper-logo-favicon";
 import metascraperTitle from "metascraper-title";
 
+import { electronFetch } from "./net-fetch";
+
 // Some sites serve bots minimal HTML; a browser UA gets full metadata.
 export const PAGE_USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
@@ -31,7 +33,7 @@ export const fetchPageHtml = async (
     controller.abort();
   }, PAGE_FETCH_TIMEOUT_MS);
   try {
-    const response = await fetch(pageUrl, {
+    const response = await electronFetch(pageUrl, {
       headers: { "User-Agent": PAGE_USER_AGENT },
       signal: controller.signal,
     });

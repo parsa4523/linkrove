@@ -1,0 +1,127 @@
+import { EMPTY_PAGE_METADATA } from "@bookmark/extension-protocol";
+import { describe, expect, it } from "vitest";
+
+import {
+  enrichPageMetadata,
+  extractDurationFromHtml,
+  extractPriceFromHtml,
+  formatIsoDuration,
+  githubRepoOf,
+  twitterStatusIdOf,
+} from "./rich-metadata";
+
+describe("URL & HTML rich extractors", () => {
+  it("parses Twitter/X status IDs and GitHub owner/repo pairs", () => {
+    expect(twitterStatusIdOf("https://x.com/vinoth/status/123456789")).toBe(
+      "123456789"
+    );
+    expect(twitterStatusIdOf("https://twitter.com/user/status/42?s=20")).toBe(
+      "42"
+    );
+    expect(twitterStatusIdOf("https://x.com/vinoth")).toBeNull();
+
+    expect(githubRepoOf("https://github.com/effect-ts/effect")).toEqual({
+      owner: "effect-ts",
+      repo: "effect",
+    });
+    expect(
+      githubRepoOf("https://github.com/effect-ts/effect/issues/1")
+    ).toBeNull();
+    expect(githubRepoOf("https://github.com/explore")).toBeNull();
+  });
+
+  it("formats ISO-8601 and HTML durations cleanly", () => {
+    expect(formatIsoDuration("PT2H23M10S")).toBe("2h 23m");
+    expect(formatIsoDuration("PT3M05S")).toBe("3:05");
+    expect(formatIsoDuration("PT42S")).toBe("0:42");
+    expect(
+      extractDurationFromHtml('<meta itemprop="duration" content="PT3M33S">')
+    ).toBe("3:33");
+    expect(extractDurationFromHtml('{"approxDurationMs":"139800"}')).toBe(
+      "2:20"
+    );
+  });
+
+  it("extracts product prices from meta tags and JSON-LD offers", () => {
+    expect(
+      extractPriceFromHtml(
+        '<meta property="product:price:amount" content="2.715,00"><meta property="product:price:currency" content="EUR">'
+      )
+    ).toBe("2.715,00 €");
+    expect(
+      extractPriceFromHtml(
+        '<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","price":"49.99","priceCurrency":"USD"}}</script>'
+      )
+    ).toBe("$49.99");
+  });
+});
+
+describe("enrichPageMetadata", () => {
+  it("enriches X/Twitter status links from syndication JSON", async () => {
+    const result = await enrichPageMetadata({
+      base: EMPTY_PAGE_METADATA,
+      fetchJson: () =>
+        Promise.resolve({
+          photos: [{ url: "https://pbs.twimg.com/media/1.png" }],
+          text: "iMessage icon in blue is kinda cute https://t.co/abc123",
+          user: {
+            name: "Vinoth",
+            profile_image_url_https: "https://pbs.twimg.com/avatar.jpg",
+            screen_name: "vinoth",
+          },
+        }),
+      html: null,
+      pageUrl: "https://x.com/vinoth/status/123456",
+    });
+    expect(result.image).toBe("https://pbs.twimg.com/media/1.png");
+    expect(result.rich).toEqual({
+      authorAvatar: "https://pbs.twimg.com/avatar.jpg",
+      authorHandle: "@vinoth",
+      authorName: "Vinoth",
+      duration: null,
+      forks: null,
+      language: null,
+      mediaImages: ["https://pbs.twimg.com/media/1.png"],
+      price: null,
+      stars: null,
+      text: "iMessage icon in blue is kinda cute",
+    });
+  });
+
+  it("enriches GitHub repos with stars, forks, and language", async () => {
+    const result = await enrichPageMetadata({
+      base: EMPTY_PAGE_METADATA,
+      fetchJson: () =>
+        Promise.resolve({
+          description:
+            "A fully-fledged functional effect system for TypeScript",
+          forks_count: 937,
+          language: "TypeScript",
+          stargazers_count: 18_400,
+        }),
+      html: null,
+      pageUrl: "https://github.com/effect-ts/effect",
+    });
+    expect(result.description).toBe(
+      "A fully-fledged functional effect system for TypeScript"
+    );
+    expect(result.rich).toMatchObject({
+      forks: 937,
+      language: "TypeScript",
+      stars: 18_400,
+    });
+  });
+
+  it("enriches YouTube links with duration and oEmbed channel name", async () => {
+    const result = await enrichPageMetadata({
+      base: { ...EMPTY_PAGE_METADATA, title: "WWDC 2023 Keynote" },
+      fetchJson: () => Promise.resolve({ author_name: "Apple" }),
+      html: '<meta itemprop="duration" content="PT2H23M10S">',
+      pageUrl: "https://www.youtube.com/watch?v=GYkq9Rgoj8E",
+    });
+    expect(result.rich).toMatchObject({
+      authorName: "Apple",
+      duration: "2h 23m",
+    });
+  });
+});

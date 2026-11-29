@@ -1043,12 +1043,10 @@ html.vibrancy main {
  */
 .wsec {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 10px;
-  margin: 18px 0 10px;
-}
-.wsec:first-child {
-  margin-top: 0;
+  height: 24px;
+  margin: 0;
 }
 .wsec-label {
   font: 600 var(--text-md) / 1 var(--font-display);
@@ -1140,6 +1138,69 @@ html.vibrancy main {
 .card-check[data-checked="true"] {
   background: var(--color-accent);
   border-color: var(--color-accent);
+}
+
+/*
+ * Cursor Spotlight Sheen (zero vertical lift): pointermove sets --mx / --my on
+ * the article; a radial glass spotlight + masked border catch track the cursor.
+ */
+.card-sheen {
+  --mx: 50%;
+  --my: 50%;
+}
+.card-sheen-spot {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--mx) var(--my),
+    rgb(255 255 255 / 0.16),
+    rgb(255 255 255 / 0.04) 45%,
+    transparent 72%
+  );
+  mix-blend-mode: soft-light;
+  transition: opacity 220ms ease;
+}
+.card-sheen-border {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    200px circle at var(--mx) var(--my),
+    color-mix(in srgb, var(--color-ink) 45%, #fff),
+    transparent 70%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: opacity 220ms ease;
+}
+.card-sheen:hover .card-sheen-spot,
+.card-sheen:hover .card-sheen-border {
+  opacity: 1;
+}
+
+.card-code-surface {
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--color-accent) 7%, var(--color-surface)) 0%,
+    var(--color-surface) 60%
+  );
+}
+.card-note-surface {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--color-warn) 7%, var(--color-surface)) 0%,
+    var(--color-surface) 100%
+  );
 }
 
 /*

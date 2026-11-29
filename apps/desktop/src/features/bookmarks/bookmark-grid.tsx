@@ -160,7 +160,12 @@ export const BookmarkGrid = ({
                   {label === null ? null : (
                     <div
                       className="wsec"
-                      style={{ position: "absolute", top: section.top }}
+                      style={{
+                        left: 0,
+                        position: "absolute",
+                        right: 0,
+                        top: section.top,
+                      }}
                     >
                       <span className="wsec-label">{label}</span>
                       <span className="wsec-count">
