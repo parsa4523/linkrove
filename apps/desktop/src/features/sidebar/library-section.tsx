@@ -1,13 +1,10 @@
-// LibrarySection: the sidebar's LIBRARY rows (design SideItem) — icon + label
-// + count; the active row is ink with white text. "All bookmarks" doubles as
-// the dnd root drop target. Hover highlight is the AnimatedBackground pill
-// (it slides between rows); the active row's solid fill paints over it.
+// LibrarySection: the sidebar's 2×2 Library Bento — All, Favorites, Unsorted,
+// Archived. "All" doubles as the dnd-kit root drop target so dragging a card
+// onto it moves the bookmark out of its collection.
 import { useDroppable } from "@dnd-kit/core";
-import { Archive, LayoutGrid, Star, Upload } from "lucide-react";
-import type { MouseEventHandler, ReactNode } from "react";
+import { Archive, Inbox, LayoutGrid, Star } from "lucide-react";
+import type { ReactNode } from "react";
 
-import { AnimatedBackground } from "../../ui/animated-background";
-import { HOVER_SPRING } from "../../ui/motion";
 import { ROOT_DROPPABLE_ID } from "../bookmarks/dnd-context";
 
 export type LibraryView = "all" | "favorites" | "unsorted" | "archive";
@@ -19,136 +16,64 @@ export interface LibraryCounts {
   readonly unsorted: number;
 }
 
-interface LibraryRowProps {
+interface BentoTileProps {
   readonly active: boolean;
-  readonly children?: ReactNode;
-  readonly className?: string;
+  readonly ariaLabel?: string;
   readonly count: number;
-  readonly "data-checked"?: string;
   readonly "data-id"?: string;
   readonly icon: ReactNode;
   readonly label: string;
-  readonly onMouseEnter?: MouseEventHandler<HTMLButtonElement>;
-  readonly onMouseLeave?: MouseEventHandler<HTMLButtonElement>;
   readonly onSelect: () => void;
 }
 
-const ROW_CLASS =
-  "app-no-drag relative flex w-full items-center gap-2.5 rounded-row px-2.5 py-1.5 text-left text-[13px] font-medium";
+const tileClassOf = (active: boolean): string =>
+  active
+    ? "border-accent bg-surface text-ink shadow-card"
+    : "border-line/80 bg-surface/55 text-ink-soft hover:bg-surface hover:text-ink";
 
-const rowClassOf = (active: boolean): string =>
-  active ? "bg-ink text-on-ink shadow-float" : "text-ink-soft hover:text-ink";
-
-const LibraryRow = ({
+const BentoTile = ({
   active,
-  children,
-  className,
+  ariaLabel,
   count,
-  "data-checked": dataChecked,
   "data-id": dataId,
   icon,
   label,
-  onMouseEnter,
-  onMouseLeave,
   onSelect,
-}: LibraryRowProps) => (
+}: BentoTileProps) => (
   <button
-    className={`${ROW_CLASS} ${rowClassOf(active)}${className ? ` ${className}` : ""}`}
-    data-checked={dataChecked}
+    aria-label={ariaLabel}
+    aria-pressed={active}
+    className={`app-no-drag flex w-full flex-col gap-0.5 rounded-[10px] border px-2.5 py-2 text-left transition-colors ${tileClassOf(active)}`}
     data-id={dataId}
     onClick={onSelect}
-    onMouseEnter={onMouseEnter}
-    onMouseLeave={onMouseLeave}
     type="button"
   >
-    {children}
-    {icon}
-    <span className="min-w-0 flex-1 truncate">{label}</span>
+    <div className="flex items-center justify-between gap-1">
+      <span className={active ? "text-accent" : "text-ink-faint"}>{icon}</span>
+      <span className="text-ink text-[12px] font-bold tabular-nums">
+        {String(count)}
+      </span>
+    </div>
     <span
-      className={
-        active
-          ? "text-on-ink-soft text-xs font-medium"
-          : "text-ink-faint text-xs font-medium"
-      }
+      className={`truncate text-[11.5px] leading-tight ${
+        active ? "text-ink font-semibold" : "text-ink-soft font-medium"
+      }`}
     >
-      {String(count)}
+      {label}
     </span>
   </button>
 );
 
-const GridIcon = ({ tinted }: { readonly tinted: boolean }) => (
-  <LayoutGrid
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink"}`}
-    fill="currentColor"
-    strokeWidth={0}
-  />
-);
-
-const StarIcon = ({ tinted }: { readonly tinted: boolean }) => (
-  <Star
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink opacity-90"}`}
-    fill="currentColor"
-    strokeWidth={0}
-  />
-);
-
-const ArchiveIcon = ({ tinted }: { readonly tinted: boolean }) => (
-  <Archive
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink opacity-90"}`}
-    strokeWidth={1.6}
-  />
-);
-
-const UnsortedIcon = ({ tinted }: { readonly tinted: boolean }) => (
-  <Upload
-    className={`size-4 shrink-0 ${tinted ? "text-ink-2" : "text-on-ink opacity-90"}`}
-    strokeWidth={1.6}
-  />
-);
-
-export const SectionLabel = ({
-  children,
-}: {
-  readonly children: ReactNode;
-}) => (
-  <p className="text-ink-faint px-2.5 pt-4 pb-1.5 text-[10px] font-semibold tracking-[0.09em] uppercase">
-    {children}
-  </p>
-);
-
-interface RootDropProps {
-  readonly children: ReactNode;
-  readonly className?: string;
-  readonly "data-checked"?: string;
-  readonly "data-id"?: string;
-  readonly onMouseEnter?: MouseEventHandler<HTMLDivElement>;
-  readonly onMouseLeave?: MouseEventHandler<HTMLDivElement>;
-}
-
-const RootDrop = ({
-  children,
-  className,
-  "data-checked": dataChecked,
-  "data-id": dataId,
-  onMouseEnter,
-  onMouseLeave,
-}: RootDropProps) => {
+const RootDrop = ({ children }: { readonly children: ReactNode }) => {
   const { isOver, setNodeRef } = useDroppable({
     data: { nodeId: "", type: "root" },
     id: ROOT_DROPPABLE_ID,
   });
   return (
     <div
-      className={[
-        className,
-        isOver ? "bg-accent-soft ring-accent/60 rounded-row ring-2" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
-      data-checked={dataChecked}
-      data-id={dataId}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
+      className={
+        isOver ? "bg-accent-soft ring-accent/60 rounded-[10px] ring-2" : ""
+      }
       ref={setNodeRef}
     >
       {children}
@@ -167,56 +92,51 @@ export const LibrarySection = ({
   counts,
   onSelect,
 }: LibrarySectionProps) => (
-  <section aria-label="Library">
-    <SectionLabel>Library</SectionLabel>
-    <div className="flex flex-col gap-0.5">
-      <AnimatedBackground
-        className="bg-ink/5 rounded-row -z-10"
-        enableHover
-        transition={HOVER_SPRING}
-      >
-        <RootDrop data-id="view-all">
-          <LibraryRow
-            active={activeView === "all"}
-            count={counts.live}
-            icon={<GridIcon tinted={activeView !== "all"} />}
-            label="All bookmarks"
-            onSelect={() => {
-              onSelect("all");
-            }}
-          />
-        </RootDrop>
-        <LibraryRow
-          active={activeView === "favorites"}
-          count={counts.favorited}
-          data-id="view-favorites"
-          icon={<StarIcon tinted={activeView !== "favorites"} />}
-          label="Favorites"
+  <section aria-label="Library" className="shrink-0 pt-2">
+    <div className="grid grid-cols-2 gap-1.5">
+      <RootDrop>
+        <BentoTile
+          active={activeView === "all"}
+          ariaLabel="All bookmarks"
+          count={counts.live}
+          data-id="view-all"
+          icon={<LayoutGrid className="size-3.5" strokeWidth={1.9} />}
+          label="All"
           onSelect={() => {
-            onSelect("favorites");
+            onSelect("all");
           }}
         />
-        <LibraryRow
-          active={activeView === "archive"}
-          count={counts.trashed}
-          data-id="view-archive"
-          icon={<ArchiveIcon tinted={activeView !== "archive"} />}
-          label="Archived"
-          onSelect={() => {
-            onSelect("archive");
-          }}
-        />
-        <LibraryRow
-          active={activeView === "unsorted"}
-          count={counts.unsorted}
-          data-id="view-unsorted"
-          icon={<UnsortedIcon tinted={activeView !== "unsorted"} />}
-          label="Unsorted"
-          onSelect={() => {
-            onSelect("unsorted");
-          }}
-        />
-      </AnimatedBackground>
+      </RootDrop>
+      <BentoTile
+        active={activeView === "favorites"}
+        count={counts.favorited}
+        data-id="view-favorites"
+        icon={<Star className="size-3.5" strokeWidth={1.9} />}
+        label="Favorites"
+        onSelect={() => {
+          onSelect("favorites");
+        }}
+      />
+      <BentoTile
+        active={activeView === "unsorted"}
+        count={counts.unsorted}
+        data-id="view-unsorted"
+        icon={<Inbox className="size-3.5" strokeWidth={1.9} />}
+        label="Unsorted"
+        onSelect={() => {
+          onSelect("unsorted");
+        }}
+      />
+      <BentoTile
+        active={activeView === "archive"}
+        count={counts.trashed}
+        data-id="view-archive"
+        icon={<Archive className="size-3.5" strokeWidth={1.9} />}
+        label="Archived"
+        onSelect={() => {
+          onSelect("archive");
+        }}
+      />
     </div>
   </section>
 );

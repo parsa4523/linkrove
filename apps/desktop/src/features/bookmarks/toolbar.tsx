@@ -79,9 +79,9 @@ export const Toolbar = ({
   }, [filterFocused, onFilterTerm]);
 
   return (
-    <div className="border-line app-drag flex h-[60px] shrink-0 items-center gap-2.5 border-b px-4">
+    <div className="border-line app-drag flex h-[52px] shrink-0 items-center gap-2.5 border-b px-4">
       {crumbs.length === 0 ? (
-        <h1 className="font-display text-ink truncate text-xl leading-none font-bold tracking-[-0.02em]">
+        <h1 className="font-display text-ink truncate text-[17px] leading-none font-bold tracking-[-0.02em]">
           {tagName === null ? title : `#${tagName}`}
         </h1>
       ) : (

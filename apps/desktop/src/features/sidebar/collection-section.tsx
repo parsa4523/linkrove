@@ -1,25 +1,20 @@
-// CollectionSection: the sidebar's COLLECTIONS tree — droppable rows (dnd-kit),
-// expand/collapse, inline create (root + per-row child) and rename. Counts
-// and tone colors are computed by App. The tree renders through one flat
-// entry list — the DOM order — wrapped by AnimatedBackground so the hover
-// pill slides between rows.
+// CollectionSection: the sidebar's collapsible COLLECTIONS accordion — droppable
+// rows (dnd-kit), expand/collapse, inline create (root + per-row child) and
+// rename. Counts and tone colors are computed by App.
 import { useDroppable } from "@dnd-kit/core";
 import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type {
-  Dispatch,
-  MouseEventHandler,
-  ReactNode,
-  SetStateAction,
-} from "react";
+import type { Dispatch, SetStateAction } from "react";
 
-import { AnimatedBackground } from "../../ui/animated-background";
-import { HOVER_SPRING } from "../../ui/motion";
 import { collectionDroppableId } from "../bookmarks/dnd-context";
 import { CollectionForm } from "./collection-form";
 import { toneColorOf } from "./collection-palette";
 import { CollectionRow } from "./collection-row";
-import { SectionLabel } from "./section-label";
+import {
+  AccordionHeader,
+  readAccordionOpenPref,
+  writeAccordionOpenPref,
+} from "./section-label";
 
 export interface SidebarCollection {
   readonly children: SidebarCollection[];
@@ -161,14 +156,11 @@ const entriesOf = (
   return [...createForm, { collection, depth, kind: "row" }, ...childEntries];
 };
 
+const COLLECTIONS_OPEN_PREF_KEY = "bookmark.sidebar.collectionsOpen";
+
 interface DropRowProps {
   readonly active: boolean;
-  // The injected pill + z-10 content wrapper arrive as children; the row
-  // renders after them because the pill paints via z-index, not DOM order.
-  readonly children?: ReactNode;
-  readonly className?: string;
   readonly collection: SidebarCollection;
-  readonly "data-checked"?: string;
   readonly "data-id"?: string;
   readonly depth: number;
   readonly expanded: boolean;
@@ -176,16 +168,11 @@ interface DropRowProps {
   readonly onRename: () => void;
   readonly onSelect: () => void;
   readonly onToggle: () => void;
-  readonly onMouseEnter?: MouseEventHandler<HTMLDivElement>;
-  readonly onMouseLeave?: MouseEventHandler<HTMLDivElement>;
 }
 
 const CollectionDropRow = ({
   active,
-  children,
-  className,
   collection,
-  "data-checked": dataChecked,
   "data-id": dataId,
   depth,
   expanded,
@@ -193,23 +180,13 @@ const CollectionDropRow = ({
   onRename,
   onSelect,
   onToggle,
-  onMouseEnter,
-  onMouseLeave,
 }: DropRowProps) => {
   const { isOver, setNodeRef } = useDroppable({
     data: { nodeId: collection.id, type: "collection" },
     id: collectionDroppableId(collection.id),
   });
   return (
-    <div
-      className={className}
-      data-checked={dataChecked}
-      data-id={dataId}
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-      ref={setNodeRef}
-    >
-      {children}
+    <div data-id={dataId} ref={setNodeRef}>
       <CollectionRow
         active={active}
         count={collection.count}
@@ -239,6 +216,9 @@ export const CollectionSection = ({
   pendingRenameId,
   rootCreateOpen,
 }: CollectionSectionProps) => {
+  const [open, setOpen] = useState(() =>
+    readAccordionOpenPref(COLLECTIONS_OPEN_PREF_KEY)
+  );
   const [creatingIds, setCreatingIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
@@ -249,6 +229,17 @@ export const CollectionSection = ({
   const [renamingIds, setRenamingIds] = useState<ReadonlySet<string>>(
     () => new Set()
   );
+
+  // Ensure the accordion opens when creating or selecting a collection.
+  useEffect(() => {
+    if (
+      rootCreateOpen ||
+      activeCollectionId !== null ||
+      pendingRenameId !== null
+    ) {
+      setOpen(true);
+    }
+  }, [activeCollectionId, pendingRenameId, rootCreateOpen]);
 
   // The active collection must stay visible: expand its ancestor chain when
   // the selection changes. A ref keys the run to the selection so a later
@@ -316,27 +307,37 @@ export const CollectionSection = ({
     });
   };
 
+  const toggleSectionOpen = (): void => {
+    setOpen((previous) => {
+      const next = !previous;
+      writeAccordionOpenPref(COLLECTIONS_OPEN_PREF_KEY, next);
+      return next;
+    });
+  };
+
   return (
     <section aria-label="Collections">
-      <div className="flex items-center justify-between pr-1.5">
-        <SectionLabel>Collections</SectionLabel>
-        <button
-          aria-label="New collection"
-          className="text-ink-faint hover:bg-ink/5 hover:text-ink mb-1.5 rounded-md p-1"
-          onClick={() => {
-            onRootCreateChange(true);
-          }}
-          type="button"
-        >
-          <Plus className="size-3" />
-        </button>
-      </div>
-      <div className="flex flex-col gap-0.5">
-        <AnimatedBackground
-          className="bg-ink/5 rounded-row -z-10"
-          enableHover
-          transition={HOVER_SPRING}
-        >
+      <AccordionHeader
+        count={collections.length}
+        onToggle={toggleSectionOpen}
+        open={open}
+        title="Collections"
+        trailing={
+          <button
+            aria-label="New collection"
+            className="app-no-drag text-ink-faint hover:bg-ink/5 hover:text-ink rounded-md p-1"
+            onClick={() => {
+              setOpen(true);
+              onRootCreateChange(true);
+            }}
+            type="button"
+          >
+            <Plus className="size-3" />
+          </button>
+        }
+      />
+      {open ? (
+        <div className="flex flex-col gap-0.5">
           {entries.map((entry) => {
             if (entry.kind === "rename-form") {
               const { collection, depth } = entry;
@@ -415,13 +416,13 @@ export const CollectionSection = ({
               />
             );
           })}
-        </AnimatedBackground>
-        {collections.length === 0 ? (
-          <p className="text-ink-faint px-2.5 py-1 text-[11px]">
-            No collections yet.
-          </p>
-        ) : null}
-      </div>
+          {collections.length === 0 && !rootCreateOpen ? (
+            <p className="text-ink-faint px-2.5 py-1 text-[11px]">
+              No collections yet.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 };

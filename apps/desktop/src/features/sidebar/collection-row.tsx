@@ -17,24 +17,19 @@ export interface CollectionRowProps {
   readonly title: string;
 }
 
-const chevronClassOf = (active: boolean, expanded: boolean): string =>
-  [
-    "size-4",
-    active ? "text-on-ink-soft" : "text-ink-faint",
-    expanded ? "rotate-90" : "",
-    "transition-transform",
-  ]
-    .filter(Boolean)
-    .join(" ");
+const chevronClassOf = (expanded: boolean): string =>
+  `text-ink-faint size-3.5 transition-transform duration-150 ${
+    expanded ? "rotate-90" : ""
+  }`;
 
 const stateClassOf = (dropping: boolean, active: boolean): string => {
   if (dropping) {
-    return "ring-accent/60 bg-accent-soft ring-2";
+    return "ring-accent/60 bg-accent-soft text-ink ring-2";
   }
   if (active) {
-    return "bg-ink text-on-ink shadow-float";
+    return "bg-surface text-ink shadow-card relative before:bg-accent before:absolute before:inset-y-1.5 before:left-0.5 before:w-[2.5px] before:rounded-full";
   }
-  return "text-ink-2 hover:text-ink";
+  return "text-ink-2 hover:bg-ink/5 hover:text-ink";
 };
 
 export const CollectionRow = ({
@@ -53,7 +48,7 @@ export const CollectionRow = ({
 }: CollectionRowProps) => (
   <div className="group/fr relative">
     <button
-      className={`app-no-drag rounded-row flex w-full items-center py-1.5 pr-2 text-left text-[13px] font-medium ${stateClassOf(dropping, active)}`}
+      className={`app-no-drag rounded-row flex h-7 w-full items-center pr-2 text-left text-[12.5px] font-medium transition-colors ${stateClassOf(dropping, active)}`}
       onClick={onSelect}
       style={{ paddingLeft: `${String(depth * 12 + 6)}px` }}
       type="button"
@@ -66,26 +61,26 @@ export const CollectionRow = ({
         }}
         className={hasChildren ? "cursor-pointer" : "invisible"}
       >
-        <ChevronRight className={chevronClassOf(active, expanded)} />
+        <ChevronRight className={chevronClassOf(expanded)} />
       </span>
       <Folder
-        className="mx-1 size-[18px] shrink-0"
+        className="mx-1 size-[15px] shrink-0"
         fill={toneColor}
         strokeWidth={0}
       />
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span
-        className={`text-xs font-medium group-hover/fr:hidden ${
-          active ? "text-on-ink-soft" : "text-ink-faint"
+        className={`text-[11px] font-medium tabular-nums group-hover/fr:hidden ${
+          active ? "text-ink-soft" : "text-ink-faint"
         }`}
       >
         {String(count)}
       </span>
     </button>
-    <span className="absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/fr:opacity-100 focus-within:opacity-100">
+    <span className="app-no-drag absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/fr:opacity-100 focus-within:opacity-100">
       <button
         aria-label={`Rename collection ${title}`}
-        className="text-ink-faint hover:text-ink rounded-md p-1"
+        className="text-ink-faint hover:bg-ink/5 hover:text-ink rounded-md p-1"
         onClick={(event) => {
           event.stopPropagation();
           onRename();

@@ -30,7 +30,7 @@ export const SettingsView = ({
 
   return (
     <>
-      <div className="border-line app-drag flex h-[60px] shrink-0 items-center gap-2 border-b px-4.5">
+      <div className="border-line app-drag flex h-[52px] shrink-0 items-center gap-2 border-b px-4.5">
         <button
           aria-label="Back to bookmarks"
           className="text-ink-soft hover:bg-ink/5 hover:text-ink app-no-drag rounded-md p-1.5"
@@ -39,7 +39,7 @@ export const SettingsView = ({
         >
           <ChevronLeft className="size-4" />
         </button>
-        <h1 className="font-display text-ink text-xl leading-none font-bold tracking-[-0.02em]">
+        <h1 className="font-display text-ink text-[17px] leading-none font-bold tracking-[-0.02em]">
           Settings
         </h1>
       </div>

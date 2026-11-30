@@ -1006,7 +1006,7 @@ html.vibrancy main {
   background: none;
   padding: 3px 6px;
   border-radius: 6px;
-  font: 600 var(--text-xl) / 1.2 var(--font-display);
+  font: 600 17px / 1.2 var(--font-display);
   letter-spacing: -0.02em;
   color: var(--color-ink-faint);
   cursor: pointer;

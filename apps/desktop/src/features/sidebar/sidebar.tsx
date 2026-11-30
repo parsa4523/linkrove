@@ -1,12 +1,11 @@
-// Sidebar: the design's left rail — drag strip (traffic lights), wordmark,
-// ⌘K search row, Library / Collections / Browsers / Tags sections and the sync +
-// user footer. 232px, transparent over the canvas.
-import { Search } from "lucide-react";
+// Sidebar: the design's left rail — aligned header (traffic lights +
+// wordmark + Settings), ⌘K search row, 2×2 Library Bento, scrollable
+// Collections + Tags accordions, and merged sync + sources footer.
+import { Search, Settings } from "lucide-react";
 
 import type { SourceView } from "../../lib/library";
 import type { TagRow } from "../tags/tag-cloud";
 import { TagCloud } from "../tags/tag-cloud";
-import { BrowserSection } from "./browser-section";
 import type { SidebarCollection } from "./collection-section";
 import { CollectionSection } from "./collection-section";
 import type { LibraryCounts, LibraryView } from "./library-section";
@@ -38,59 +37,76 @@ interface SidebarProps {
 }
 
 export const Sidebar = (props: SidebarProps) => (
-  <aside className="flex w-58 shrink-0 flex-col overflow-auto pr-3 pb-3 pl-3">
+  <aside className="flex w-62 shrink-0 flex-col overflow-hidden px-2.5 pb-2.5">
     <div className="app-drag h-9 shrink-0" />
-    <div className="flex items-baseline gap-1 px-2.5 pb-2.5">
-      <span className="font-display text-ink text-[18px] leading-none font-extrabold tracking-[-0.02em]">
-        Bookmark
-      </span>
-      <span
-        aria-hidden
-        className="size-2 self-center rounded-full"
-        style={{
-          background:
-            "conic-gradient(from 220deg, #F6B73C, #E5484D, #B085F5, #4CC38A, #F6B73C)",
-        }}
-      />
+    <div className="mb-2 flex h-8 shrink-0 items-center gap-2 px-2.5">
+      <div className="flex items-center gap-1.5">
+        <span className="font-display text-ink text-[17px] leading-none font-extrabold tracking-[-0.02em]">
+          Bookmark
+        </span>
+        <span
+          aria-hidden
+          className="size-2 shrink-0 rounded-full"
+          style={{
+            background:
+              "conic-gradient(from 220deg, #F6B73C, #E5484D, #B085F5, #4CC38A, #F6B73C)",
+          }}
+        />
+      </div>
+      <span className="flex-1" />
+      <button
+        aria-label="Settings"
+        className="app-no-drag text-ink-faint hover:bg-ink/5 hover:text-ink rounded-md p-1.5"
+        onClick={props.onOpenSettings}
+        type="button"
+      >
+        <Settings className="size-4" strokeWidth={1.7} />
+      </button>
     </div>
+
     <button
-      className="bg-ink/5 text-ink-faint hover:bg-ink/10 app-no-drag rounded-row flex h-[34px] items-center gap-2 px-2.5 text-[13px]"
+      className="bg-ink/5 text-ink-faint hover:bg-ink/10 app-no-drag rounded-row flex h-8 shrink-0 items-center gap-2 px-2.5 text-[12.5px]"
       onClick={props.onOpenPalette}
       type="button"
     >
-      <Search className="size-3.5" />
-      <span className="flex-1 text-left">Search bookmarks…</span>
-      <kbd className="bg-surface text-ink-faint rounded-md px-1.5 py-1 text-[11px] font-medium">
+      <Search className="size-3.5 shrink-0" />
+      <span className="flex-1 truncate text-left">Search bookmarks…</span>
+      <kbd className="bg-surface text-ink-faint rounded-md px-1.5 py-0.5 text-[10.5px] font-medium">
         ⌘K
       </kbd>
     </button>
+
     <LibrarySection
       activeView={props.activeView}
       counts={props.counts}
       onSelect={props.onSelectView}
     />
-    <CollectionSection
-      activeCollectionId={props.activeCollectionId}
-      collections={props.collections}
-      onCreateCollection={props.onCreateCollection}
-      onPendingRenameChange={props.onPendingRenameChange}
-      onRenameCollection={props.onRenameCollection}
-      onRootCreateChange={props.onRootCreateChange}
-      onSelectCollection={props.onSelectCollection}
-      pendingRenameId={props.pendingRenameId}
-      rootCreateOpen={props.rootCreateOpen}
-    />
-    <BrowserSection rows={props.sourceRows} />
-    <TagCloud
-      activeTagId={props.activeTagId}
-      onDeleteTag={props.onDeleteTag}
-      onRenameTag={props.onRenameTag}
-      onSelectTag={props.onSelectTag}
-      rows={props.tagRows}
-    />
+
+    <div className="mt-1 min-h-0 flex-1 overflow-y-auto pr-0.5">
+      <CollectionSection
+        activeCollectionId={props.activeCollectionId}
+        collections={props.collections}
+        onCreateCollection={props.onCreateCollection}
+        onPendingRenameChange={props.onPendingRenameChange}
+        onRenameCollection={props.onRenameCollection}
+        onRootCreateChange={props.onRootCreateChange}
+        onSelectCollection={props.onSelectCollection}
+        pendingRenameId={props.pendingRenameId}
+        rootCreateOpen={props.rootCreateOpen}
+      />
+      <TagCloud
+        activeTagId={props.activeTagId}
+        onDeleteTag={props.onDeleteTag}
+        onRenameTag={props.onRenameTag}
+        onSelectTag={props.onSelectTag}
+        rows={props.tagRows}
+      />
+    </div>
+
     <SidebarFooter
       deviceName={props.deviceName}
       onOpenSettings={props.onOpenSettings}
+      sourceRows={props.sourceRows}
     />
   </aside>
 );

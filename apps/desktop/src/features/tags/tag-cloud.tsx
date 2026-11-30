@@ -2,10 +2,14 @@
 // grid; hover reveals rename/delete. Selection/commits stay in App.
 import { tags as tagQueries } from "@bookmark/schema/queries";
 import { Pencil, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useQuery } from "../../evolu/store";
-import { SectionLabel } from "../sidebar/section-label";
+import {
+  AccordionHeader,
+  readAccordionOpenPref,
+  writeAccordionOpenPref,
+} from "../sidebar/section-label";
 
 export interface TagRow {
   readonly count: number;
@@ -21,10 +25,12 @@ interface TagCloudProps {
   readonly rows: readonly TagRow[];
 }
 
+const TAGS_OPEN_PREF_KEY = "bookmark.sidebar.tagsOpen";
+
 const chipClassOf = (active: boolean): string =>
   active
-    ? "bg-ink text-on-ink shadow-float"
-    : "bg-surface-muted text-ink-2 hover:bg-ink/10 hover:text-ink";
+    ? "bg-accent text-on-accent shadow-card"
+    : "bg-ink/6 text-ink-2 hover:bg-ink/10 hover:text-ink";
 
 export const TagCloud = ({
   activeTagId,
@@ -34,11 +40,28 @@ export const TagCloud = ({
   rows,
 }: TagCloudProps) => {
   const allNames = useQuery(tagQueries.allNames());
+  const [open, setOpen] = useState(() =>
+    readAccordionOpenPref(TAGS_OPEN_PREF_KEY)
+  );
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(
     null
   );
   const [draft, setDraft] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (activeTagId !== null || renamingId !== null) {
+      setOpen(true);
+    }
+  }, [activeTagId, renamingId]);
+
+  const toggleOpen = (): void => {
+    setOpen((previous) => {
+      const next = !previous;
+      writeAccordionOpenPref(TAGS_OPEN_PREF_KEY, next);
+      return next;
+    });
+  };
 
   // Trashed tags reserve their name too (plain unique index) — exclude only
   // the tag being renamed.
@@ -61,7 +84,12 @@ export const TagCloud = ({
     };
     return (
       <section aria-label="Tags">
-        <SectionLabel>Tags</SectionLabel>
+        <AccordionHeader
+          count={rows.length}
+          onToggle={toggleOpen}
+          open={open}
+          title="Tags"
+        />
         <div className="px-1.5 pt-1 pb-2">
           <form
             onSubmit={(event) => {
@@ -112,92 +140,97 @@ export const TagCloud = ({
 
   return (
     <section aria-label="Tags">
-      <SectionLabel>Tags</SectionLabel>
-      <div className="flex flex-wrap gap-1.5 px-1.5 pt-1 pb-2">
-        {rows.map((row) => {
-          const active = activeTagId === row.tagId;
-          if (confirmingDeleteId === row.tagId) {
+      <AccordionHeader
+        count={rows.length}
+        onToggle={toggleOpen}
+        open={open}
+        title="Tags"
+      />
+      {open ? (
+        <div className="flex flex-wrap gap-1.5 px-1.5 pt-1 pb-2">
+          {rows.map((row) => {
+            const active = activeTagId === row.tagId;
+            if (confirmingDeleteId === row.tagId) {
+              return (
+                <span
+                  className="bg-surface-muted text-ink-2 inline-flex items-center gap-1 rounded-full py-0.5 pr-0.5 pl-2 text-[10px]"
+                  key={row.tagId}
+                >
+                  Delete “{row.name}”?
+                  <button
+                    className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-red-400"
+                    onClick={() => {
+                      setConfirmingDeleteId(null);
+                      onDeleteTag(row.tagId);
+                    }}
+                    type="button"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    className="text-ink-faint hover:text-ink px-1"
+                    onClick={() => {
+                      setConfirmingDeleteId(null);
+                    }}
+                    type="button"
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            }
             return (
-              <span
-                className="bg-surface-muted text-ink-2 inline-flex items-center gap-1 rounded-full py-0.5 pr-0.5 pl-2 text-[10px]"
-                key={row.tagId}
-              >
-                Delete “{row.name}”?
+              <span className="group/tc relative" key={row.tagId}>
                 <button
-                  className="rounded-full bg-red-500 px-1.5 py-0.5 text-[10px] font-medium text-white hover:bg-red-400"
+                  className={`app-no-drag inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${chipClassOf(active)}`}
                   onClick={() => {
-                    setConfirmingDeleteId(null);
-                    onDeleteTag(row.tagId);
+                    onSelectTag(active ? null : row.tagId);
                   }}
                   type="button"
                 >
-                  Delete
+                  <span className="opacity-70">#</span>
+                  <span>{row.name}</span>
+                  <span
+                    className={
+                      active ? "text-on-accent/80" : "text-ink-faint opacity-80"
+                    }
+                  >
+                    {String(row.count)}
+                  </span>
                 </button>
-                <button
-                  className="text-ink-faint hover:text-ink px-1"
-                  onClick={() => {
-                    setConfirmingDeleteId(null);
-                  }}
-                  type="button"
-                >
-                  ×
-                </button>
+                <span className="app-no-drag absolute -top-1 -right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/tc:opacity-100 focus-within:opacity-100">
+                  <button
+                    aria-label={`Rename tag ${row.name}`}
+                    className="bg-surface text-ink-faint hover:text-ink border-line rounded-full border p-0.5"
+                    onClick={() => {
+                      setDraft(row.name ?? "");
+                      setRenamingId(row.tagId);
+                    }}
+                    type="button"
+                  >
+                    <Pencil className="size-2.5" strokeWidth={1.8} />
+                  </button>
+                  <button
+                    aria-label={`Delete tag ${row.name}`}
+                    className="bg-surface text-ink-faint border-line rounded-full border p-0.5 hover:text-red-500"
+                    onClick={() => {
+                      setConfirmingDeleteId(row.tagId);
+                    }}
+                    type="button"
+                  >
+                    <X className="size-2.5" />
+                  </button>
+                </span>
               </span>
             );
-          }
-          return (
-            <span className="group/tc relative" key={row.tagId}>
-              <button
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] font-medium whitespace-nowrap ${chipClassOf(active)}`}
-                onClick={() => {
-                  onSelectTag(active ? null : row.tagId);
-                }}
-                type="button"
-              >
-                <span
-                  className={`inline-block size-1.5 shrink-0 rounded-full ${
-                    active ? "bg-canvas" : "bg-ink-3"
-                  }`}
-                />
-                {row.name}
-                <span
-                  className={active ? "text-on-ink-soft" : "text-ink-faint"}
-                >
-                  {String(row.count)}
-                </span>
-              </button>
-              <span className="absolute -top-1 -right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/tc:opacity-100 focus-within:opacity-100">
-                <button
-                  aria-label={`Rename tag ${row.name}`}
-                  className="bg-surface text-ink-faint hover:text-ink border-line rounded-full border p-0.5"
-                  onClick={() => {
-                    setDraft(row.name ?? "");
-                    setRenamingId(row.tagId);
-                  }}
-                  type="button"
-                >
-                  <Pencil className="size-2.5" strokeWidth={1.8} />
-                </button>
-                <button
-                  aria-label={`Delete tag ${row.name}`}
-                  className="bg-surface text-ink-faint border-line rounded-full border p-0.5 hover:text-red-500"
-                  onClick={() => {
-                    setConfirmingDeleteId(row.tagId);
-                  }}
-                  type="button"
-                >
-                  <X className="size-2.5" />
-                </button>
-              </span>
-            </span>
-          );
-        })}
-        {rows.length === 0 ? (
-          <p className="text-ink-faint px-1 py-1 text-[11px]">
-            No tags yet — assign one from a bookmark's hover menu.
-          </p>
-        ) : null}
-      </div>
+          })}
+          {rows.length === 0 ? (
+            <p className="text-ink-faint px-1 py-1 text-[11px]">
+              No tags yet — assign one from a bookmark's hover menu.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </section>
   );
 };
