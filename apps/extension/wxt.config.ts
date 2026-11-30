@@ -1,4 +1,10 @@
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+
 import { defineConfig } from "wxt";
+
+const chromeProfileDir = path.resolve(import.meta.dirname, ".wxt/chrome-data");
+mkdirSync(chromeProfileDir, { recursive: true });
 
 // See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
 //
@@ -8,11 +14,14 @@ import { defineConfig } from "wxt";
 // the persistent background page are handled by wxt + the entrypoint options.
 export default defineConfig({
   manifest: {
-    description:
-      "Two-way bookmark sync companion for the Bookmark desktop app.",
+    description: "Capture bookmarks into the Bookmark desktop app.",
     host_permissions: ["ws://127.0.0.1:49871/*"],
     name: "Bookmark",
     permissions: ["alarms", "bookmarks", "storage"],
   },
   modules: ["@wxt-dev/module-react"],
+  webExt: {
+    chromiumProfile: chromeProfileDir,
+    keepProfileChanges: true,
+  },
 });

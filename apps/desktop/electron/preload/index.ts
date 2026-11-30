@@ -2,6 +2,7 @@
 // from @bookmark/extension-protocol via type-only imports (erased at compile,
 // so the bundle stays runtime-dependency-free).
 import type {
+  Browser,
   PageMetadata,
   SensorBatchAckMessage,
   SensorBatchMessage,
@@ -11,7 +12,14 @@ import type { IpcRendererEvent } from "electron";
 
 import { IPC_CHANNELS } from "../main/ipc-channels";
 
+export interface ConnectedExtension {
+  readonly browser: Browser;
+  readonly browserClientId: string;
+  readonly profileAlias: string;
+}
+
 export interface ExtensionStatus {
+  readonly clients: readonly ConnectedExtension[];
   readonly connected: number;
 }
 
@@ -43,6 +51,7 @@ export interface BookmarkPreload {
   readonly captureImage: (remoteUrl: string) => Promise<string | null>;
   readonly fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   readonly getConfig: () => Promise<BookmarkConfigInfo>;
+  readonly getExtensionStatus: () => Promise<ExtensionStatus>;
   readonly markIngestReady: () => Promise<void>;
   readonly onExtensionStatus: (
     handler: (status: ExtensionStatus) => void
@@ -86,6 +95,10 @@ const api: BookmarkPreload = {
     ) as Promise<PageMetadata | null>,
   getConfig: () =>
     ipcRenderer.invoke(IPC_CHANNELS.getConfig) as Promise<BookmarkConfigInfo>,
+  getExtensionStatus: () =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.getExtensionStatus
+    ) as Promise<ExtensionStatus>,
   markIngestReady: () =>
     ipcRenderer.invoke(IPC_CHANNELS.markIngestReady) as Promise<void>,
   onExtensionStatus: (handler) =>

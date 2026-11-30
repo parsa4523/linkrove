@@ -1,5 +1,6 @@
 // Browser source telemetry helpers and compact popover list used by
 // SidebarFooter's merged Sync + Sources control.
+import { sourceClientIdOf } from "../../lib/library";
 import type { SourceView } from "../../lib/library";
 import chromeIcon from "./icons/chrome.svg";
 import firefoxIcon from "./icons/firefox.svg";
@@ -22,9 +23,9 @@ const SHORT_CODES: Record<string, string> = {
 const MIN = 60_000;
 const HOUR = 3_600_000;
 const DAY = 86_400_000;
-const LIVE_WINDOW_MS = 10 * MIN;
 
 export interface ResolvedSource {
+  readonly connected: boolean;
   readonly icon: string;
   readonly id: string;
   readonly live: boolean;
@@ -49,43 +50,49 @@ const shortCodeOf = (sourceId: string): string => {
   return SHORT_CODES[prefix] ?? prefix.slice(0, 2).toUpperCase();
 };
 
-const lastSeenLabelOf = (at: Date | null, live: boolean): string => {
-  if (live) {
-    return "live";
+const statusLabelOf = (
+  at: Date | null,
+  connected: boolean,
+  enabled: boolean
+): string => {
+  if (!enabled) {
+    return connected ? "paused" : "paused · offline";
+  }
+  if (connected) {
+    return "connected";
   }
   if (at === null) {
-    return "never";
+    return "offline";
   }
   const diff = Date.now() - at.getTime();
   if (diff < MIN) {
-    return "just now";
+    return "offline · just now";
   }
   if (diff < HOUR) {
-    return `${String(Math.floor(diff / MIN))}m ago`;
+    return `offline · ${String(Math.floor(diff / MIN))}m ago`;
   }
   if (diff < DAY) {
-    return `${String(Math.floor(diff / HOUR))}h ago`;
+    return `offline · ${String(Math.floor(diff / HOUR))}h ago`;
   }
-  return `${String(Math.floor(diff / DAY))}d ago`;
+  return `offline · ${String(Math.floor(diff / DAY))}d ago`;
 };
 
 export const resolveBrowserSources = (
-  rows: readonly SourceView[]
+  rows: readonly SourceView[],
+  connectedClientIds: ReadonlySet<string>
 ): ResolvedSource[] =>
   rows.map((row) => {
-    const live =
-      row.enabled &&
-      row.error === null &&
-      row.lastIngestAt !== null &&
-      Date.now() - row.lastIngestAt.getTime() < LIVE_WINDOW_MS;
+    const connected = connectedClientIds.has(sourceClientIdOf(row));
+    const live = connected && row.enabled && row.error === null;
     const prefix = browserPrefixOf(row.id);
     return {
+      connected,
       icon: BRAND_ICONS[prefix] ?? chromeIcon,
       id: row.id,
       live,
       name: browserNameOf(row.id),
       shortCode: shortCodeOf(row.id),
-      when: lastSeenLabelOf(row.lastIngestAt, live),
+      when: statusLabelOf(row.lastIngestAt, connected, row.enabled),
     };
   });
 
@@ -95,18 +102,25 @@ export const BrandIcon = ({
 }: {
   readonly className?: string;
   readonly src: string;
-}) => (
-  <span
-    aria-hidden
-    className={`bg-ink-2 shrink-0 ${className}`}
-    style={{
-      maskImage: `url(${src})`,
-      maskPosition: "center",
-      maskRepeat: "no-repeat",
-      maskSize: "100% 100%",
-    }}
-  />
-);
+}) => {
+  const maskUrl = `url(${JSON.stringify(src)})`;
+  return (
+    <span
+      aria-hidden
+      className={`bg-ink-2 inline-block shrink-0 ${className}`}
+      style={{
+        WebkitMaskImage: maskUrl,
+        WebkitMaskPosition: "center",
+        WebkitMaskRepeat: "no-repeat",
+        WebkitMaskSize: "100% 100%",
+        maskImage: maskUrl,
+        maskPosition: "center",
+        maskRepeat: "no-repeat",
+        maskSize: "100% 100%",
+      }}
+    />
+  );
+};
 
 export const SourceStatusDot = ({ live }: { readonly live: boolean }) => (
   <span

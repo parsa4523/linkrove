@@ -12,6 +12,7 @@ import {
 } from "./browser-section";
 
 interface SidebarFooterProps {
+  readonly connectedClientIds: ReadonlySet<string>;
   readonly deviceName: string | null;
   readonly onOpenSettings: () => void;
   readonly sourceRows: readonly SourceView[];
@@ -66,6 +67,7 @@ const syncDetailOf = (type: string): string => {
 };
 
 export const SidebarFooter = ({
+  connectedClientIds,
   deviceName,
   onOpenSettings,
   sourceRows,
@@ -104,7 +106,7 @@ export const SidebarFooter = ({
   const synced = status.type === "Synced";
   const label = syncLabelOf(status.type);
   const detail = syncDetailOf(status.type);
-  const sources = resolveBrowserSources(sourceRows);
+  const sources = resolveBrowserSources(sourceRows, connectedClientIds);
   const name = deviceName ?? "This library";
 
   return (
@@ -190,7 +192,7 @@ export const SidebarFooter = ({
                     source.live ? "bg-[var(--color-fresh)]" : "bg-ink-faint/60"
                   }`}
                 />
-                {source.shortCode}
+                <BrandIcon className="size-3" src={source.icon} />
               </span>
             ))
           )}

@@ -1,18 +1,24 @@
-// Browsers panel: connected extension status and per-browser Pause/Resume
-// control backed by local `_browserSource` rows.
+// Browsers panel: live connected extension count, per-browser Pause/Resume,
+// and Remove for offline browser entries.
 import { mintSourceId } from "@bookmark/schema/ids";
 import { sources as sourceQueries } from "@bookmark/schema/queries";
-import { browserSourceUpsert } from "@bookmark/schema/writes";
+import {
+  browserSourceDelete,
+  browserSourceUpsert,
+} from "@bookmark/schema/writes";
+import { sqliteFalse } from "@evolu/common";
 import type { DateIso } from "@evolu/common";
-import { useEffect, useState } from "react";
 
 import { applyLibraryWrites } from "../../evolu/apply";
 import { useEvolu, useQuery } from "../../evolu/store";
-import { bookmarkBridge } from "../../lib/bridge";
 import type { ExtensionStatus } from "../../lib/bridge";
-import { sourceViewOf } from "../../lib/library";
+import { sourceClientIdOf, sourceViewOf } from "../../lib/library";
 import type { SourceView } from "../../lib/library";
 import { StatusRow } from "../../ui/status-row";
+
+interface SourcesPanelProps {
+  readonly extensionStatus: ExtensionStatus;
+}
 
 const formatBrowserName = (sourceId: string): string => {
   const prefix = sourceId.split(":")[0] ?? sourceId;
@@ -22,19 +28,22 @@ const formatBrowserName = (sourceId: string): string => {
   return prefix.charAt(0).toUpperCase() + prefix.slice(1);
 };
 
-const statusTextOf = (view: SourceView): string => {
+const statusTextOf = (view: SourceView, connected: boolean): string => {
   if (!view.enabled) {
-    return "paused";
+    return connected ? "paused" : "paused · offline";
   }
-  return view.error === null ? "importing" : `error — ${view.error}`;
+  if (view.error !== null) {
+    return `error — ${view.error}`;
+  }
+  return connected ? "connected" : "offline";
 };
 
-export const SourcesPanel = () => {
+export const SourcesPanel = ({ extensionStatus }: SourcesPanelProps) => {
   const evolu = useEvolu();
   const rows = useQuery(sourceQueries.status());
-  const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
-    connected: 0,
-  });
+  const connectedIds = new Set(
+    extensionStatus.clients.map((client) => client.browserClientId)
+  );
 
   const toggleEnabled = (view: SourceView): void => {
     const nextEnabled = !view.enabled;
@@ -46,6 +55,7 @@ export const SourcesPanel = () => {
       browserSourceUpsert(mintSourceId(view.id), {
         enabled: nextEnabled,
         error: view.error,
+        isDeleted: sqliteFalse,
         lastIngestAt,
         path: view.path,
         sourceKey: view.id,
@@ -54,11 +64,9 @@ export const SourcesPanel = () => {
     ]);
   };
 
-  useEffect(() => {
-    const bridge = bookmarkBridge();
-    const unsubscribe = bridge.onExtensionStatus(setExtensionStatus);
-    return unsubscribe;
-  }, []);
+  const removeSource = (view: SourceView): void => {
+    applyLibraryWrites(evolu, [browserSourceDelete(mintSourceId(view.id))]);
+  };
 
   const views = rows.map(sourceViewOf);
 
@@ -71,32 +79,45 @@ export const SourcesPanel = () => {
             ? `${String(extensionStatus.connected)} browser ${
                 extensionStatus.connected === 1 ? "extension" : "extensions"
               } connected — new bookmarks import automatically; deletions are never synced.`
-            : "Install the Bookmark extension in Chrome, Firefox, Edge, Brave, Arc, or Vivaldi to import bookmarks automatically."}
+            : "No browsers connected right now. Open a browser with the Bookmark extension installed, or install it in Chrome, Firefox, Edge, Brave, Arc, or Vivaldi."}
         </p>
       </header>
       <ul className="flex flex-col gap-2">
-        {views.map((view) => (
-          <li key={view.id}>
-            <StatusRow
-              action={{
-                label: view.enabled ? "Pause" : "Resume",
-                onClick: () => {
-                  toggleEnabled(view);
-                },
-              }}
-              dot={view.enabled ? "ok" : "idle"}
-              name={formatBrowserName(view.id)}
-              status={statusTextOf(view)}
-              when={
-                view.lastIngestAt === null
-                  ? "never"
-                  : `imported ${view.lastIngestAt.toLocaleTimeString()}`
-              }
-            />
-          </li>
-        ))}
+        {views.map((view) => {
+          const connected = connectedIds.has(sourceClientIdOf(view));
+          return (
+            <li key={view.id}>
+              <StatusRow
+                action={{
+                  label: view.enabled ? "Pause" : "Resume",
+                  onClick: () => {
+                    toggleEnabled(view);
+                  },
+                }}
+                dot={connected && view.enabled ? "ok" : "idle"}
+                name={formatBrowserName(view.id)}
+                secondaryAction={
+                  connected
+                    ? undefined
+                    : {
+                        label: "Remove",
+                        onClick: () => {
+                          removeSource(view);
+                        },
+                      }
+                }
+                status={statusTextOf(view, connected)}
+                when={
+                  view.lastIngestAt === null
+                    ? "no imports yet"
+                    : `imported ${view.lastIngestAt.toLocaleTimeString()}`
+                }
+              />
+            </li>
+          );
+        })}
         {views.length === 0 ? (
-          <li className="text-ink-faint text-xs">No browsers connected yet.</li>
+          <li className="text-ink-faint text-xs">No browsers paired yet.</li>
         ) : null}
       </ul>
     </section>

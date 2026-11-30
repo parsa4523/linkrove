@@ -12,6 +12,7 @@ import {
 } from "@bookmark/schema/queries";
 import type { SchemaWrite } from "@bookmark/schema/writes";
 import { browserSourceUpsert, nowIso } from "@bookmark/schema/writes";
+import { sqliteFalse } from "@evolu/common";
 
 import { applyLibraryWrites } from "../evolu/apply";
 import { collectionsAllIncludingTrashed } from "../evolu/queries";
@@ -98,6 +99,7 @@ const applySensorBatch = async (
     browserSourceUpsert(sourceId, {
       enabled: true,
       error: null,
+      isDeleted: sqliteFalse,
       lastIngestAt: nowIso(),
       path: batch.browserClientId,
       sourceKey,

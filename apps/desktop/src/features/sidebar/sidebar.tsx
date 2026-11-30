@@ -16,9 +16,10 @@ interface SidebarProps {
   readonly activeCollectionId: string | null;
   readonly activeTagId: string | null;
   readonly activeView: LibraryView;
+  readonly collections: SidebarCollection[];
+  readonly connectedClientIds: ReadonlySet<string>;
   readonly counts: LibraryCounts;
   readonly deviceName: string | null;
-  readonly collections: SidebarCollection[];
   readonly onCreateCollection: (parentId: string | null, title: string) => void;
   readonly onDeleteTag: (tagId: string) => void;
   readonly onOpenPalette: () => void;
@@ -104,6 +105,7 @@ export const Sidebar = (props: SidebarProps) => (
     </div>
 
     <SidebarFooter
+      connectedClientIds={props.connectedClientIds}
       deviceName={props.deviceName}
       onOpenSettings={props.onOpenSettings}
       sourceRows={props.sourceRows}

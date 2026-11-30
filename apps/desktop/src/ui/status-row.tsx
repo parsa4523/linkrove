@@ -1,14 +1,16 @@
 // StatusRow — settings row-card: status dot + bold name + status text +
-// optional ellipsized path, trailing timestamp and pill action. Mirrors the
-// Doop `StatusRow` (ce6xvgk8y9). Visuals in the .strow rules in index.css.
+// optional ellipsized path, trailing timestamp and pill actions.
+interface StatusRowAction {
+  readonly label: string;
+  readonly onClick: () => void;
+}
+
 interface StatusRowProps {
-  readonly action?: {
-    readonly label: string;
-    readonly onClick: () => void;
-  };
+  readonly action?: StatusRowAction;
   readonly dot: "none" | "idle" | "ok";
   readonly name: string;
   readonly path?: string;
+  readonly secondaryAction?: StatusRowAction;
   readonly status: string;
   readonly when?: string;
 }
@@ -18,6 +20,7 @@ export const StatusRow = ({
   dot,
   name,
   path,
+  secondaryAction,
   status,
   when,
 }: StatusRowProps) => (
@@ -30,6 +33,15 @@ export const StatusRow = ({
     {action === undefined ? null : (
       <button className="stpill" onClick={action.onClick} type="button">
         {action.label}
+      </button>
+    )}
+    {secondaryAction === undefined ? null : (
+      <button
+        className="stpill"
+        onClick={secondaryAction.onClick}
+        type="button"
+      >
+        {secondaryAction.label}
       </button>
     )}
   </div>

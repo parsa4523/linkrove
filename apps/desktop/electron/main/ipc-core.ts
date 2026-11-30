@@ -48,6 +48,8 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
     relayPort: config.ports.relay,
   }));
 
+  ipcMain.handle(CHANNELS.getExtensionStatus, () => gateway.status());
+
   ipcMain.handle(CHANNELS.registerEvoluOwnerId, (_event, payload: unknown) => {
     if (typeof payload !== "string") {
       return Promise.resolve(false);

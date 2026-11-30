@@ -15,12 +15,12 @@ export const applyWrites = (
 ): void => {
   for (const write of writes) {
     switch (write.table) {
-      case "_browserSource":
       case "_uiPref":
       case "bookmarkTag": {
         evolu.upsert(write.table, { id: write.id, ...write.values });
         break;
       }
+      case "_browserSource":
       case "bookmark":
       case "collection":
       case "mapping":

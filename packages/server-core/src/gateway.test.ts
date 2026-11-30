@@ -217,6 +217,10 @@ describe("makeGatewayCore", () => {
     const ack = socket.frames.find((f) => f._tag === "sensorBatchAck");
     expect(ack?._tag).toBe("sensorBatchAck");
     expect(statuses.at(-1)?.connected).toBe(1);
+    expect(statuses.at(-1)?.clients.map((c) => c.browserClientId)).toEqual([
+      clientId,
+    ]);
+    expect(core.status().connected).toBe(1);
   });
 
   it("responds to ping with pong and closes on version mismatch", () => {

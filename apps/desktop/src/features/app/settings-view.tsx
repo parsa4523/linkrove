@@ -2,6 +2,7 @@
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
 
+import type { ExtensionStatus } from "../../lib/bridge";
 import {
   readSkipArchiveConfirm,
   writeSkipArchiveConfirm,
@@ -11,10 +12,14 @@ import { SourcesPanel } from "../settings/sources-panel";
 import { SyncPanel } from "../settings/sync-panel";
 
 interface SettingsViewProps {
+  readonly extensionStatus: ExtensionStatus;
   readonly onBack: () => void;
 }
 
-export const SettingsView = ({ onBack }: SettingsViewProps) => {
+export const SettingsView = ({
+  extensionStatus,
+  onBack,
+}: SettingsViewProps) => {
   const [askOnArchive, setAskOnArchive] = useState(
     () => !readSkipArchiveConfirm()
   );
@@ -35,7 +40,7 @@ export const SettingsView = ({ onBack }: SettingsViewProps) => {
         </h1>
       </div>
       <div className="app-no-drag flex flex-col gap-8 overflow-auto p-6">
-        <SourcesPanel />
+        <SourcesPanel extensionStatus={extensionStatus} />
         <SyncPanel />
         <AppearancePanel />
         <section className="flex flex-col gap-2">

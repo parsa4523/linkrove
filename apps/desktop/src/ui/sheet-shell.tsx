@@ -34,6 +34,8 @@ export const SheetShell = ({
 }: SheetShellProps) => {
   const headingId = useId();
   const shellRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const opener = document.activeElement;
@@ -44,7 +46,7 @@ export const SheetShell = ({
         !event.defaultPrevented &&
         document.querySelector('[role="alertdialog"]') === null
       ) {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key === "Tab" && shell !== null) {
@@ -72,7 +74,7 @@ export const SheetShell = ({
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    if (shell !== null) {
+    if (shell !== null && !shell.contains(document.activeElement)) {
       shell.focus();
     }
     return () => {
@@ -81,7 +83,7 @@ export const SheetShell = ({
         opener.focus();
       }
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <motion.div

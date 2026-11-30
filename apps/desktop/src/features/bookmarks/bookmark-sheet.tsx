@@ -8,7 +8,7 @@ import {
 } from "@bookmark/schema/queries";
 import { Star } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "../../evolu/store";
@@ -67,17 +67,6 @@ const sheetNodeOf = (
   };
 };
 
-const mediaOf = (
-  metadata: PageMetadata | null,
-  coverRef: string | null
-): ReactNode => {
-  const image =
-    typeof metadata?.image === "string" && metadata.image !== ""
-      ? metadata.image
-      : coverRef;
-  return image === null ? null : <img alt="Page preview" src={image} />;
-};
-
 const previewUrlOf = (effectiveUrl: string | null, rawUrl: string): string => {
   if (effectiveUrl !== null) {
     return displayUrlOf(effectiveUrl);
@@ -125,6 +114,28 @@ const SheetPreviewBlock = ({
   readonly url: string;
 }) => {
   const site = detectSite(effectiveUrl ?? "");
+  const remoteImage =
+    typeof metadata?.image === "string" && metadata.image !== ""
+      ? metadata.image
+      : null;
+  const mediaSrc = coverRef ?? remoteImage;
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    setFailedSrc(null);
+  }, [mediaSrc]);
+
+  const media: ReactNode =
+    mediaSrc === null || failedSrc === mediaSrc ? null : (
+      <img
+        alt="Page preview"
+        onError={() => {
+          setFailedSrc(mediaSrc);
+        }}
+        src={mediaSrc}
+      />
+    );
+
   return (
     <UrlPreview
       description={metadata?.description ?? null}
@@ -144,7 +155,7 @@ const SheetPreviewBlock = ({
         )
       }
       loading={loading}
-      media={mediaOf(metadata, coverRef)}
+      media={media}
       siteName={site.brand ?? (site.domain || null)}
       title={metadata?.title ?? null}
       url={previewUrlOf(effectiveUrl, url)}

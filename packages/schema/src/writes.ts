@@ -82,7 +82,8 @@ export type SchemaWrite =
   | UpdateWrite<"bookmark">
   | UpdateWrite<"collection">
   | UpdateWrite<"mapping">
-  | UpdateWrite<"tag">;
+  | UpdateWrite<"tag">
+  | UpdateWrite<"_browserSource">;
 
 const stripUndefined = <T extends object>(values: T): T =>
   Object.fromEntries(
@@ -261,6 +262,7 @@ export const browserSourceUpsert = (
   input: {
     readonly enabled: boolean;
     readonly error?: string | null;
+    readonly isDeleted?: SqliteBoolean;
     readonly lastIngestAt?: DateIso | null;
     readonly path?: string | null;
     readonly sourceKey: string;
@@ -273,11 +275,24 @@ export const browserSourceUpsert = (
   values: stripUndefined({
     enabled: input.enabled ? 1 : 0,
     error: optText(Text200, input.error),
+    isDeleted: input.isDeleted,
     lastIngestAt: input.lastIngestAt,
     path: optText(Path1000, input.path),
     sourceKey: Text200.orThrow(input.sourceKey),
     status: optText(Text20, input.status),
   }),
+});
+
+/** Soft-delete a local _browserSource row via Evolu's isDeleted tombstone. */
+export const browserSourceDelete = (
+  id: SourceId
+): UpdateWrite<"_browserSource"> => ({
+  id,
+  kind: "update",
+  table: "_browserSource",
+  values: {
+    isDeleted: 1 as SqliteBoolean,
+  },
 });
 
 /** Insert-or-update of the single local _uiPref row. */

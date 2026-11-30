@@ -153,3 +153,7 @@ export const sourceViewOf = (row: {
   path: row.path ?? "",
   status: row.status ?? "",
 });
+
+/** Extracts the browserClientId stored on a source row (`path`, fallback `id`). */
+export const sourceClientIdOf = (view: SourceView): string =>
+  view.path === "" ? (view.id.split(":")[1] ?? "") : view.path;

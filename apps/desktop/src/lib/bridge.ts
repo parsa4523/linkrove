@@ -3,6 +3,7 @@
 // returned so the renderer still boots cleanly.
 import { EXTENSION_WS_PORT, RELAY_PORT } from "@bookmark/extension-protocol";
 import type {
+  Browser,
   PageMetadata,
   SensorBatchAckMessage,
   SensorBatchMessage,
@@ -20,7 +21,14 @@ export interface BridgeConfig {
   relayPort: number;
 }
 
+export interface ConnectedExtension {
+  readonly browser: Browser;
+  readonly browserClientId: string;
+  readonly profileAlias: string;
+}
+
 export interface ExtensionStatus {
+  clients: readonly ConnectedExtension[];
   connected: number;
 }
 
@@ -44,6 +52,7 @@ export interface BookmarkBridge {
   captureImage: (remoteUrl: string) => Promise<string | null>;
   fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   getConfig: () => Promise<BridgeConfig>;
+  getExtensionStatus: () => Promise<ExtensionStatus>;
   markIngestReady: () => Promise<void>;
   onExtensionStatus: (
     handler: (status: ExtensionStatus) => void
@@ -69,6 +78,7 @@ const devStub: BookmarkBridge = {
       relayEnabled: false,
       relayPort: RELAY_PORT,
     }),
+  getExtensionStatus: () => Promise.resolve({ clients: [], connected: 0 }),
   markIngestReady: () => Promise.resolve(),
   onExtensionStatus: () => noop,
   onSensorBatch: () => noop,
@@ -83,6 +93,7 @@ const BRIDGE_METHODS = [
   "captureImage",
   "fetchPageMetadata",
   "getConfig",
+  "getExtensionStatus",
   "markIngestReady",
   "onExtensionStatus",
   "onSensorBatch",

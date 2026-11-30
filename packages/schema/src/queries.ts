@@ -320,11 +320,20 @@ export const prefs = {
 export const sources = {
   byId: (sourceId: SourceId) =>
     createQuery((db) =>
-      db.selectFrom("_browserSource").selectAll().where("id", "=", sourceId)
+      db
+        .selectFrom("_browserSource")
+        .selectAll()
+        .where("id", "=", sourceId)
+        .where("isDeleted", "is not", sqliteTrue)
     ),
 
   status: () =>
-    createQuery((db) => db.selectFrom("_browserSource").selectAll()),
+    createQuery((db) =>
+      db
+        .selectFrom("_browserSource")
+        .selectAll()
+        .where("isDeleted", "is not", sqliteTrue)
+    ),
 };
 
 export const tags = {

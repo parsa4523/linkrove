@@ -105,7 +105,12 @@ export default function App() {
     new Set()
   );
   useTheme();
-  const { deviceName } = useIngestBridge(evolu);
+  const { deviceName, extensionStatus } = useIngestBridge(evolu);
+  const connectedClientIds = useMemo(
+    () =>
+      new Set(extensionStatus.clients.map((client) => client.browserClientId)),
+    [extensionStatus.clients]
+  );
 
   const prefs = prefsOf(prefsRow);
   const tagIndex = useMemo(
@@ -478,6 +483,7 @@ export default function App() {
             activeTagId={activeTagId}
             activeView={libraryView}
             collections={collections}
+            connectedClientIds={connectedClientIds}
             counts={counts}
             deviceName={deviceName}
             onCreateCollection={createCollection}
@@ -536,9 +542,10 @@ export default function App() {
                   onSelectCrumb={selectCollection}
                   onSortMode={setSortMode}
                   onViewMode={setViewMode}
-                  pairedBrowsers={
+                  pairedBrowsers={Math.max(
+                    extensionStatus.connected,
                     sourceRows.filter((row) => row.enabled === 1).length
-                  }
+                  )}
                   rowsCount={rows.length}
                   showOnboarding={showOnboarding}
                   showStrip={showStrip}
@@ -556,6 +563,7 @@ export default function App() {
                 />
               ) : (
                 <SettingsView
+                  extensionStatus={extensionStatus}
                   onBack={() => {
                     setMainView("bookmarks");
                   }}

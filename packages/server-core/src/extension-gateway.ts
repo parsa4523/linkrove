@@ -110,19 +110,20 @@ export interface GatewaySocketLike {
   readonly send: (data: string) => unknown;
 }
 
+export interface GatewayConnectionInfo {
+  readonly browser: Browser;
+  readonly browserClientId: string;
+  readonly profileAlias: string;
+}
+
 export interface GatewayStatus {
+  readonly clients: readonly GatewayConnectionInfo[];
   readonly connected: number;
 }
 
 export interface GatewayBridge {
   readonly onExtensionStatus?: (status: GatewayStatus) => void;
   readonly onSensorBatch?: (batch: SensorBatchMessage) => void;
-}
-
-export interface GatewayConnectionInfo {
-  readonly browser: Browser;
-  readonly browserClientId: string;
-  readonly profileAlias: string;
 }
 
 interface ConnectionEntry {
@@ -148,6 +149,7 @@ export interface GatewayCore {
   readonly sendSensorBatchAck: (ack: SensorBatchAckMessage) => void;
   readonly setBridge: (bridge: GatewayBridge) => void;
   readonly setOwnerId: (ownerId: string | null) => void;
+  readonly status: () => GatewayStatus;
   readonly stop: () => void;
 }
 
@@ -170,8 +172,27 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     args.trace?.(message);
   };
 
+  const connections = (): GatewayConnectionInfo[] => {
+    const infos: GatewayConnectionInfo[] = [];
+    for (const [browserClientId, entry] of byClientId) {
+      if (entry.browser !== null && entry.profileAlias !== null) {
+        infos.push({
+          browser: entry.browser,
+          browserClientId,
+          profileAlias: entry.profileAlias,
+        });
+      }
+    }
+    return infos;
+  };
+
+  const currentStatus = (): GatewayStatus => {
+    const clients = connections();
+    return { clients, connected: clients.length };
+  };
+
   const statusChanged = (): void => {
-    bridge.onExtensionStatus?.({ connected: byClientId.size });
+    bridge.onExtensionStatus?.(currentStatus());
   };
 
   const send = (entry: ConnectionEntry, message: WireMessage): void => {
@@ -330,19 +351,7 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
       });
     },
     connectedCount: () => byClientId.size,
-    connections: () => {
-      const infos: GatewayConnectionInfo[] = [];
-      for (const [browserClientId, entry] of byClientId) {
-        if (entry.browser !== null && entry.profileAlias !== null) {
-          infos.push({
-            browser: entry.browser,
-            browserClientId,
-            profileAlias: entry.profileAlias,
-          });
-        }
-      }
-      return infos;
-    },
+    connections,
     markRendererReady: () => {
       rendererReady = true;
       statusChanged();
@@ -367,6 +376,7 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
         sendHello(entry, browserClientId);
       }
     },
+    status: currentStatus,
     stop: () => {
       for (const entry of sockets.values()) {
         entry.socket.close();
@@ -392,6 +402,7 @@ export interface ExtensionGatewayService {
   readonly setOwnerId: (ownerId: string | null) => Effect.Effect<void>;
   readonly setRendererBridge: (bridge: GatewayBridge) => void;
   readonly start: () => Effect.Effect<void, GatewayError>;
+  readonly status: () => GatewayStatus;
   readonly stop: () => Effect.Effect<void>;
 }
 
@@ -484,6 +495,7 @@ export const ExtensionGatewayLive: Layer.Layer<
             connected: core.connectedCount(),
           });
         }),
+      status: () => core.status(),
       stop: () =>
         Effect.sync(() => {
           core.stop();

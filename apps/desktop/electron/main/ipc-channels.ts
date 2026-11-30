@@ -7,6 +7,7 @@ export const IPC_CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
   fetchPageMetadata: "bookmark:fetchPageMetadata",
   getConfig: "bookmark:getConfig",
+  getExtensionStatus: "bookmark:getExtensionStatus",
   markIngestReady: "bookmark:markIngestReady",
   registerEvoluOwnerId: "bookmark:registerEvoluOwnerId",
   resolveCover: "bookmark:resolveCover",
