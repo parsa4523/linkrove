@@ -1,5 +1,5 @@
-// Sheet footer — Archive / Copy link / Open (edit) or Cancel / Add (add mode),
-// per the approved sheet frames. Buttons mirror the Doop Button component.
+// Sheet footer — Archive / Copy link / Open (edit) or Cancel / Save & add
+// another / Add bookmark (add mode), per the approved sheet frames.
 import { Archive, Link } from "lucide-react";
 
 import { Button } from "../../../ui/button";
@@ -12,6 +12,7 @@ interface SheetFooterProps {
   readonly isEdit: boolean;
   readonly node: NodeRow | null;
   readonly onAdd: () => void;
+  readonly onAddAnother?: () => void;
   readonly onArchive: () => void;
   readonly onClose: () => void;
   readonly onCopy: () => void;
@@ -24,6 +25,7 @@ export const SheetFooter = ({
   isEdit,
   node,
   onAdd,
+  onAddAnother,
   onArchive,
   onClose,
   onCopy,
@@ -61,6 +63,16 @@ export const SheetFooter = ({
         Cancel
       </Button>
       <span aria-hidden className="ml-auto" />
+      {onAddAnother === undefined ? null : (
+        <Button
+          disabled={!canAdd}
+          onClick={onAddAnother}
+          size="md"
+          variant="soft"
+        >
+          Add &amp; another
+        </Button>
+      )}
       <Button disabled={!canAdd} onClick={onAdd} size="md" variant="accent">
         Add bookmark
       </Button>

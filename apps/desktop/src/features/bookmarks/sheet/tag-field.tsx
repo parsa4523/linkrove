@@ -1,13 +1,15 @@
-// Tags field of the bookmark sheet — active chips (click = untag), the dashed
-// add chip opening an inline input, and the error line. Commits flow through
-// sheet/commits.ts helpers.
-import { useRef, useState } from "react";
+// Tags field of the bookmark sheet — active chips with explicit remove button,
+// auto-focused inline input with existing-tag autocomplete suggestions, and
+// error line. Commits flow through sheet/commits.ts helpers.
+import { useMemo, useRef, useState } from "react";
 
 import { TagChip } from "../../../ui/tag-chip";
 
 interface TagFieldProps {
+  readonly availableTags?: readonly string[];
   readonly error: string | null;
-  readonly onAddByName: (rawName: string) => void;
+  readonly onAddByName: (rawName: string) => boolean;
+  readonly onClearError?: () => void;
   readonly onRemove: (label: string) => void;
   readonly tags: readonly {
     readonly label: string;
@@ -15,9 +17,13 @@ interface TagFieldProps {
   }[];
 }
 
+const MAX_SUGGESTIONS = 6;
+
 export const TagField = ({
+  availableTags = [],
   error,
   onAddByName,
+  onClearError,
   onRemove,
   tags,
 }: TagFieldProps) => {
@@ -26,32 +32,66 @@ export const TagField = ({
   // Enter and the blur that follows it can both reach closeInput before the
   // state update unmounts the input; submit once per draft.
   const submittedRef = useRef(false);
+
+  const suggestions = useMemo(() => {
+    const activeSet = new Set(tags.map((tag) => tag.label.toLowerCase()));
+    const query = draft.trim().toLowerCase();
+    return availableTags
+      .filter((name) => {
+        const lowered = name.toLowerCase();
+        if (activeSet.has(lowered)) {
+          return false;
+        }
+        return query === "" || lowered.includes(query);
+      })
+      .slice(0, MAX_SUGGESTIONS);
+  }, [availableTags, draft, tags]);
+
+  const submitTag = (raw: string, keepOpen: boolean): void => {
+    const ok = onAddByName(raw);
+    if (!ok) {
+      submittedRef.current = false;
+      return;
+    }
+    setDraft("");
+    if (!keepOpen) {
+      setInputOpen(false);
+    }
+  };
+
   const closeInput = (): void => {
     if (submittedRef.current) {
       setInputOpen(false);
       return;
     }
     submittedRef.current = true;
-    onAddByName(draft);
-    setInputOpen(false);
-    setDraft("");
+    submitTag(draft, false);
   };
+
   const openInput = (): void => {
     submittedRef.current = false;
+    onClearError?.();
     setInputOpen(true);
   };
 
   const input = inputOpen ? (
     <input
       aria-label="New tag name"
+      autoFocus
       className="tfield w-[140px] rounded-full"
       onBlur={closeInput}
       onChange={(event) => {
         setDraft(event.target.value);
+        if (error !== null) {
+          onClearError?.();
+        }
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
-          closeInput();
+          event.preventDefault();
+          event.stopPropagation();
+          submittedRef.current = true;
+          submitTag(draft, false);
         }
         if (event.key === "Escape") {
           // Consume Escape so the sheet shell doesn't close too: sheet-shell
@@ -61,6 +101,7 @@ export const TagField = ({
           event.stopPropagation();
           setInputOpen(false);
           setDraft("");
+          onClearError?.();
         }
       }}
       placeholder="New tag"
@@ -71,34 +112,58 @@ export const TagField = ({
   );
 
   return (
-    <>
-      {tags.map((tag) => (
-        <button
-          aria-label={`Remove tag ${tag.label}`}
-          className="tc app-no-drag group"
-          data-variant="active"
-          key={tag.tagId ?? tag.label}
-          onClick={() => {
-            onRemove(tag.label);
-          }}
-          type="button"
-        >
-          <span aria-hidden className="tc-dot" />
-          <span>{tag.label}</span>
-          <span
-            aria-hidden
-            className="ml-0.5 text-current opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100"
+    <div className="flex w-full flex-col gap-2">
+      <div className="flex flex-wrap gap-2">
+        {tags.map((tag) => (
+          <button
+            aria-label={`Remove tag ${tag.label}`}
+            className="tc app-no-drag group"
+            data-variant="active"
+            key={tag.tagId ?? tag.label.toLowerCase()}
+            onClick={() => {
+              onRemove(tag.label);
+            }}
+            type="button"
           >
-            ×
-          </span>
-        </button>
-      ))}
-      {input}
+            <span aria-hidden className="tc-dot" />
+            <span>{tag.label}</span>
+            <span
+              aria-hidden
+              className="ml-0.5 text-current opacity-65 transition-opacity group-hover:opacity-100"
+            >
+              ×
+            </span>
+          </button>
+        ))}
+        {input}
+      </div>
+      {inputOpen && suggestions.length > 0 ? (
+        <div
+          aria-label="Tag suggestions"
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <span className="text-ink-3 text-[11px]">Existing:</span>
+          {suggestions.map((name) => (
+            <button
+              className="border-line bg-sunk text-ink-2 hover:border-accent hover:text-ink rounded-full border border-dashed px-2 py-0.5 text-[11px] transition-colors"
+              key={name}
+              onMouseDown={(event) => {
+                // Prevent input blur from closing before the click commits.
+                event.preventDefault();
+                submitTag(name, true);
+              }}
+              type="button"
+            >
+              + {name}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {error === null ? null : (
         <p className="text-danger text-xs" role="alert">
           {error}
         </p>
       )}
-    </>
+    </div>
   );
 };

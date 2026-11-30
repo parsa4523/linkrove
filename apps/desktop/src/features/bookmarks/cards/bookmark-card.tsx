@@ -22,6 +22,7 @@ export type { CardRow } from "./save-card";
 interface BookmarkCardProps {
   readonly collectionName: string;
   readonly onEdit?: (nodeId: string) => void;
+  readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
@@ -66,6 +67,7 @@ const slotClassNameOf = (
 export const BookmarkCard = ({
   collectionName,
   onEdit,
+  onPermanentDelete,
   onRestore,
   onTagClick,
   onToggleFavorite,
@@ -124,6 +126,7 @@ export const BookmarkCard = ({
       <CardFace
         collectionName={collectionName}
         onEdit={onEdit}
+        onPermanentDelete={onPermanentDelete}
         onRestore={onRestore}
         onTagClick={onTagClick}
         onToggleFavorite={onToggleFavorite}

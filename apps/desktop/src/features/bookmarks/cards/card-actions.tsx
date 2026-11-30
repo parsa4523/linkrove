@@ -1,7 +1,7 @@
 // CardActions: the hover-revealed circular blur actions (favorite / edit /
-// trash) plus the selection check when a selection exists. Selected cards
-// show the check even without hover.
-import { Check, Pencil, Star, Trash } from "lucide-react";
+// archive) plus the selection check when a selection exists. Archived cards
+// expose Restore + Permanent Delete.
+import { Archive, Check, Pencil, Star, Trash2 } from "lucide-react";
 
 /** Circular blur action button (hover-revealed). */
 export const ACTION_CLASS =
@@ -10,6 +10,7 @@ export const ACTION_CLASS =
 interface CardActionsProps {
   readonly favorited: boolean;
   readonly onEdit?: (nodeId: string) => void;
+  readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
   readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
@@ -23,6 +24,7 @@ interface CardActionsProps {
 export const CardActions = ({
   favorited,
   onEdit,
+  onPermanentDelete,
   onRestore,
   onToggleFavorite,
   onToggleSelect,
@@ -34,7 +36,7 @@ export const CardActions = ({
 }: CardActionsProps) => {
   if (trashed) {
     return (
-      <div className="absolute top-3 right-3 z-10">
+      <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
         <button
           className="app-no-drag rounded-full bg-black/45 px-3 py-1 text-[11px] font-medium text-white backdrop-blur-md hover:bg-[var(--color-fresh)]"
           onClick={() => {
@@ -44,6 +46,18 @@ export const CardActions = ({
         >
           Restore
         </button>
+        {onPermanentDelete === undefined ? null : (
+          <button
+            aria-label="Delete bookmark permanently"
+            className="app-no-drag flex size-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-[var(--color-danger)]"
+            onClick={() => {
+              onPermanentDelete(rowId);
+            }}
+            type="button"
+          >
+            <Trash2 className="size-3.5" strokeWidth={1.7} />
+          </button>
+        )}
       </div>
     );
   }
@@ -96,14 +110,14 @@ export const CardActions = ({
         </button>
       )}
       <button
-        aria-label="Trash bookmark"
+        aria-label="Archive bookmark"
         className={`${ACTION_CLASS} hover:bg-[var(--color-danger)]/80`}
         onClick={() => {
           onTrash(rowId);
         }}
         type="button"
       >
-        <Trash className="size-3.5" strokeWidth={1.6} />
+        <Archive className="size-3.5" strokeWidth={1.6} />
       </button>
     </div>
   );

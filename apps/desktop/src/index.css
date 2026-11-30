@@ -595,6 +595,13 @@ html.vibrancy main {
   height: 20px;
   opacity: 0.85;
 }
+.umedia-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: var(--color-sunk);
+}
 .upv[data-variant="loading"] .umedia::after {
   content: "";
   position: absolute;

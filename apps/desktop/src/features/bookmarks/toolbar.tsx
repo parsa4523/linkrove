@@ -1,4 +1,4 @@
-import { ChevronRight, LayoutGrid, Menu, Plus } from "lucide-react";
+import { ChevronRight, LayoutGrid, Menu, Plus, Trash2 } from "lucide-react";
 // Toolbar: the panel header — breadcrumb path into the collection tree,
 // count pill, active-tag chip, type-to-filter input, sort menu (Base UI),
 // grid/list segmented control and the New button.
@@ -22,6 +22,7 @@ interface ToolbarProps {
   readonly filterTerm: string;
   readonly onClearTag?: () => void;
   readonly onCreate: () => void;
+  readonly onEmptyArchive?: () => void;
   readonly onFilterTerm: (term: string) => void;
   readonly onSortMode: (mode: SortMode) => void;
   readonly onSelectCrumb: (collectionId: string | null) => void;
@@ -50,6 +51,7 @@ export const Toolbar = ({
   filterTerm,
   onClearTag,
   onCreate,
+  onEmptyArchive,
   onFilterTerm,
   onSortMode,
   onSelectCrumb,
@@ -199,6 +201,18 @@ export const Toolbar = ({
           </span>
         </button>
       </div>
+      {onEmptyArchive === undefined ? null : (
+        <Button
+          className="app-no-drag"
+          icon={<Trash2 className="size-3.5" />}
+          onClick={onEmptyArchive}
+          shape="pill"
+          size="md"
+          variant="soft"
+        >
+          Empty archive
+        </Button>
+      )}
       <Button
         className="shadow-card h-9"
         icon={<Plus className="size-3.5" />}

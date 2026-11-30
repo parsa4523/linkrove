@@ -42,7 +42,7 @@ interface KeyRule {
 }
 
 const layerClosed = (): boolean =>
-  document.querySelector(".bshell, .palette") === null;
+  document.querySelector('.bshell, .palette, [role="alertdialog"]') === null;
 
 const rules: readonly KeyRule[] = [
   { key: "k", needsCommand: true, run: (s) => s.onOpenPalette() },

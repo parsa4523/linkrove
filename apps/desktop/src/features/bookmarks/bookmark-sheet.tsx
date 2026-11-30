@@ -1,52 +1,44 @@
 import type { PageMetadata } from "@bookmark/extension-protocol";
-// Bookmark side-sheet — the one-sheet rule's single surface (Doop frames
-// x7dlFZAzdj / 3FAa_seBZr). Layout shell over sheet/* helpers: commit logic
-// lives in sheet/commits.ts; the collection/tag fields and footer are their
-// own components. Replaces the add/edit/move-to/tag-picker dialogs.
+// Bookmark side-sheet — the one-sheet rule's single surface. Layout shell over
+// sheet/* helpers: state & commit logic live in use-sheet-state.ts / commits.ts.
 import {
   bookmarks as bookmarkQueries,
   collections as collectionQueries,
-  tags as tagQueries,
 } from "@bookmark/schema/queries";
+import { Star } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 
-import { useEvolu, useQuery } from "../../evolu/store";
+import { useQuery } from "../../evolu/store";
 import { asNodeId } from "../../lib/library";
+import { detectSite } from "../../lib/site-detect";
 import { AspectRatioPicker } from "../../ui/aspect-ratio";
+import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { FieldRow } from "../../ui/field-row";
 import { SCRIM_FADE } from "../../ui/motion";
 import { SheetShell } from "../../ui/sheet-shell";
 import { UrlPreview } from "../../ui/url-preview";
-import { usePageMetadata } from "./cards/use-page-metadata";
+import { Favicon } from "./cards/favicon";
 import { buildCollectionTree } from "./collection-model";
 import { CollectionField } from "./sheet/collection-field";
-import {
-  addTagByName,
-  autoTitleTarget,
-  commitAdd,
-  commitAspect,
-  commitField,
-  displayTagsOf,
-  displayUrlOf,
-  excludedOf,
-  isValidUrl,
-  toggleTag,
-} from "./sheet/commits";
-import type { NodeRow, TreeRow } from "./sheet/commits";
+import { displayUrlOf } from "./sheet/commits";
+import type { DuplicateCandidateRow, NodeRow, TreeRow } from "./sheet/commits";
+import { SheetBanners } from "./sheet/sheet-banners";
 import { SheetFields, SheetMeta } from "./sheet/sheet-fields";
 import { SheetFooter } from "./sheet/sheet-footer";
 import { TagField } from "./sheet/tag-field";
+import { useSheetState } from "./sheet/use-sheet-state";
 
 export type SheetRequest = { mode: "add" } | { mode: "edit"; nodeId: string };
 
-/** Narrows a bookmark query row to the sheet's edit shape. */
 const sheetNodeOf = (
   row:
     | {
         readonly aspect: string | null;
         readonly createdAt: string | null;
+        readonly description: string | null;
+        readonly favoritedAt: string | null;
         readonly id: string;
         readonly parentId: string | null;
         readonly title: string | null;
@@ -60,6 +52,8 @@ const sheetNodeOf = (
   return {
     aspect: row.aspect,
     createdAt: row.createdAt,
+    description: row.description,
+    favoritedAt: row.favoritedAt,
     id: row.id,
     parentId: row.parentId,
     title: row.title ?? "",
@@ -67,145 +61,169 @@ const sheetNodeOf = (
   };
 };
 
-const mediaOf = (metadata: PageMetadata | null): ReactNode => {
+const mediaOf = (
+  metadata: PageMetadata | null,
+  coverRef: string | null
+): ReactNode => {
   const image =
     typeof metadata?.image === "string" && metadata.image !== ""
       ? metadata.image
-      : null;
-  if (image === null) {
-    return null;
-  }
-  return <img alt="Page preview" src={image} />;
+      : coverRef;
+  return image === null ? null : <img alt="Page preview" src={image} />;
 };
 
-const previewUrlOf = (url: string): string => {
-  if (url === "") {
-    return "No URL yet";
+const previewUrlOf = (effectiveUrl: string | null, rawUrl: string): string => {
+  if (effectiveUrl !== null) {
+    return displayUrlOf(effectiveUrl);
   }
-  return displayUrlOf(url);
+  const trimmed = rawUrl.trim();
+  return trimmed === "" ? "No URL yet" : displayUrlOf(trimmed);
 };
 
-const isFetching = (
-  isEdit: boolean,
-  focused: boolean,
-  metadata: PageMetadata | null
-): boolean => !isEdit && focused && metadata === null;
+const SheetFavoriteButton = ({
+  favorited,
+  onToggle,
+}: {
+  readonly favorited: boolean;
+  readonly onToggle: () => void;
+}) => (
+  <button
+    aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
+    aria-pressed={favorited}
+    className={`bicon ${favorited ? "text-[var(--color-warn)]" : ""}`}
+    onClick={onToggle}
+    title={favorited ? "Favorited" : "Add to favorites"}
+    type="button"
+  >
+    <Star
+      className="size-4"
+      fill={favorited ? "currentColor" : "none"}
+      strokeWidth={1.8}
+    />
+  </button>
+);
+
+const SheetPreviewBlock = ({
+  coverRef,
+  effectiveUrl,
+  loading,
+  metadata,
+  title,
+  url,
+}: {
+  readonly coverRef: string | null;
+  readonly effectiveUrl: string | null;
+  readonly loading: boolean;
+  readonly metadata: PageMetadata | null;
+  readonly title: string;
+  readonly url: string;
+}) => {
+  const site = detectSite(effectiveUrl ?? "");
+  return (
+    <UrlPreview
+      description={metadata?.description ?? null}
+      emptyLabel={
+        effectiveUrl === null
+          ? "Paste or enter a URL to preview"
+          : "No preview captured"
+      }
+      favicon={
+        effectiveUrl === null ? undefined : (
+          <Favicon
+            host={site.domain}
+            logoUrl={metadata?.logo ?? null}
+            pageUrl={effectiveUrl}
+            title={title}
+          />
+        )
+      }
+      loading={loading}
+      media={mediaOf(metadata, coverRef)}
+      siteName={site.brand ?? (site.domain || null)}
+      title={metadata?.title ?? null}
+      url={previewUrlOf(effectiveUrl, url)}
+    />
+  );
+};
 
 interface BookmarkSheetProps {
   readonly currentCollectionId: string | null;
+  readonly onAdded?: (nodeId: string) => void;
   readonly onClose: () => void;
   readonly onCommitEdit: (args: {
+    description?: string | null;
     nodeId: string;
     title: string;
     url: string | null;
   }) => void;
+  readonly onCreateCollection?: (
+    parentId: string | null,
+    title: string
+  ) => string;
   readonly onMove: (nodeId: string, collectionId: string | null) => void;
+  readonly onOpenExisting?: (nodeId: string) => void;
+  readonly onRestore?: (nodeId: string, force?: boolean) => void;
+  readonly onToggleFavorite?: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly request: SheetRequest | null;
 }
 
 interface SheetBodyProps {
+  readonly allBookmarkRows: readonly DuplicateCandidateRow[];
   readonly collections: ReturnType<typeof buildCollectionTree>;
   readonly currentCollectionId: string | null;
   readonly node: NodeRow | null;
+  readonly onAdded?: (nodeId: string) => void;
   readonly onClose: () => void;
   readonly onCommitEdit: (args: {
+    description?: string | null;
     nodeId: string;
     title: string;
     url: string | null;
   }) => void;
+  readonly onCreateCollection?: (
+    parentId: string | null,
+    title: string
+  ) => string;
   readonly onMove: (nodeId: string, collectionId: string | null) => void;
+  readonly onOpenExisting?: (nodeId: string) => void;
+  readonly onRestore?: (nodeId: string, force?: boolean) => void;
+  readonly onToggleFavorite?: (nodeId: string, next: boolean) => void;
   readonly onTrash: (nodeId: string) => void;
   readonly request: SheetRequest;
   readonly treeRows: readonly TreeRow[];
 }
 
 export const SheetBody = ({
+  allBookmarkRows,
   collections,
   currentCollectionId,
   node,
+  onAdded,
   onClose,
   onCommitEdit,
+  onCreateCollection,
   onMove,
+  onOpenExisting,
+  onRestore,
+  onToggleFavorite,
   onTrash,
   request,
   treeRows,
 }: SheetBodyProps) => {
-  const evolu = useEvolu();
-  const isEdit = request.mode === "edit";
-  const [collectionId, setCollectionId] = useState<string | null>(
-    node?.parentId ?? currentCollectionId
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [pendingTags, setPendingTags] = useState<string[]>([]);
-  const [title, setTitle] = useState(node?.title ?? "");
-  const [url, setUrl] = useState(node?.url ?? "");
-  const [autoTitle, setAutoTitle] = useState(false);
-  const [urlFocused, setUrlFocused] = useState(false);
-  // "Copy link" flips to "Copied" briefly so the action isn't silent.
-  const [copied, setCopied] = useState(false);
-  const copiedTimerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (copiedTimerRef.current !== null) {
-        window.clearTimeout(copiedTimerRef.current);
-      }
-    },
-    []
-  );
-
-  const allNames = useQuery(tagQueries.allNames());
-  const nodeTagRows = useQuery(tagQueries.forNode(asNodeId(node?.id ?? "")));
-
-  const effectiveUrl = isValidUrl(url) ? url : null;
-  const metadata = usePageMetadata(effectiveUrl);
-  const fetchedTitle = metadata?.title ?? null;
-  useEffect(() => {
-    const target = autoTitleTarget({
-      auto: autoTitle,
-      current: title,
-      fetched: fetchedTitle,
-      isEdit,
-    });
-    if (target === null) {
-      return;
-    }
-    setAutoTitle(true);
-    setTitle(target);
-  }, [autoTitle, fetchedTitle, isEdit, title]);
-
-  const excluded = excludedOf(isEdit, node?.id ?? null, treeRows);
-  const displayTags = displayTagsOf({
-    edit: isEdit,
-    nodeTagRows,
-    pendingTags,
+  const s = useSheetState({
+    allBookmarkRows,
+    currentCollectionId,
+    mode: request.mode,
+    node,
+    onAdded,
+    onClose,
+    onCommitEdit,
+    onCreateCollection,
+    onMove,
+    onToggleFavorite,
+    treeRows,
   });
-
-  const commitFieldHere = (): void => {
-    commitField({ node, onCommit: onCommitEdit, title, url });
-  };
-  const handleAddTag = (rawName: string): void => {
-    addTagByName({
-      allNames,
-      evolu,
-      mode: request.mode,
-      nodeId: node?.id ?? null,
-      nodeTagRows,
-      onError: setError,
-      onPendingAdd: (name) => {
-        setPendingTags((previous) =>
-          previous.includes(name) ? previous : [...previous, name]
-        );
-      },
-      onReset: () => {
-        setError(null);
-      },
-      onToggle: (tagId) => {
-        toggleTag(evolu, nodeTagRows, node?.id ?? "", tagId);
-      },
-      rawName,
-    });
-  };
 
   return (
     <>
@@ -215,140 +233,155 @@ export const SheetBody = ({
         className="app-no-drag fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]"
         exit={{ opacity: 0 }}
         initial={{ opacity: 0 }}
-        onClick={onClose}
+        onClick={s.requestClose}
         transition={SCRIM_FADE}
       />
       <SheetShell
         footer={
           <SheetFooter
-            canAdd={title.trim() !== "" && isValidUrl(url.trim())}
-            isEdit={isEdit}
+            canAdd={s.canAdd}
+            copyLabel={s.copied ? "Copied" : undefined}
+            isEdit={s.isEdit}
             node={node}
-            onAdd={() => {
-              commitAdd({
-                allNames,
-                collectionId,
-                evolu,
-                onClose,
-                pendingTags,
-                title,
-                url,
-              });
+            onAdd={s.submitSingle}
+            onAddAnother={() => {
+              s.submitAdd(true);
             }}
             onArchive={() => {
               if (node !== null) {
                 onTrash(node.id);
-                onClose();
               }
             }}
-            onClose={onClose}
-            copyLabel={copied ? "Copied" : undefined}
-            onCopy={() => {
-              void navigator.clipboard.writeText(url.trim());
-              setCopied(true);
-              if (copiedTimerRef.current !== null) {
-                window.clearTimeout(copiedTimerRef.current);
-              }
-              copiedTimerRef.current = window.setTimeout(() => {
-                setCopied(false);
-              }, 1500);
-            }}
-            onOpen={() => {
-              const target = url.trim();
-              if (isValidUrl(target)) {
-                window.open(target, "_blank", "noopener,noreferrer");
-              }
-            }}
+            onClose={s.requestClose}
+            onCopy={s.handleCopy}
+            onOpen={s.handleOpen}
           />
         }
-        onClose={onClose}
-        title={isEdit ? "Edit bookmark" : "Add bookmark"}
+        headerActions={
+          <SheetFavoriteButton
+            favorited={s.isFavorited}
+            onToggle={s.handleToggleFavorite}
+          />
+        }
+        onClose={s.requestClose}
+        title={s.isEdit ? "Edit bookmark" : "Add bookmark"}
       >
-        <UrlPreview
-          loading={isFetching(isEdit, urlFocused, metadata)}
-          media={mediaOf(metadata)}
-          url={previewUrlOf(url)}
+        <SheetBanners
+          clipboardOffer={s.clipboardOffer}
+          duplicateMatch={s.duplicateMatch}
+          onDismissClipboard={() => {
+            s.setClipboardDismissed(true);
+          }}
+          onOpenExisting={onOpenExisting}
+          onPasteClipboard={(nextUrl) => {
+            s.setUrl(nextUrl);
+            s.setSavedAnotherBanner(false);
+          }}
+          onRestore={onRestore}
+          savedAnother={s.savedAnother}
+          showClipboardOffer={s.showClipboardOffer}
+          treeRows={treeRows}
+        />
+
+        <SheetPreviewBlock
+          coverRef={s.coverRef}
+          effectiveUrl={s.effectiveUrl}
+          loading={s.metadataLoading}
+          metadata={s.metadata}
+          title={s.title}
+          url={s.url}
         />
 
         <SheetFields
-          autoTitle={autoTitle}
-          fetchedTitle={fetchedTitle}
-          isEdit={isEdit}
-          onTitleChange={(value) => {
-            setTitle(value);
-            setAutoTitle(false);
+          autoDescription={s.autoDescription}
+          autoTitle={s.autoTitle}
+          description={s.description}
+          fetchedTitle={s.metadata?.title ?? null}
+          isEdit={s.isEdit}
+          metadataLoading={s.metadataLoading}
+          onDescriptionChange={(value) => {
+            s.setDescription(value);
+            s.setAutoDescription(false);
           }}
-          onTitleCommit={commitFieldHere}
-          onUrlChange={setUrl}
-          onUrlCommit={commitFieldHere}
-          onUrlFocus={setUrlFocused}
-          title={title}
-          url={url}
-          urlInvalid={url.trim() !== "" && !isValidUrl(url.trim())}
+          onDescriptionCommit={s.commitFieldHere}
+          onSubmitAdd={s.submitSingle}
+          onTitleChange={(value) => {
+            s.setTitle(value);
+            s.setAutoTitle(false);
+          }}
+          onTitleCommit={s.commitFieldHere}
+          onUrlBlur={s.handleUrlBlur}
+          onUrlChange={(value) => {
+            s.setUrl(value);
+            s.setSavedAnotherBanner(false);
+            if (value.trim() === "") {
+              s.setUrlTouched(false);
+            }
+          }}
+          onUrlFocus={() => {
+            // Focus no longer drives preview shimmer; metadataLoading does.
+          }}
+          showSchemeHint={s.showSchemeHint}
+          title={s.title}
+          url={s.url}
+          urlInvalid={s.urlInvalid}
         />
         <FieldRow label="Collection">
           <CollectionField
             collections={collections}
-            collectionId={collectionId}
-            excluded={excluded}
+            collectionId={s.collectionId}
+            excluded={s.excluded}
+            onCreateCollection={s.handleCreateCollection}
+            onPick={s.handlePickCollection}
             treeRows={treeRows}
-            onPick={(picked) => {
-              if (isEdit && node !== null) {
-                onMove(node.id, picked);
-              }
-              setCollectionId(picked);
-            }}
           />
         </FieldRow>
         <FieldRow label="Tags">
           <TagField
-            error={error}
-            onAddByName={handleAddTag}
-            onRemove={(label) => {
-              if (isEdit) {
-                const match = nodeTagRows.find(
-                  (row) => row.name === label && row.removedAt === null
-                );
-                if (match !== undefined) {
-                  toggleTag(
-                    evolu,
-                    nodeTagRows,
-                    node?.id ?? "",
-                    match.tagId ?? ""
-                  );
-                }
-              } else {
-                setPendingTags((previous) =>
-                  previous.filter((name) => name !== label)
-                );
-              }
+            availableTags={s.availableTagNames}
+            error={s.error}
+            onAddByName={s.handleAddTag}
+            onClearError={() => {
+              s.setError(null);
             }}
-            tags={displayTags}
+            onRemove={s.handleRemoveTag}
+            tags={s.displayTags}
           />
         </FieldRow>
-        {isEdit && node !== null ? (
-          <>
-            <FieldRow label="Aspect">
-              <AspectRatioPicker
-                aspect={node.aspect}
-                onPick={(picked) => {
-                  commitAspect(evolu, node.id, picked);
-                }}
-              />
-            </FieldRow>
-            <SheetMeta node={node} />
-          </>
-        ) : null}
+        <FieldRow label="Aspect">
+          <AspectRatioPicker
+            aspect={s.aspectValue}
+            onPick={s.handlePickAspect}
+          />
+        </FieldRow>
+        {s.isEdit && node !== null ? <SheetMeta node={node} /> : null}
       </SheetShell>
+      <ConfirmDialog
+        cancelLabel="Keep editing"
+        confirmLabel="Discard"
+        description="You have unsaved details in this bookmark. Discard them?"
+        onConfirm={() => {
+          onClose();
+        }}
+        onOpenChange={s.setDiscardConfirmOpen}
+        open={s.discardConfirmOpen}
+        title="Discard unsaved bookmark?"
+        variant="danger"
+      />
     </>
   );
 };
 
 export const BookmarkSheet = ({
   currentCollectionId,
+  onAdded,
   onClose,
   onCommitEdit,
+  onCreateCollection,
   onMove,
+  onOpenExisting,
+  onRestore,
+  onToggleFavorite,
   onTrash,
   request,
 }: BookmarkSheetProps) => {
@@ -356,6 +389,11 @@ export const BookmarkSheet = ({
     bookmarkQueries.byId(
       asNodeId(request?.mode === "edit" ? request.nodeId : "")
     )
+  );
+  const allBookmarkRowsRaw = useQuery(bookmarkQueries.allIncludingTrashed());
+  const allBookmarkRows = useMemo(
+    () => allBookmarkRowsRaw.filter((item) => item.isDeleted !== 1),
+    [allBookmarkRowsRaw]
   );
   const collectionRows = useQuery(collectionQueries.tree());
   const treeRows = useMemo(
@@ -369,7 +407,6 @@ export const BookmarkSheet = ({
   );
   const collections = useMemo(() => buildCollectionTree(treeRows), [treeRows]);
 
-  // AnimatePresence persists across close so the sheet's exit slide plays.
   const mounted =
     request !== null &&
     (request.mode === "add" || (request.nodeId !== "" && row !== undefined));
@@ -378,13 +415,19 @@ export const BookmarkSheet = ({
     <AnimatePresence>
       {mounted ? (
         <SheetBody
+          allBookmarkRows={allBookmarkRows}
           collections={collections}
           currentCollectionId={currentCollectionId}
           key={request.mode === "edit" ? request.nodeId : "add"}
           node={request.mode === "edit" ? sheetNodeOf(row) : null}
+          onAdded={onAdded}
           onClose={onClose}
           onCommitEdit={onCommitEdit}
+          onCreateCollection={onCreateCollection}
           onMove={onMove}
+          onOpenExisting={onOpenExisting}
+          onRestore={onRestore}
+          onToggleFavorite={onToggleFavorite}
           onTrash={onTrash}
           request={request}
           treeRows={treeRows}

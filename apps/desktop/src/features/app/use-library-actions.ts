@@ -1,7 +1,6 @@
 // The library mutation handlers: every write App performs (edit, rename,
-// create, move, trash/restore, favorite, tag rename/delete) plus the push
-// fan-out toward paired extension targets. Pure orchestration over the Evolu
-// binding and the schema's write builders; view state stays in App.
+// create, move, trash/restore, permanent delete, favorite, tag rename/delete)
+// plus the push fan-out toward paired extension targets.
 import { newNodeId } from "@bookmark/schema/ids";
 import {
   bookmarkPatch,
@@ -11,6 +10,7 @@ import {
   nowIso,
   tagPatch,
 } from "@bookmark/schema/writes";
+import { sqliteTrue } from "@evolu/common";
 
 import { applyLibraryWrites } from "../../evolu/apply";
 import type { AppEvolu } from "../../evolu/store";
@@ -49,50 +49,63 @@ export interface LibraryActionsArgs {
 
 export interface LibraryActions {
   readonly commitEdit: (args: {
+    description?: string | null;
     nodeId: string;
     title: string;
     url: string | null;
   }) => void;
-  readonly createCollection: (parentId: string | null, title: string) => void;
+  readonly createCollection: (parentId: string | null, title: string) => string;
   readonly createCollectionThenRename: () => void;
   readonly deleteTag: (tagId: string) => void;
   readonly moveNode: (nodeId: string, collectionId: string | null) => void;
+  readonly permanentDeleteNodes: (nodeIds: readonly string[]) => void;
+  readonly pushToTargets: (nodeIds: readonly string[]) => void;
   readonly renameCollection: (collectionId: string, title: string) => void;
   readonly renameTag: (tagId: string, name: string) => void;
   readonly restoreNode: (nodeId: string, force?: boolean) => void;
   readonly toggleFavorite: (nodeId: string, next: boolean) => void;
-  readonly trashNode: (nodeId: string) => void;
+  readonly trashNode: (
+    nodeId: string,
+    options?: { readonly push?: boolean }
+  ) => readonly string[];
 }
 
 export const useLibraryActions = (args: LibraryActionsArgs): LibraryActions => {
   const { actuatorTargets, allRows, evolu, onAfterCreate, usageRows } = args;
 
   const pushToTargets = (nodeIds: readonly string[]): void => {
+    if (nodeIds.length === 0) {
+      return;
+    }
     for (const target of actuatorTargets) {
       void pushNodes(evolu, target, nodeIds);
     }
   };
 
   const commitEdit = (edit: {
+    description?: string | null;
     nodeId: string;
     title: string;
     url: string | null;
   }): void => {
     applyLibraryWrites(evolu, [
       bookmarkPatch(asNodeId(edit.nodeId), {
+        description: edit.description,
         title: edit.title,
         url: edit.url === null ? undefined : edit.url,
       }),
     ]);
+    pushToTargets([edit.nodeId]);
   };
 
   const renameCollection = (collectionId: string, title: string): void => {
     applyLibraryWrites(evolu, [
       collectionPatch(asNodeId(collectionId), { name: title }),
     ]);
+    pushToTargets([collectionId]);
   };
 
-  const createCollection = (parentId: string | null, title: string): void => {
+  const createCollection = (parentId: string | null, title: string): string => {
     const nodeId = newNodeId();
     applyLibraryWrites(evolu, [
       collectionUpsert(nodeId, {
@@ -102,6 +115,7 @@ export const useLibraryActions = (args: LibraryActionsArgs): LibraryActions => {
       }),
     ]);
     pushToTargets([nodeId]);
+    return nodeId;
   };
 
   // Keyboard/palette creation mints a real row immediately, then hands the id
@@ -145,8 +159,12 @@ export const useLibraryActions = (args: LibraryActionsArgs): LibraryActions => {
   };
 
   // No FK cascade: a trashed collection takes every live descendant with it —
-  // one batch, then the whole set is pushed as remove ops.
-  const trashNode = (nodeId: string): void => {
+  // one batch. Browser `remove` push is deferred when `push: false` so Undo
+  // within the toast window avoids deleting & re-creating browser items.
+  const trashNode = (
+    nodeId: string,
+    options?: { readonly push?: boolean }
+  ): readonly string[] => {
     const subtree = descendantIdsOf(allRows, nodeId);
     const byId = new Map(allRows.map((row) => [row.id, row]));
     const ids = [...subtree].filter((id) => {
@@ -154,26 +172,49 @@ export const useLibraryActions = (args: LibraryActionsArgs): LibraryActions => {
       return row !== undefined && row.deletedAt === null;
     });
     if (ids.length === 0) {
-      return;
+      return [];
     }
+    const deletedAt = nowIso();
     applyLibraryWrites(
       evolu,
       ids.map((id) => {
         const node = byId.get(id);
-        const deletedAt = nowIso();
         return node?.kind === "collection"
           ? collectionPatch(asNodeId(id), { deletedAt })
           : bookmarkPatch(asNodeId(id), { deletedAt });
       })
     );
-    pushToTargets(ids);
+    if (options?.push !== false) {
+      pushToTargets(ids);
+    }
+    return ids;
+  };
+
+  // Permanent delete via Evolu's `isDeleted` tombstone (keeping `deletedAt` so
+  // read-only browser file sources still treat the node as trashed).
+  const permanentDeleteNodes = (nodeIds: readonly string[]): void => {
+    if (nodeIds.length === 0) {
+      return;
+    }
+    const now = nowIso();
+    const byId = new Map(allRows.map((row) => [row.id, row]));
+    const writes = nodeIds
+      .filter((id) => byId.get(id)?.kind === "bookmark")
+      .map((id) =>
+        bookmarkPatch(asNodeId(id), {
+          deletedAt: now,
+          isDeleted: sqliteTrue,
+        })
+      );
+    if (writes.length === 0) {
+      return;
+    }
+    applyLibraryWrites(evolu, writes);
+    pushToTargets(nodeIds);
   };
 
   // Restore mirrors trash: the subtree returns in one batch and is pushed so
   // browser mirrors see it without waiting for a manual reconcile.
-  // `force` is for the undo path: the toast's closure holds a pre-trash
-  // allRows snapshot where the row is still live, so the trashed-filter
-  // would drop every id and silently no-op.
   const restoreNode = (nodeId: string, force = false): void => {
     const subtree = descendantIdsOf(allRows, nodeId);
     const byId = new Map(allRows.map((row) => [row.id, row]));
@@ -208,8 +249,6 @@ export const useLibraryActions = (args: LibraryActionsArgs): LibraryActions => {
   };
 
   // No FK cascade: untag every active join row, then trash the tag — one batch.
-  // Join rows are Evolu rows too (nullable mid-sync): a row missing its ids is
-  // data we do not own enough to write — skip it, never mint placeholder ids.
   const deleteTag = (tagId: string): void => {
     const now = nowIso();
     const untagWrites = usageRows
@@ -239,6 +278,8 @@ export const useLibraryActions = (args: LibraryActionsArgs): LibraryActions => {
     createCollectionThenRename,
     deleteTag,
     moveNode,
+    permanentDeleteNodes,
+    pushToTargets,
     renameCollection,
     renameTag,
     restoreNode,

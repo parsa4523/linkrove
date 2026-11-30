@@ -2,6 +2,7 @@
 // upserts, trash/restore (including the collection subtree), tag
 // attach/remove/re-attach resurrection, and the local-only rows.
 
+import { sqliteTrue } from "@evolu/common";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { applyWrites } from "./apply.ts";
@@ -200,5 +201,31 @@ describe("writes", () => {
     expect(prefRows[0]?.sortMode).toBe("added");
     expect(prefRows[0]?.theme).toBe("dark");
     expect(prefRows[0]?.showTrashed).toBe(0);
+  });
+
+  it("permanent delete (isDeleted) hides bookmark from UI queries while keeping tombstone", async () => {
+    const id = newNodeId();
+    applyWrites(client.evolu, [
+      bookmarkUpsert(id, { title: "Purge Me", url: "https://purge.test/item" }),
+    ]);
+    await waitForRows(async () => {
+      const rows = await client.evolu.loadQuery(bookmarks.byId(id));
+      return rows.length === 1;
+    });
+
+    applyWrites(client.evolu, [
+      bookmarkPatch(id, { deletedAt: nowIso(), isDeleted: sqliteTrue }),
+    ]);
+    await waitForRows(async () => {
+      const rows = await client.evolu.loadQuery(bookmarks.byId(id));
+      return rows.length === 0;
+    });
+
+    const searched = await client.evolu.loadQuery(bookmarks.search("Purge Me"));
+    expect(searched.some((row) => row.id === id)).toBe(false);
+    const all = await client.evolu.loadQuery(bookmarks.allIncludingTrashed());
+    const tombstone = all.find((row) => row.id === id);
+    expect(tombstone?.deletedAt).not.toBeNull();
+    expect(tombstone?.isDeleted).toBe(1);
   });
 });

@@ -1,16 +1,17 @@
 // Commit helpers for the bookmark sheet — pure functions with explicit deps
 // so the sheet container stays a thin layout shell. All writes go through
 // the schema's write builders via applyLibraryWrites.
-import { mintBookmarkTagId, newTagId, newNodeId } from "@bookmark/schema/ids";
+import { mintBookmarkTagId, newNodeId, newTagId } from "@bookmark/schema/ids";
 import type { NodeAspectValue } from "@bookmark/schema/schema";
+import { normalizeUrl } from "@bookmark/schema/url";
+import type { SchemaWrite } from "@bookmark/schema/writes";
 import {
+  bookmarkPatch,
   bookmarkTagUpsert,
   bookmarkUpsert,
-  bookmarkPatch,
   nowIso,
   tagUpsert,
 } from "@bookmark/schema/writes";
-import type { SchemaWrite } from "@bookmark/schema/writes";
 
 import { applyLibraryWrites } from "../../../evolu/apply";
 import type { AppEvolu } from "../../../evolu/store";
@@ -20,6 +21,8 @@ import { descendantIdsOf } from "../move-rules";
 export interface NodeRow {
   readonly aspect: string | null;
   readonly createdAt: string | null;
+  readonly description: string | null;
+  readonly favoritedAt: string | null;
   readonly id: string;
   readonly parentId: string | null;
   readonly title: string;
@@ -45,10 +48,54 @@ export interface TreeRow {
   readonly title: string | null;
 }
 
+export interface DuplicateCandidateRow {
+  readonly deletedAt: string | null;
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly title: string | null;
+  readonly url: string | null;
+  readonly urlNormalized: string | null;
+}
+
+export interface DuplicateMatch {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly title: string;
+  readonly trashed: boolean;
+}
+
+const SCHEME_AUTHORITY_RE = /^(?<scheme>[a-z][a-z0-9+.-]*):\/\//iu;
+const BARE_HOST_RE =
+  /^(?<host>(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|[a-z0-9-]+(?:\.[a-z0-9-]+)+))(?::\d+)?(?:[/?#].*)?$/iu;
+
+/**
+ * Normalizes user-entered URLs so bare domains like `github.com/org/repo`
+ * become `https://github.com/org/repo` without accepting unsafe schemes.
+ */
+export const normalizeInputUrl = (raw: string): string => {
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    return "";
+  }
+  if (SCHEME_AUTHORITY_RE.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith("//")) {
+    return `https:${trimmed}`;
+  }
+  if (BARE_HOST_RE.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+};
+
 export const isValidUrl = (value: string): boolean => {
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "http:" || parsed.protocol === "https:";
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      parsed.hostname !== ""
+    );
   } catch {
     return false;
   }
@@ -73,20 +120,50 @@ export const savedLabelOf = (createdAt: string | null): string => {
   })}`;
 };
 
-/** Title the fetched page metadata should supply, or null to keep the user's. */
+/** Title/description the fetched page metadata should supply, or null to keep user input. */
 export const autoTitleTarget = (args: {
   readonly auto: boolean;
   readonly current: string;
   readonly fetched: string | null;
   readonly isEdit: boolean;
 }): string | null => {
-  if (args.isEdit || args.fetched === null) {
+  if (args.isEdit || args.fetched === null || args.fetched.trim() === "") {
     return null;
   }
   if (args.current !== "" && !args.auto) {
     return null;
   }
   return args.fetched;
+};
+
+/** Finds an existing bookmark sharing the same normalized URL (prefers live rows). */
+export const findDuplicateBookmark = (
+  effectiveUrl: string | null,
+  rows: readonly DuplicateCandidateRow[]
+): DuplicateMatch | null => {
+  if (effectiveUrl === null) {
+    return null;
+  }
+  const target = normalizeUrl(effectiveUrl);
+  let archivedMatch: DuplicateMatch | null = null;
+  for (const row of rows) {
+    const candidate =
+      row.urlNormalized ?? (row.url === null ? null : normalizeUrl(row.url));
+    if (candidate !== target) {
+      continue;
+    }
+    const match: DuplicateMatch = {
+      id: row.id,
+      parentId: row.parentId,
+      title: row.title ?? "Untitled",
+      trashed: row.deletedAt !== null,
+    };
+    if (!match.trashed) {
+      return match;
+    }
+    archivedMatch ??= match;
+  }
+  return archivedMatch;
 };
 
 /**
@@ -126,14 +203,16 @@ export interface AddTagArgs {
   readonly onPendingAdd: (name: string) => void;
   readonly onReset: () => void;
   readonly onToggle: (tagId: string) => void;
+  readonly pendingTags?: readonly string[];
   readonly rawName: string;
   readonly evolu: AppEvolu;
 }
 
-export const addTagByName = (args: AddTagArgs): void => {
+export const addTagByName = (args: AddTagArgs): boolean => {
   const trimmed = args.rawName.trim();
   if (trimmed === "") {
-    return;
+    args.onReset();
+    return true;
   }
   const lowered = trimmed.toLowerCase();
   const clash = args.allNames.find(
@@ -141,12 +220,17 @@ export const addTagByName = (args: AddTagArgs): void => {
   );
   if (clash !== undefined && clash.deletedAt !== null) {
     args.onError("Name is reserved by a deleted tag");
-    return;
+    return false;
   }
   if (args.mode === "add") {
-    args.onPendingAdd(trimmed);
+    const alreadyPending = (args.pendingTags ?? []).some(
+      (name) => name.toLowerCase() === lowered
+    );
+    if (!alreadyPending) {
+      args.onPendingAdd(clash?.name ?? trimmed);
+    }
     args.onReset();
-    return;
+    return true;
   }
   if (clash === undefined) {
     const tagId = newTagId();
@@ -160,15 +244,27 @@ export const addTagByName = (args: AddTagArgs): void => {
       }),
     ]);
     args.onReset();
-    return;
+    return true;
   }
-  args.onToggle(clash.id);
+  const alreadyActive = args.nodeTagRows.some(
+    (row) => row.tagId === clash.id && row.removedAt === null
+  );
+  if (!alreadyActive) {
+    args.onToggle(clash.id);
+  }
   args.onReset();
+  return true;
 };
 
 export interface CommitAddArgs {
   readonly allNames: readonly TagNameRow[];
+  readonly aspect?: NodeAspectValue | null;
   readonly collectionId: string | null;
+  readonly coverHeight?: number | null;
+  readonly coverWidth?: number | null;
+  readonly description?: string | null;
+  readonly favorited?: boolean;
+  readonly onAdded?: (nodeId: string) => void;
   readonly onClose: () => void;
   readonly pendingTags: readonly string[];
   readonly title: string;
@@ -176,24 +272,37 @@ export interface CommitAddArgs {
   readonly evolu: AppEvolu;
 }
 
-export const commitAdd = (args: CommitAddArgs): void => {
+export const commitAdd = (args: CommitAddArgs): string | null => {
   const trimmedTitle = args.title.trim();
-  const trimmedUrl = args.url.trim();
-  if (trimmedTitle === "" || !isValidUrl(trimmedUrl)) {
-    return;
+  const normalizedUrl = normalizeInputUrl(args.url);
+  if (trimmedTitle === "" || !isValidUrl(normalizedUrl)) {
+    return null;
   }
+  const trimmedDescription = (args.description ?? "").trim();
   const addNodeId = newNodeId();
   const writes: SchemaWrite[] = [
     bookmarkUpsert(addNodeId, {
+      aspect: args.aspect ?? null,
+      coverHeight: args.coverHeight ?? null,
+      coverWidth: args.coverWidth ?? null,
       deletedAt: null,
+      description: trimmedDescription === "" ? null : trimmedDescription,
+      favoritedAt: args.favorited === true ? nowIso() : null,
       parentId: args.collectionId === null ? null : asNodeId(args.collectionId),
       title: trimmedTitle,
-      url: trimmedUrl,
+      url: normalizedUrl,
     }),
   ];
+  const seenTagKeys = new Set<string>();
   for (const name of args.pendingTags) {
+    const trimmedName = name.trim();
+    const lowered = trimmedName.toLowerCase();
+    if (trimmedName === "" || seenTagKeys.has(lowered)) {
+      continue;
+    }
+    seenTagKeys.add(lowered);
     const clash = args.allNames.find(
-      (row) => (row.name ?? "").toLowerCase() === name.toLowerCase()
+      (row) => (row.name ?? "").toLowerCase() === lowered
     );
     if (clash !== undefined && clash.deletedAt === null) {
       const clashTagId = asTagId(clash.id);
@@ -206,9 +315,12 @@ export const commitAdd = (args: CommitAddArgs): void => {
       );
       continue;
     }
+    if (clash !== undefined && clash.deletedAt !== null) {
+      continue;
+    }
     const tagId = newTagId();
     writes.push(
-      tagUpsert(tagId, { name }),
+      tagUpsert(tagId, { name: trimmedName }),
       bookmarkTagUpsert(mintBookmarkTagId(addNodeId, tagId), {
         bookmarkId: addNodeId,
         removedAt: null,
@@ -217,12 +329,16 @@ export const commitAdd = (args: CommitAddArgs): void => {
     );
   }
   applyLibraryWrites(args.evolu, writes);
+  args.onAdded?.(addNodeId);
   args.onClose();
+  return addNodeId;
 };
 
 export const commitField = (args: {
+  readonly description: string;
   readonly node: NodeRow | null;
   readonly onCommit: (args2: {
+    description?: string | null;
     nodeId: string;
     title: string;
     url: string | null;
@@ -234,14 +350,29 @@ export const commitField = (args: {
     return;
   }
   const trimmedTitle = args.title.trim();
-  if (trimmedTitle === "") {
+  const normalizedUrl = normalizeInputUrl(args.url);
+  if (trimmedTitle === "" || !isValidUrl(normalizedUrl)) {
     return;
   }
-  const trimmedUrl = args.url.trim();
-  if (trimmedTitle === args.node.title && trimmedUrl === args.node.url) {
+  const trimmedDesc = args.description.trim();
+  const nextDesc = trimmedDesc === "" ? null : trimmedDesc;
+  const previousDesc =
+    args.node.description === null || args.node.description.trim() === ""
+      ? null
+      : args.node.description.trim();
+  if (
+    trimmedTitle === args.node.title &&
+    normalizedUrl === args.node.url &&
+    nextDesc === previousDesc
+  ) {
     return;
   }
-  args.onCommit({ nodeId: args.node.id, title: trimmedTitle, url: trimmedUrl });
+  args.onCommit({
+    description: nextDesc,
+    nodeId: args.node.id,
+    title: trimmedTitle,
+    url: normalizedUrl,
+  });
 };
 
 export const commitAspect = (

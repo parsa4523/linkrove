@@ -12,6 +12,7 @@ import { SLIDE_SPRING } from "./motion";
 interface SheetShellProps {
   readonly children: ReactNode;
   readonly footer: ReactNode;
+  readonly headerActions?: ReactNode;
   readonly onClose: () => void;
   readonly title: string;
 }
@@ -27,6 +28,7 @@ const focusablesIn = (shell: HTMLElement): HTMLElement[] =>
 export const SheetShell = ({
   children,
   footer,
+  headerActions,
   onClose,
   title,
 }: SheetShellProps) => {
@@ -37,7 +39,11 @@ export const SheetShell = ({
     const opener = document.activeElement;
     const shell = shellRef.current;
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        document.querySelector('[role="alertdialog"]') === null
+      ) {
         onClose();
         return;
       }
@@ -92,14 +98,17 @@ export const SheetShell = ({
     >
       <div className="bhead">
         <h2 id={headingId}>{title}</h2>
-        <button
-          aria-label="Close"
-          className="bicon"
-          onClick={onClose}
-          type="button"
-        >
-          <X className="size-[18px]" />
-        </button>
+        <div className="flex items-center gap-1">
+          {headerActions}
+          <button
+            aria-label="Close"
+            className="bicon"
+            onClick={onClose}
+            type="button"
+          >
+            <X className="size-[18px]" />
+          </button>
+        </div>
       </div>
       <div className="bbody">{children}</div>
       <div className="bfoot">{footer}</div>

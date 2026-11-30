@@ -1,8 +1,9 @@
 import {
   bookmarks as bookmarkQueries,
+  mappings as mappingQueries,
+  prefs as prefQueries,
   sources as sourceQueries,
   tags as tagQueries,
-  prefs as prefQueries,
 } from "@bookmark/schema/queries";
 // App shell: transparent sidebar rail over the canvas — wordmark, ⌘K search,
 // Library/Collections/Browsers/Tags sections, sync footer — beside a floating
@@ -14,8 +15,11 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { collectionsAllIncludingTrashed } from "./evolu/queries";
 import { useEvolu, useQuery } from "./evolu/store";
+import { buildConfirmSpec } from "./features/app/confirm-specs";
+import type { ConfirmSpec } from "./features/app/confirm-specs";
 import { emptyStateOf } from "./features/app/empty-state-of";
 import { SettingsView } from "./features/app/settings-view";
+import { useArchiveFlow } from "./features/app/use-archive-flow";
 import { useGlobalKeys } from "./features/app/use-global-keys";
 import { useIngestBridge } from "./features/app/use-ingest-bridge";
 import {
@@ -52,13 +56,64 @@ import {
   sourceViewOf,
 } from "./lib/library";
 import { prefsOf, writePrefs } from "./lib/ui-prefs";
+import { ConfirmDialog } from "./ui/confirm-dialog";
+
+const ConfirmModalSlot = ({
+  modal,
+  onDismiss,
+}: {
+  readonly modal: ConfirmSpec | null;
+  readonly onDismiss: () => void;
+}) => {
+  if (modal === null) {
+    return null;
+  }
+  return (
+    <ConfirmDialog
+      checkboxLabel={modal.checkboxLabel}
+      confirmLabel={modal.confirmLabel}
+      description={modal.description}
+      onConfirm={modal.onConfirm}
+      onOpenChange={(open) => {
+        if (!open) {
+          onDismiss();
+        }
+      }}
+      open
+      preview={modal.preview}
+      syncTargets={modal.syncTargets}
+      title={modal.title}
+      variant={modal.variant}
+    />
+  );
+};
 
 type MainView = "bookmarks" | "settings";
 
+const actuatorTargetsOf = (
+  sourceRows: readonly {
+    readonly enabled: number | null;
+    readonly sourceKey: string | null;
+  }[]
+): ActuatorTarget[] => {
+  const targets: ActuatorTarget[] = [];
+  for (const source of sourceRows) {
+    if (source.enabled !== 1) {
+      continue;
+    }
+    const target = pushTargetOf(source.sourceKey ?? "");
+    if (target !== null && target.profile === SENSOR_PROFILE) {
+      targets.push(target);
+    }
+  }
+  return targets;
+};
+
 export default function App() {
   const evolu = useEvolu();
-  const allBookmarkRows = useQuery(bookmarkQueries.allIncludingTrashed());
+  const rawBookmarkRows = useQuery(bookmarkQueries.allIncludingTrashed());
   const allCollectionRows = useQuery(collectionsAllIncludingTrashed());
+  const mappingRows = useQuery(mappingQueries.all());
   const sourceRows = useQuery(sourceQueries.status());
   const tagRows = useQuery(tagQueries.listWithCounts());
   const usageRows = useQuery(tagQueries.usage());
@@ -72,8 +127,6 @@ export default function App() {
   const [libraryView, setLibraryView] = useState<LibraryView>("all");
   const [mainView, setMainView] = useState<MainView>("bookmarks");
   const [paletteOpen, setPaletteOpen] = useState(false);
-  // Set right after ⇧⌘N / palette "New collection": the sidebar opens the
-  // inline rename form for that collection once it renders.
   const [pendingRenameId, setPendingRenameId] = useState<string | null>(null);
   const [rootCreateOpen, setRootCreateOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
@@ -88,13 +141,15 @@ export default function App() {
   const tagFlatRows = useQuery(
     bookmarkQueries.inTag(asTagId(activeTagId ?? ""))
   );
-  // Unsorted view: live bookmarks with no parent (the inCollection(null)
-  // branch) — also the sidebar row's count.
   const unsortedRows = useQuery(bookmarkQueries.inCollection(null));
   useTheme();
   const { deviceName } = useIngestBridge(evolu);
 
   const prefs = prefsOf(prefsRow);
+  const allBookmarkRows = useMemo(
+    () => rawBookmarkRows.filter((row) => row.isDeleted !== 1),
+    [rawBookmarkRows]
+  );
   const liveBookmarks = useMemo(
     () => allBookmarkRows.filter((row) => row.deletedAt === null),
     [allBookmarkRows]
@@ -132,13 +187,16 @@ export default function App() {
       new Map(allCollectionRows.map((row) => [row.id, row.name ?? ""])),
     [allCollectionRows]
   );
-  const collectionNameOf = (collectionId: string | null): string => {
-    if (collectionId === null) {
-      return "Library";
-    }
-    const title = collectionTitles.get(collectionId);
-    return title === undefined || title === "" ? "Untitled" : title;
-  };
+  const collectionNameOf = useCallback(
+    (collectionId: string | null): string => {
+      if (collectionId === null) {
+        return "Library";
+      }
+      const title = collectionTitles.get(collectionId);
+      return title === undefined || title === "" ? "Untitled" : title;
+    },
+    [collectionTitles]
+  );
   const sourceViews = useMemo(() => sourceRows.map(sourceViewOf), [sourceRows]);
   const tagViews = useMemo(
     () =>
@@ -156,7 +214,6 @@ export default function App() {
   const sortMode: SortMode = prefs.sortMode;
   const { viewMode } = prefs;
 
-  // A deleted tag must not keep filtering the grid.
   useEffect(() => {
     if (
       activeTagId !== null &&
@@ -166,21 +223,10 @@ export default function App() {
     }
   }, [activeTagId, tagViews]);
 
-  // Push targets: paired extension sources only — file sources are
-  // read-only mirrors and must never receive actuator batches.
-  const actuatorTargets = useMemo<ActuatorTarget[]>(() => {
-    const targets: ActuatorTarget[] = [];
-    for (const source of sourceRows) {
-      if (source.enabled !== 1) {
-        continue;
-      }
-      const target = pushTargetOf(source.sourceKey ?? "");
-      if (target !== null && target.profile === SENSOR_PROFILE) {
-        targets.push(target);
-      }
-    }
-    return targets;
-  }, [sourceRows]);
+  const actuatorTargets = useMemo<ActuatorTarget[]>(
+    () => actuatorTargetsOf(sourceRows),
+    [sourceRows]
+  );
 
   const actions = useLibraryActions({
     actuatorTargets,
@@ -198,6 +244,8 @@ export default function App() {
     createCollectionThenRename,
     deleteTag,
     moveNode,
+    permanentDeleteNodes,
+    pushToTargets,
     renameCollection,
     renameTag,
     restoreNode,
@@ -205,7 +253,6 @@ export default function App() {
     trashNode,
   } = actions;
 
-  /** Full push pass: creates for unmapped, updates/moves for divergence. */
   const reconcileAll = async (): Promise<void> => {
     setSyncingToBrowsers(true);
     try {
@@ -221,6 +268,30 @@ export default function App() {
   };
 
   const { dismissToast, showToast, toast } = useToast();
+
+  const {
+    archivedBookmarkIds,
+    confirmState,
+    executeArchive,
+    flushPendingTrashPush,
+    requestArchiveBulk,
+    requestArchiveSingle,
+    requestEmptyArchive,
+    requestPermanentDelete,
+    setConfirmState,
+    syncedBrowsersForNodes,
+  } = useArchiveFlow({
+    actuatorTargets,
+    allBookmarkRows,
+    allRows,
+    mappingRows,
+    pushToTargets,
+    restoreNode,
+    setSheet,
+    sheet,
+    showToast,
+    trashNode,
+  });
 
   const clearSelection = useCallback((): void => {
     setSelectedIds(new Set());
@@ -243,8 +314,6 @@ export default function App() {
       setMainView,
     });
 
-  // View row selection + sort are memoized: re-sorting the whole library on
-  // every keystroke-visible state change is a real stall at 5k bookmarks.
   const rawRows: readonly CardRow[] = useMemo(
     () =>
       selectViewRows({
@@ -309,6 +378,7 @@ export default function App() {
 
   const {
     archiveSelection,
+    commitArchiveSelection,
     moveOptions,
     moveSelectionTo,
     onToggleSelect,
@@ -320,30 +390,17 @@ export default function App() {
     clearSelection,
     collectionNameOf,
     liveCollectionRows,
+    onArchiveIds: executeArchive,
+    onRequestArchiveSelection: requestArchiveBulk,
     rows,
     selectedIds,
     setSelectedIds,
     showToast,
   });
 
-  const onTrashWithUndo = useCallback(
-    (nodeId: string): void => {
-      trashNode(nodeId);
-      showToast({
-        actionLabel: "Undo",
-        message: "Moved to Archive",
-        onAction: () => {
-          restoreNode(nodeId, true);
-        },
-      });
-    },
-    [restoreNode, showToast, trashNode]
-  );
-
-  // Drag-move feedback: the toast names the destination and undo restores
-  // the previous parent — a mis-drop no longer eats the card silently.
   const onMoveWithUndo = useCallback(
     (nodeId: string, collectionId: string | null): void => {
+      flushPendingTrashPush();
       const previousParent =
         allRows.find((row) => row.id === nodeId)?.parentId ?? null;
       moveNode(nodeId, collectionId);
@@ -355,7 +412,7 @@ export default function App() {
         },
       });
     },
-    [allRows, collectionNameOf, moveNode, showToast]
+    [allRows, collectionNameOf, flushPendingTrashPush, moveNode, showToast]
   );
 
   const onTagClick = useCallback(
@@ -365,34 +422,19 @@ export default function App() {
         selectTag(tag.tagId);
       }
     },
-    [tagViews]
+    [selectTag, tagViews]
   );
 
-  const gridProps = {
+  const sharedViewProps = {
     collectionNameOf,
     empty: emptyNode,
-    onEdit: (nodeId: string) => {
-      setSheet({ mode: "edit", nodeId });
-    },
+    onEdit: openEditSheet,
+    onPermanentDelete: requestPermanentDelete,
     onRestore: restoreNode,
     onTagClick,
     onToggleFavorite: toggleFavorite,
     onToggleSelect,
-    onTrash: onTrashWithUndo,
-    rows,
-    sectioned: sortMode === "added" && filterTerm === "",
-    selectedIds,
-    selectionMode: selectedIds.size > 0,
-    toneColorOf,
-  };
-  const listProps = {
-    collectionNameOf,
-    empty: emptyNode,
-    onRestore: restoreNode,
-    onTagClick,
-    onToggleFavorite: toggleFavorite,
-    onToggleSelect,
-    onTrash: onTrashWithUndo,
+    onTrash: requestArchiveSingle,
     rows,
     selectedIds,
     selectionMode: selectedIds.size > 0,
@@ -430,6 +472,30 @@ export default function App() {
     },
   });
 
+  const confirmModal = useMemo(
+    () =>
+      buildConfirmSpec({
+        allRows,
+        collectionNameOf,
+        commitArchiveSelection,
+        confirmState,
+        executeArchive,
+        permanentDeleteNodes,
+        showToast,
+        syncedBrowsersForNodes,
+      }),
+    [
+      allRows,
+      collectionNameOf,
+      commitArchiveSelection,
+      confirmState,
+      executeArchive,
+      permanentDeleteNodes,
+      showToast,
+      syncedBrowsersForNodes,
+    ]
+  );
+
   return (
     <MotionConfig reducedMotion="user">
       <div className="text-ink flex h-screen min-w-0">
@@ -438,8 +504,8 @@ export default function App() {
             activeCollectionId={currentCollectionId}
             activeTagId={activeTagId}
             activeView={libraryView}
-            counts={counts}
             collections={collections}
+            counts={counts}
             deviceName={deviceName}
             onCreateCollection={createCollection}
             onDeleteTag={deleteTag}
@@ -470,8 +536,11 @@ export default function App() {
                   crumbs={crumbs}
                   empty={emptyNode}
                   filterTerm={filterTerm}
-                  gridProps={gridProps}
-                  listProps={listProps}
+                  gridProps={{
+                    ...sharedViewProps,
+                    sectioned: sortMode === "added" && filterTerm === "",
+                  }}
+                  listProps={sharedViewProps}
                   onClearTag={
                     activeTag === null
                       ? undefined
@@ -482,6 +551,11 @@ export default function App() {
                   onCreate={() => {
                     setSheet({ mode: "add" });
                   }}
+                  onEmptyArchive={
+                    libraryView === "archive" && archivedBookmarkIds.length > 0
+                      ? requestEmptyArchive
+                      : undefined
+                  }
                   onFilterTerm={setFilterTerm}
                   onOpenSettings={() => {
                     setMainView("settings");
@@ -501,8 +575,7 @@ export default function App() {
                     toneColor: toneColorOf(child.id),
                   }))}
                   title={viewTitleOf({
-                    collectionNameOf: (collectionId) =>
-                      collectionNameOf(collectionId),
+                    collectionNameOf,
                     currentCollectionId,
                     libraryView,
                   })}
@@ -531,19 +604,38 @@ export default function App() {
             onMoveTo={moveSelectionTo}
           />
         ) : null}
-        <ToastViewport onExpire={dismissToast} toast={toast} />
+        <ToastViewport
+          onExpire={() => {
+            dismissToast();
+            flushPendingTrashPush();
+          }}
+          toast={toast}
+        />
         <Suspense fallback={null}>
           <BookmarkSheet
             currentCollectionId={currentCollectionId}
+            onAdded={(nodeId) => {
+              pushToTargets([nodeId]);
+            }}
             onClose={() => {
               setSheet(null);
             }}
             onCommitEdit={commitEdit}
+            onCreateCollection={createCollection}
             onMove={moveNode}
-            onTrash={onTrashWithUndo}
+            onOpenExisting={openEditSheet}
+            onRestore={restoreNode}
+            onToggleFavorite={toggleFavorite}
+            onTrash={requestArchiveSingle}
             request={sheet}
           />
         </Suspense>
+        <ConfirmModalSlot
+          modal={confirmModal}
+          onDismiss={() => {
+            setConfirmState(null);
+          }}
+        />
         <CommandPalette
           archiveSelection={archiveSelection}
           hasSelection={selectedIds.size > 0}

@@ -2,7 +2,11 @@
 // Ordering replaces the retired fractional orderKey: bookmarks order by
 // createdAt DESC ("added" sort), collections tree by createdAt ASC.
 
-import { createQueryBuilder, kyselySql as sql } from "@evolu/common";
+import {
+  createQueryBuilder,
+  kyselySql as sql,
+  sqliteTrue,
+} from "@evolu/common";
 import type { SqlBool } from "kysely";
 
 import type { NodeId, SourceId, TagId } from "./ids.ts";
@@ -25,10 +29,15 @@ export const bookmarks = {
       db.selectFrom("bookmark").selectAll().orderBy("createdAt", "asc")
     ),
 
-  /** Every version of one row (live or trashed); drives the edit dialog. */
+  /** Every version of one live/archived row (excludes permanently deleted);
+   * drives the edit dialog. */
   byId: (nodeId: NodeId) =>
     createQuery((db) =>
-      db.selectFrom("bookmark").selectAll().where("id", "=", nodeId)
+      db
+        .selectFrom("bookmark")
+        .selectAll()
+        .where("id", "=", nodeId)
+        .where("isDeleted", "is not", sqliteTrue)
     ),
 
   /** Every favorited live bookmark, newest favorite first, with the sibling
@@ -64,6 +73,7 @@ export const bookmarks = {
             .as("tagNames"),
         ])
         .where("deletedAt", "is", null)
+        .where("isDeleted", "is not", sqliteTrue)
         .where("favoritedAt", "is not", null)
         .orderBy("favoritedAt", "desc")
     ),
@@ -75,6 +85,7 @@ export const bookmarks = {
         .selectFrom("bookmark")
         .selectAll()
         .where("deletedAt", "is", null)
+        .where("isDeleted", "is not", sqliteTrue)
         .$if(parentId === null, (qb) => qb.where("parentId", "is", null))
         .$if(parentId !== null, (qb) => qb.where("parentId", "=", parentId))
         .orderBy("createdAt", "desc")
@@ -86,6 +97,7 @@ export const bookmarks = {
       db
         .selectFrom("bookmark")
         .selectAll()
+        .where("isDeleted", "is not", sqliteTrue)
         .$if(parentId === null, (qb) => qb.where("parentId", "is", null))
         .$if(parentId !== null, (qb) => qb.where("parentId", "=", parentId))
         .orderBy("createdAt", "desc")
@@ -135,6 +147,7 @@ export const bookmarks = {
           )
         )
         .$if(!args.includeTrashed, (qb) => qb.where("deletedAt", "is", null))
+        .where("isDeleted", "is not", sqliteTrue)
         .$if(args.parentId === null, (qb) => qb.where("parentId", "is", null))
         .$if(args.parentId !== null, (qb) =>
           qb.where("parentId", "=", args.parentId)
@@ -184,6 +197,7 @@ export const bookmarks = {
           )
         )
         .where("deletedAt", "is", null)
+        .where("isDeleted", "is not", sqliteTrue)
         .orderBy("createdAt", "desc")
     ),
 
@@ -201,6 +215,7 @@ export const bookmarks = {
             "trashed"
           ),
         ])
+        .where("isDeleted", "is not", sqliteTrue)
     ),
 
   /** Case-insensitive substring search over title/url/urlNormalized for the
@@ -215,9 +230,10 @@ export const bookmarks = {
         .selectFrom("bookmark")
         .selectAll()
         .where(
-          sql<SqlBool>`${likeClause("title")} or ${likeClause("url")} or ${likeClause("urlNormalized")}`
+          sql<SqlBool>`(${likeClause("title")} or ${likeClause("url")} or ${likeClause("urlNormalized")})`
         )
         .where("deletedAt", "is", null)
+        .where("isDeleted", "is not", sqliteTrue)
         .orderBy("createdAt", "desc")
         .limit(SEARCH_LIMIT);
     }),
@@ -279,6 +295,7 @@ export const duplicates = {
         .select(["id", "title", "url", "urlNormalized"])
         .where("urlNormalized", "is not", null)
         .where("deletedAt", "is", null)
+        .where("isDeleted", "is not", sqliteTrue)
     ),
 };
 
@@ -345,7 +362,10 @@ export const tags = {
           join.onRef("bt.tagId", "=", "t.id").on("bt.removedAt", "is", null)
         )
         .leftJoin("bookmark as b", (join) =>
-          join.onRef("b.id", "=", "bt.bookmarkId").on("b.deletedAt", "is", null)
+          join
+            .onRef("b.id", "=", "bt.bookmarkId")
+            .on("b.deletedAt", "is", null)
+            .on("b.isDeleted", "is not", sqliteTrue)
         )
         .select([
           "t.id as tagId",
@@ -371,5 +391,6 @@ export const trash = {
         .selectFrom("bookmark")
         .select([sql<number>`count(*)`.as("count")])
         .where("deletedAt", "is not", null)
+        .where("isDeleted", "is not", sqliteTrue)
     ),
 };

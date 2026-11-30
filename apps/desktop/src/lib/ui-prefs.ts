@@ -54,3 +54,25 @@ export const writePrefs = (
     }),
   ]);
 };
+
+const SKIP_ARCHIVE_CONFIRM_KEY = "bookmark.ui.skipArchiveConfirm";
+
+export const readSkipArchiveConfirm = (): boolean => {
+  try {
+    return localStorage.getItem(SKIP_ARCHIVE_CONFIRM_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+export const writeSkipArchiveConfirm = (skip: boolean): void => {
+  try {
+    if (skip) {
+      localStorage.setItem(SKIP_ARCHIVE_CONFIRM_KEY, "1");
+    } else {
+      localStorage.removeItem(SKIP_ARCHIVE_CONFIRM_KEY);
+    }
+  } catch {
+    // Persistence is best-effort.
+  }
+};

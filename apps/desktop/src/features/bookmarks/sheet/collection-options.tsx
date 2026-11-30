@@ -1,5 +1,7 @@
 // Recursive collection tree inside the sheet's collection popover (port of the
-// old move-to dialog's option tree, restyled to the sheet system).
+// old move-to dialog's option tree, restyled to the sheet system with tone dots).
+import { toneColorOf } from "../../sidebar/collection-palette";
+
 export interface CollectionOptionNode {
   readonly children: CollectionOptionNode[];
   readonly id: string;
@@ -35,20 +37,27 @@ export const CollectionOptions = ({
     {collections.map((collection) => {
       const isCurrent = collection.id === collectionId;
       const isExcluded = excluded.has(collection.id);
+      const displayTitle =
+        collection.title === "" ? "Untitled" : collection.title;
       return (
         <div key={collection.id}>
           <button
             aria-selected={isCurrent && !isExcluded}
-            className={`w-full truncate rounded-md px-2 py-1.5 text-left text-sm ${optionClassOf(isCurrent, isExcluded)}`}
+            className={`flex w-full items-center gap-2 truncate rounded-md px-2 py-1.5 text-left text-sm ${optionClassOf(isCurrent, isExcluded)}`}
             disabled={isExcluded}
             onClick={() => {
               onPick(collection.id);
             }}
             role="option"
-            style={{ paddingLeft: `${String(depth * 14 + 6)}px` }}
+            style={{ paddingLeft: `${String(depth * 14 + 8)}px` }}
             type="button"
           >
-            {collection.title === "" ? "Untitled" : collection.title}
+            <span
+              aria-hidden
+              className="size-2 shrink-0 rounded-full"
+              style={{ background: toneColorOf(collection.id) }}
+            />
+            <span className="truncate">{displayTitle}</span>
           </button>
           {collection.children.length > 0 ? (
             <CollectionOptions

@@ -7,7 +7,12 @@
 // merge, matching the old upsert-by-id materializers).
 
 import { NonEmptyTrimmedString1000, NonNegativeInt } from "@evolu/common";
-import type { DateIso, MutationValues, StandardSchemaV1 } from "@evolu/common";
+import type {
+  DateIso,
+  MutationValues,
+  SqliteBoolean,
+  StandardSchemaV1,
+} from "@evolu/common";
 
 import type {
   BookmarkTagId,
@@ -309,6 +314,7 @@ export const bookmarkPatch = (
     readonly deletedAt?: DateIso | null;
     readonly description?: string | null;
     readonly favoritedAt?: DateIso | null;
+    readonly isDeleted?: SqliteBoolean;
     readonly parentId?: NodeId | null;
     readonly title?: string;
     readonly url?: string;
@@ -324,6 +330,7 @@ export const bookmarkPatch = (
     deletedAt: patch.deletedAt,
     description: optText(Text2000, patch.description),
     favoritedAt: patch.favoritedAt,
+    isDeleted: patch.isDeleted,
     parentId: patch.parentId,
     title:
       patch.title === undefined

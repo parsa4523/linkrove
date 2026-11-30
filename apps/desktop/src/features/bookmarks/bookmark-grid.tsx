@@ -24,6 +24,7 @@ interface BookmarkGridProps {
   readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onEdit?: (nodeId: string) => void;
+  readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
@@ -40,6 +41,7 @@ export const BookmarkGrid = ({
   empty,
   collectionNameOf,
   onEdit,
+  onPermanentDelete,
   onRestore,
   onTagClick,
   onToggleFavorite,
@@ -127,6 +129,7 @@ export const BookmarkGrid = ({
   const shared = (row: CardRow) => ({
     collectionName: collectionNameOf(row.parentId),
     onEdit,
+    onPermanentDelete,
     onRestore,
     onTagClick,
     onToggleFavorite,

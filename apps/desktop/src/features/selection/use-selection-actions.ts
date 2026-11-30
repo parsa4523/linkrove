@@ -1,6 +1,6 @@
-// Selection actions hook: toggle, select-all, batch archive and batch move
-// with undo toasts. Owns no state — App provides the id set and its setter,
-// the library actions and the toast surface; this file is the policy.
+// Selection actions hook: toggle, select-all, batch archive (confirmation-aware)
+// and batch move with undo toasts. Owns no state — App provides the id set and
+// its setter, the library actions and the toast/confirm surfaces.
 import { useCallback, useMemo } from "react";
 
 import type { NodeLiteRow } from "../../lib/library";
@@ -25,6 +25,8 @@ export interface SelectionActionsArgs {
   readonly clearSelection: () => void;
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly liveCollectionRows: readonly CollectionLite[];
+  readonly onArchiveIds?: (nodeIds: readonly string[]) => void;
+  readonly onRequestArchiveSelection?: (nodeIds: readonly string[]) => void;
   readonly rows: readonly CardRow[];
   readonly selectedIds: ReadonlySet<string>;
   readonly setSelectedIds: (
@@ -37,6 +39,7 @@ export interface SelectionActionsArgs {
 
 export interface SelectionActions {
   readonly archiveSelection: () => void;
+  readonly commitArchiveSelection: (ids: readonly string[]) => void;
   readonly moveOptions: readonly CollectionOption[];
   readonly moveSelectionTo: (collectionId: string | null) => void;
   readonly onToggleSelect: (nodeId: string, additive: boolean) => void;
@@ -53,6 +56,8 @@ export const useSelectionActions = (
     clearSelection,
     collectionNameOf,
     liveCollectionRows,
+    onArchiveIds,
+    onRequestArchiveSelection,
     rows,
     selectedIds,
     setSelectedIds,
@@ -89,27 +94,45 @@ export const useSelectionActions = (
     });
   }, [rows, setSelectedIds]);
 
+  const commitArchiveSelection = useCallback(
+    (ids: readonly string[]): void => {
+      if (ids.length === 0) {
+        return;
+      }
+      clearSelection();
+      if (onArchiveIds !== undefined) {
+        onArchiveIds(ids);
+        return;
+      }
+      for (const id of ids) {
+        actions.trashNode(id);
+      }
+      showToast({
+        actionLabel: "Undo",
+        message: `Archived ${String(ids.length)} ${
+          ids.length === 1 ? "item" : "items"
+        }`,
+        onAction: () => {
+          for (const id of ids) {
+            actions.restoreNode(id, true);
+          }
+        },
+      });
+    },
+    [actions, clearSelection, onArchiveIds, showToast]
+  );
+
   const archiveSelection = useCallback((): void => {
     const ids = [...selectedIds];
     if (ids.length === 0) {
       return;
     }
-    for (const id of ids) {
-      actions.trashNode(id);
+    if (onRequestArchiveSelection !== undefined) {
+      onRequestArchiveSelection(ids);
+      return;
     }
-    clearSelection();
-    showToast({
-      actionLabel: "Undo",
-      message: `Archived ${String(ids.length)} ${
-        ids.length === 1 ? "item" : "items"
-      }`,
-      onAction: () => {
-        for (const id of ids) {
-          actions.restoreNode(id, true);
-        }
-      },
-    });
-  }, [actions, clearSelection, selectedIds, showToast]);
+    commitArchiveSelection(ids);
+  }, [commitArchiveSelection, onRequestArchiveSelection, selectedIds]);
 
   const moveSelectionTo = useCallback(
     (collectionId: string | null): void => {
@@ -156,6 +179,7 @@ export const useSelectionActions = (
 
   return {
     archiveSelection,
+    commitArchiveSelection,
     moveOptions,
     moveSelectionTo,
     onToggleSelect,

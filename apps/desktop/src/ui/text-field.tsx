@@ -8,6 +8,9 @@ interface TextFieldProps {
   readonly onKeyDown?: (event: {
     readonly currentTarget: { readonly blur: () => void };
     readonly key: string;
+    readonly metaKey: boolean;
+    readonly ctrlKey: boolean;
+    readonly preventDefault: () => void;
   }) => void;
   readonly placeholder?: string;
   readonly type?: "text" | "url";

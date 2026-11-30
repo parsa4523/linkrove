@@ -1,7 +1,7 @@
 // ListRow: dense table-like line (favicon | title | url | tag chips | meta |
-// hover star/edit/trash; trashed shows restore). The row body toggles
-// selection when a selection exists; the url cell opens the bookmark.
-import { Pencil, Star, Trash } from "lucide-react";
+// hover star/edit/archive; archived shows restore + permanent delete). The row
+// body toggles selection when a selection exists; the url cell opens the bookmark.
+import { Archive, Pencil, Star, Trash2 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 
 import { detectSite } from "../../lib/site-detect";
@@ -12,6 +12,7 @@ import type { CardRow } from "./cards/save-card";
 interface ListRowProps {
   readonly collectionName: string;
   readonly onEdit?: (nodeId: string) => void;
+  readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
@@ -55,6 +56,7 @@ const tagChipsOf = (
 export const ListRow = ({
   collectionName,
   onEdit,
+  onPermanentDelete,
   onRestore,
   onTagClick,
   onToggleFavorite,
@@ -149,7 +151,7 @@ export const ListRow = ({
               </button>
             )}
             <button
-              aria-label="Trash bookmark"
+              aria-label="Archive bookmark"
               className="text-ink-faint rounded-md p-1.5 hover:text-[var(--color-danger)]"
               onClick={(event) => {
                 event.stopPropagation();
@@ -157,20 +159,35 @@ export const ListRow = ({
               }}
               type="button"
             >
-              <Trash className="size-4" strokeWidth={1.6} />
+              <Archive className="size-4" strokeWidth={1.6} />
             </button>
           </>
         ) : (
-          <button
-            className="app-no-drag rounded-full bg-[var(--color-fresh)]/90 px-3 py-1 text-[11px] font-medium text-white hover:bg-[var(--color-fresh)]"
-            onClick={(event) => {
-              event.stopPropagation();
-              onRestore(row.id);
-            }}
-            type="button"
-          >
-            Restore
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              className="app-no-drag rounded-full bg-[var(--color-fresh)]/90 px-3 py-1 text-[11px] font-medium text-white hover:bg-[var(--color-fresh)]"
+              onClick={(event) => {
+                event.stopPropagation();
+                onRestore(row.id);
+              }}
+              type="button"
+            >
+              Restore
+            </button>
+            {onPermanentDelete === undefined ? null : (
+              <button
+                aria-label="Delete bookmark permanently"
+                className="text-ink-faint rounded-md p-1.5 hover:text-[var(--color-danger)]"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onPermanentDelete(row.id);
+                }}
+                type="button"
+              >
+                <Trash2 className="size-3.5" strokeWidth={1.7} />
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

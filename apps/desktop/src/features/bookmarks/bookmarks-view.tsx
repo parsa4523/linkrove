@@ -22,6 +22,7 @@ export interface BookmarksViewProps {
   readonly listProps: Omit<React.ComponentProps<typeof ListView>, "empty">;
   readonly onClearTag: (() => void) | undefined;
   readonly onCreate: () => void;
+  readonly onEmptyArchive?: () => void;
   readonly onFilterTerm: (term: string) => void;
   readonly onOpenSettings: () => void;
   readonly onSelectCrumb: (collectionId: string | null) => void;
@@ -47,6 +48,7 @@ export const BookmarksView = ({
   listProps,
   onClearTag,
   onCreate,
+  onEmptyArchive,
   onFilterTerm,
   onOpenSettings,
   onSelectCrumb,
@@ -78,6 +80,7 @@ export const BookmarksView = ({
         filterTerm={filterTerm}
         onClearTag={onClearTag}
         onCreate={onCreate}
+        onEmptyArchive={onEmptyArchive}
         onFilterTerm={onFilterTerm}
         onSortMode={onSortMode}
         onSelectCrumb={onSelectCrumb}

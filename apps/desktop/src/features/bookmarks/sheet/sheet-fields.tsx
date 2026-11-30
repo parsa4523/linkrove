@@ -1,6 +1,8 @@
-// Title/URL fields of the bookmark sheet — edit mode is Title-first, add mode
-// is URL-first with the "Fetched from page" chip. Meta line lives in SheetMeta.
-import { Check } from "lucide-react";
+// Title/URL/Description fields of the bookmark sheet — edit mode is Title-first,
+// add mode is URL-first with auto-scheme indicator and "Fetched from page" chip.
+// Note: URL and Title keep `.tfield` as the first two inputs in `.bshell` so the
+// smoke test selector order stays deterministic.
+import { Check, Loader2 } from "lucide-react";
 
 import { FieldRow } from "../../../ui/field-row";
 import { TextField } from "../../../ui/text-field";
@@ -8,16 +10,23 @@ import type { NodeRow } from "./commits";
 import { savedLabelOf } from "./commits";
 
 interface SheetFieldsProps {
+  readonly autoDescription: boolean;
   readonly autoTitle: boolean;
+  readonly description: string;
   readonly fetchedTitle: string | null;
   readonly isEdit: boolean;
+  readonly metadataLoading: boolean;
+  readonly onDescriptionChange: (value: string) => void;
+  readonly onDescriptionCommit: () => void;
+  readonly onSubmitAdd?: () => void;
   readonly onTitleChange: (value: string) => void;
   readonly onTitleCommit: () => void;
+  readonly onUrlBlur: () => void;
   readonly onUrlChange: (value: string) => void;
-  readonly onUrlCommit: () => void;
   readonly onUrlFocus: (focused: boolean) => void;
+  readonly showSchemeHint: boolean;
   readonly title: string;
-  /** URL non-empty but unparseable — explains the disabled Add button. */
+  /** URL non-empty but unparseable after blur/submit — explains disabled Add. */
   readonly urlInvalid: boolean;
   readonly url: string;
 }
@@ -32,23 +41,41 @@ const commitOnEnter = (event: {
 };
 
 export const SheetFields = ({
+  autoDescription,
   autoTitle,
+  description,
   fetchedTitle,
   isEdit,
+  metadataLoading,
+  onDescriptionChange,
+  onDescriptionCommit,
+  onSubmitAdd,
   onTitleChange,
   onTitleCommit,
+  onUrlBlur,
   onUrlChange,
-  onUrlCommit,
   onUrlFocus,
+  showSchemeHint,
   title,
   urlInvalid,
   url,
 }: SheetFieldsProps) => {
   const urlHint = urlInvalid ? (
     <p className="text-danger text-[11px] leading-none" role="alert">
-      Enter a valid link
+      Enter a valid link (e.g. https://example.com)
     </p>
   ) : null;
+
+  const submitOnEnter = (event: {
+    readonly key: string;
+    readonly preventDefault: () => void;
+  }): void => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      onSubmitAdd?.();
+    }
+  };
+
   if (isEdit) {
     return (
       <>
@@ -63,7 +90,7 @@ export const SheetFields = ({
         </FieldRow>
         <FieldRow label="URL">
           <TextField
-            onBlur={onUrlCommit}
+            onBlur={onUrlBlur}
             onChange={onUrlChange}
             onKeyDown={commitOnEnter}
             type="url"
@@ -71,32 +98,87 @@ export const SheetFields = ({
           />
           {urlHint}
         </FieldRow>
+        <FieldRow label="Notes">
+          <textarea
+            aria-label="Notes"
+            className="tfield app-no-drag min-h-[60px] resize-y"
+            onBlur={onDescriptionCommit}
+            onChange={(event) => {
+              onDescriptionChange(event.target.value);
+            }}
+            placeholder="Optional description or note…"
+            rows={2}
+            value={description}
+          />
+        </FieldRow>
       </>
     );
   }
+
   return (
     <>
       <FieldRow first label="URL">
-        <TextField
-          autoFocus
-          onBlur={() => {
-            onUrlFocus(false);
-          }}
-          onChange={onUrlChange}
-          onFocus={() => {
-            onUrlFocus(true);
-          }}
-          type="url"
-          value={url}
-        />
+        <div className="relative w-full">
+          <TextField
+            autoFocus
+            onBlur={() => {
+              onUrlFocus(false);
+              onUrlBlur();
+            }}
+            onChange={onUrlChange}
+            onFocus={() => {
+              onUrlFocus(true);
+            }}
+            onKeyDown={submitOnEnter}
+            placeholder="https://example.com"
+            type="url"
+            value={url}
+          />
+          {showSchemeHint ? (
+            <span className="bg-accent-soft text-accent-deep pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium">
+              https://
+            </span>
+          ) : null}
+        </div>
         {urlHint}
       </FieldRow>
       <FieldRow label="Title">
-        <TextField onChange={onTitleChange} value={title} />
-        {autoTitle && fetchedTitle !== null && fetchedTitle !== "" ? (
+        <TextField
+          onChange={onTitleChange}
+          onKeyDown={submitOnEnter}
+          placeholder="Bookmark title"
+          value={title}
+        />
+        {metadataLoading ? (
+          <span className="text-ink-3 mt-1 inline-flex items-center gap-1.5 text-[11px]">
+            <Loader2 className="size-3 animate-spin" />
+            Fetching page info…
+          </span>
+        ) : null}
+        {!metadataLoading &&
+        autoTitle &&
+        fetchedTitle !== null &&
+        fetchedTitle !== "" ? (
           <span className="fetched">
             <Check className="size-3" strokeWidth={2.4} />
             Fetched from page
+          </span>
+        ) : null}
+      </FieldRow>
+      <FieldRow label="Notes">
+        <textarea
+          aria-label="Notes"
+          className="tfield app-no-drag min-h-[56px] resize-y"
+          onChange={(event) => {
+            onDescriptionChange(event.target.value);
+          }}
+          placeholder="Optional description or note…"
+          rows={2}
+          value={description}
+        />
+        {autoDescription && description.trim() !== "" ? (
+          <span className="text-ink-3 text-[11px]">
+            Auto-filled from page description
           </span>
         ) : null}
       </FieldRow>

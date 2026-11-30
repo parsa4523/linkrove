@@ -9,6 +9,7 @@ interface ListViewProps {
   readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly onEdit?: (nodeId: string) => void;
+  readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
@@ -24,6 +25,7 @@ export const ListView = ({
   empty,
   collectionNameOf,
   onEdit,
+  onPermanentDelete,
   onRestore,
   onTagClick,
   onToggleFavorite,
@@ -45,6 +47,7 @@ export const ListView = ({
             collectionName={collectionNameOf(row.parentId)}
             key={row.id}
             onEdit={onEdit}
+            onPermanentDelete={onPermanentDelete}
             onRestore={onRestore}
             onTagClick={onTagClick}
             onToggleFavorite={onToggleFavorite}

@@ -15,3 +15,4 @@ const metadata = createCachedResource<PageMetadata>(
 );
 
 export const usePageMetadata = metadata.use;
+export const usePageMetadataState = metadata.useState;

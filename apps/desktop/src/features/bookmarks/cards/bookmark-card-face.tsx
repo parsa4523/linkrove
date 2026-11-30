@@ -24,6 +24,7 @@ const TRASHED_CLASS = " opacity-60 saturate-50";
 interface CardFaceProps {
   readonly collectionName: string;
   readonly onEdit?: (nodeId: string) => void;
+  readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTagClick?: (tagName: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
@@ -39,6 +40,7 @@ interface CardFaceProps {
 export const CardFace = ({
   collectionName,
   onEdit,
+  onPermanentDelete,
   onRestore,
   onTagClick,
   onToggleFavorite,
@@ -124,6 +126,7 @@ export const CardFace = ({
       <CardActions
         favorited={(row.favoritedAt ?? null) !== null}
         onEdit={onEdit}
+        onPermanentDelete={onPermanentDelete}
         onRestore={onRestore}
         onToggleFavorite={onToggleFavorite}
         onToggleSelect={onToggleSelect}
