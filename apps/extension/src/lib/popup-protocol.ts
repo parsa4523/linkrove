@@ -6,28 +6,23 @@ export type SocketStateLabel = "closed" | "connecting" | "open";
 export interface ExtensionStatus {
   browser: string | null;
   connected: boolean;
-  degraded: boolean;
   deviceName: string | null;
-  droppedBatches: number;
-  inflightBatches: number;
-  lastAckedBatchId: string | null;
   lastError: string | null;
-  paired: boolean;
-  queueBatches: number;
-  queueOps: number;
+  lastSyncedAt: string | null;
+  paused: boolean;
   socket: SocketStateLabel;
+  syncing: boolean;
 }
 
 export interface PopupGetStateMessage {
   kind: "bmkGetState";
 }
 
-export interface PopupPairMessage {
-  kind: "bmkPair";
-  token: string;
+export interface PopupSyncNowMessage {
+  kind: "bmkSyncNow";
 }
 
-export type PopupMessage = PopupGetStateMessage | PopupPairMessage;
+export type PopupMessage = PopupGetStateMessage | PopupSyncNowMessage;
 
 /** Uniform reply shape for every popup message. */
 export interface PopupReply {
@@ -46,10 +41,7 @@ export const isPopupMessage = (value: unknown): value is PopupMessage => {
   if (!isRecord(value)) {
     return false;
   }
-  if (value.kind === "bmkGetState") {
-    return true;
-  }
-  return value.kind === "bmkPair" && typeof value.token === "string";
+  return value.kind === "bmkGetState" || value.kind === "bmkSyncNow";
 };
 
 export const isExtensionStatus = (value: unknown): value is ExtensionStatus => {
@@ -59,8 +51,8 @@ export const isExtensionStatus = (value: unknown): value is ExtensionStatus => {
   const record: UnknownRecord = value;
   return (
     typeof record.connected === "boolean" &&
-    typeof record.degraded === "boolean" &&
-    typeof record.paired === "boolean" &&
-    typeof record.queueBatches === "number"
+    typeof record.paused === "boolean" &&
+    typeof record.syncing === "boolean" &&
+    typeof record.socket === "string"
   );
 };

@@ -1,19 +1,13 @@
-/* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
-// Config service: file-backed paths, ports and pairing-token management for
-// the Electron main process. All state lives under a caller-supplied userData
-// directory (Electron `app.getPath("userData")`).
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// Config service: file-backed paths and ports for the Electron main process.
+// All state lives under a caller-supplied userData directory (Electron
+// `app.getPath("userData")`).
+import { mkdirSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 
 import { EXTENSION_WS_PORT, RELAY_PORT } from "@bookmark/extension-protocol";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer } from "effect";
 
-export const PAIRING_TOKEN_BYTES = 32;
-export const PAIRING_TOKEN_LENGTH = PAIRING_TOKEN_BYTES * 2;
-
-const TOKEN_PATTERN = /^[0-9a-f]{64}$/u;
 const MIN_PORT = 1;
 const MAX_PORT = 65_535;
 const DECIMAL_RADIX = 10;
@@ -23,8 +17,6 @@ export interface ConfigPaths {
   readonly capturesDir: string;
   readonly logsDir: string;
   readonly pairedClientsPath: string;
-  readonly pairingTokenPath: string;
-  readonly sourcesConfigPath: string;
   readonly userDataDir: string;
 }
 
@@ -33,45 +25,15 @@ export interface ConfigPorts {
   readonly relay: number;
 }
 
-export class ConfigError extends Schema.TaggedError<ConfigError>()(
-  "ConfigError",
-  { cause: Schema.Defect(), message: Schema.String }
-) {}
-
 export interface ConfigService {
   readonly deviceName: string;
   readonly paths: ConfigPaths;
   readonly ports: ConfigPorts;
-  readonly getToken: () => Effect.Effect<string, ConfigError>;
-  /** Sync twin of getToken for sync-only call sites (gateway pairing reads).
-   * Reads the current token file each call, so rotation takes effect
-   * immediately. Returns "" on filesystem failure — the caller logs that; a
-   * "" token simply rejects every pairing attempt until the fs recovers. */
-  readonly getTokenSync: () => string;
-  readonly rotateToken: () => Effect.Effect<string, ConfigError>;
 }
 
 export class Config extends Context.Service<Config, ConfigService>()(
   "bookmark/server-core/Config"
 ) {}
-
-/** 32 random bytes as lowercase hex — the pairing token format. */
-export const generateToken = (): string =>
-  randomBytes(PAIRING_TOKEN_BYTES).toString("hex");
-
-/** Pairing tokens must be 64 lowercase hex characters. */
-export const isValidTokenFormat = (token: string): boolean =>
-  TOKEN_PATTERN.test(token);
-
-/** Constant-time pairing-token comparison; invalid formats never match. */
-export const tokenMatches = (candidate: string, expected: string): boolean => {
-  if (!isValidTokenFormat(candidate) || !isValidTokenFormat(expected)) {
-    return false;
-  }
-  const candidateBytes = Buffer.from(candidate, "utf-8");
-  const expectedBytes = Buffer.from(expected, "utf-8");
-  return timingSafeEqual(candidateBytes, expectedBytes);
-};
 
 /** Parse an env-provided port, falling back when absent or out of range. */
 export const envPort = (raw: string | undefined, fallback: number): number => {
@@ -82,26 +44,6 @@ export const envPort = (raw: string | undefined, fallback: number): number => {
   const inRange =
     Number.isInteger(parsed) && parsed >= MIN_PORT && parsed <= MAX_PORT;
   return inRange ? parsed : fallback;
-};
-
-const attempt = <A>(
-  message: string,
-  thunk: () => A
-): Effect.Effect<A, ConfigError> =>
-  Effect.sync(thunk).pipe(
-    Effect.catchDefect((defect) => new ConfigError({ cause: defect, message }))
-  );
-
-const readToken = (tokenPath: string): string => {
-  if (existsSync(tokenPath)) {
-    const existing = readFileSync(tokenPath, "utf-8").trim();
-    if (isValidTokenFormat(existing)) {
-      return existing;
-    }
-  }
-  const token = generateToken();
-  writeFileSync(tokenPath, `${token}\n`, { mode: 0o600 });
-  return token;
 };
 
 export interface ConfigLayerArgs {
@@ -124,8 +66,6 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
         capturesDir,
         logsDir,
         pairedClientsPath: path.join(args.userDataDir, "paired-clients.json"),
-        pairingTokenPath: path.join(args.userDataDir, "pairing-token"),
-        sourcesConfigPath: path.join(args.userDataDir, "sources.json"),
         userDataDir: args.userDataDir,
       };
       const ports: ConfigPorts = {
@@ -139,27 +79,8 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
 
       return Config.of({
         deviceName,
-        getToken: () =>
-          attempt("read pairing token", () =>
-            readToken(paths.pairingTokenPath)
-          ),
-        getTokenSync: () => {
-          try {
-            return readToken(paths.pairingTokenPath);
-          } catch {
-            return "";
-          }
-        },
         paths,
         ports,
-        rotateToken: () =>
-          attempt("rotate pairing token", () => {
-            const token = generateToken();
-            writeFileSync(paths.pairingTokenPath, `${token}\n`, {
-              mode: 0o600,
-            });
-            return token;
-          }),
       });
     })
   );

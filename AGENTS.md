@@ -2,7 +2,7 @@
 
 This file guides Claude Code (claude.ai/code) and other coding agents working in this repository. `CLAUDE.md` is a symlink to this file.
 
-Bookmark is a cross-browser bookmark sync app: an Electron desktop shell, a WXT browser extension (sensor + actuator), and a relay sync server — built on Effect 4 and Evolu 2 local-first sync. Monorepo managed with Bun workspaces + Turborepo.
+Bookmark is a cross-browser bookmark library app: an Electron desktop shell, a WXT browser extension (add-only capture sensor), and an embedded Evolu relay sync server — built on Effect 4 and Evolu 2 local-first sync. Monorepo managed with Bun workspaces + Turborepo.
 
 ## Commands
 
@@ -30,30 +30,26 @@ bun run fix                # ultracite fix (format + autofix)
 
 ## Architecture
 
-Data flows through two ingestion paths into the renderer's Evolu owner db, then out via an actuator path and Evolu's own sync:
+Data flows one way from browser extensions into the renderer's Evolu owner db, which syncs across devices via Evolu's embedded relay:
 
 ```
-Browser bookmark files ──(ingest-watch, parsers, treeDiff)──┐
-                                                            ├──> Evolu owner db (renderer, OPFS, encrypted)
-Extension sensor ──WS :49871──> ExtensionGateway ──IPC──────┤        │
-                                                            │        ▼ (actuator: diff db vs browser)
-Extension actuator <──────WS :49871 (ActuatorBatch/OpAck)───┘   ActuatorBatch -> extension applies ops
+Extension (getTree() on connect + onCreated) ──WS :49871──> ExtensionGateway ──IPC──> diff-apply (treeDiff) ──> Evolu owner db (renderer, OPFS, encrypted)
 
 Evolu owner db <──Evolu RBSR over WS──> embedded relay (Electron MAIN; ciphertext blobs only;
 bound on all interfaces at :49872, tailnet-exposed; owner-gated via `bookmark:registerEvoluOwnerId`)
 ```
 
-- **`apps/desktop`** — Electron app. Main process: ExtensionGateway (pairing, sensor fan-out to renderer, actuator fan-out back, replay buffer), ingest file-watchers, embedded Evolu relay, capture cache. Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, theme) over the Evolu owner db (`src/evolu/`). IPC contract: preload exposes `window.bookmark` (`bookmark:sourceSnapshot`, `bookmark:sensorBatch`, `bookmark:opAck`, `bookmark:extensionStatus` down; `sendSensorBatchAck`, `sendActuatorBatch`, `requestReingest`, `getConfig`, `registerEvoluOwnerId`, `rotatePairingToken` up).
-- **`apps/extension`** — WXT extension. Sensor watches browser bookmarks → `SensorBatch` frames; actuator applies `ActuatorBatch` ops from the app. Renderer-side echo suppression (store lives in the app).
+- **`apps/desktop`** — Electron app. Main process: ExtensionGateway (localhost auto-pairing, early sensor buffering, ack routing), embedded Evolu relay, capture cache. Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, theme) over the Evolu owner db (`src/evolu/`). IPC contract: preload exposes `window.bookmark` (`bookmark:sensorBatch`, `bookmark:extensionStatus` down; `sendSensorBatchAck`, `markIngestReady`, `getConfig`, `registerEvoluOwnerId` up).
+- **`apps/extension`** — WXT extension. Auto-pairs per profile on localhost (`127.0.0.1:49871`), syncs `browser.bookmarks.getTree()` in 200-item chunks when `(ownerId, treeHash)` changes, and sends live `onCreated` bookmark events (with ancestor folders) as `SensorBatch` frames.
 - **`packages/schema`** — Evolu schema: tables, named queries, write builders, the `applyWrites` adapter, UI row shapes (`bridge.ts`), deterministic ids (`ids.ts`), Evolu node polyfills (`polyfill.ts`).
-- **`packages/extension-protocol`** — wire protocol v1 (Effect Schema tagged structs, JSON frames): SensorOp/ActuatorOp unions, `parseFrame`/`encodeFrame`, `contentHashKey`, ports 49871 (extension) / 49872 (relay), `SUPPRESSION_TTL_MS`.
-- **`packages/ingest`** — browser parsers (Chromium/Firefox/Safari), browser-source registry, and `treeDiff` (parsed vs canonical vs mappings vs ledger → Evolu change-sets applied with `applyWrites`; must be idempotent — second run emits zero changes).
-- **`packages/server-core`** — shared Effect layers/services: extension gateway, embedded Evolu relay (`evolu-relay.ts`), ingest-watch, config, sql (capture cache), logger.
+- **`packages/extension-protocol`** — wire protocol v1 (Effect Schema tagged structs, JSON frames): `ClientHello`, `ServerHello`, `SensorBatch`, `SensorBatchAck`, `Ping`, `Pong`, `PageMetadata`, `parseFrame`/`encodeFrame`, ports 49871 (extension) / 49872 (relay).
+- **`packages/ingest`** — pure add-only `treeDiff` (`parsed` vs `canonical` vs `mappings` → Evolu change-sets applied with `applyWrites`): deduplicates by `urlNormalized` across all canonical rows (live, Archived, and `isDeleted` tombstones), materializes ancestor collections on demand, and is twice-idempotent.
+- **`packages/server-core`** — shared Effect layers/services: extension gateway, embedded Evolu relay (`evolu-relay.ts`), config, sql (capture cache), logger.
 
 ### Key invariants
 
-- **Mapping-id namespaces must converge**: sensor-path diff uses `${browserClientId}:extension:` prefixes while snapshot path mints `${browser}:${profile}:` — the gateway links `browserClientId` → `(browser, profileAlias)` so one node isn't ingested twice (echo-ledger suppression via `contentHashKey` + TTL is the only other guard).
-- **treeDiff is twice-idempotent over change-sets**: running it again on the just-materialized state emits zero changes. Prove changes with `cd packages/ingest && bun run verify:treediff` (bounded-exhaustive, ~11.6k scenarios).
+- **Add-only + URL dedupe + tombstone retention**: `treeDiff` skips already-mapped nodes and any bookmark whose `urlNormalized` matches an existing row (live, Archived, or `isDeleted`), and materializes ancestor collections only when a non-duplicate bookmark under them is added.
+- **treeDiff is twice-idempotent over change-sets**: running it again on the just-materialized state emits zero changes (verified in `packages/ingest/src/diff/real-apply.test.ts` and `index.test.ts`).
 - **Every Evolu query row is nullable** (remote patches materialize sparse rows) and carries the system columns `ownerId`/`isDeleted`. Narrow at one boundary: `apps/desktop/src/lib/library.ts`.
 - **The relay is reconstructible, not regenerable**: deleting `<userData>/evolu-relay.db` is safe (clients repopulate it from local dbs); its queued mail is not, so restart tolerance for Evolu's bare `CREATE TABLE` DDL lives in `evolu-relay.ts` (`tolerateDriver`), never a db wipe.
 - **`docs/implementation-notes.md` pins cross-package contracts** (protocol schemas, diff behavior, IPC channels, relay contract). Read it before changing any protocol/schema/sync surface, and update it when contracts change.

@@ -1,6 +1,4 @@
-// The settings main view: back header, Sources/Sync/Appearance panels, and
-// the Browsers section (sync-library-to-browsers push). The sync pipeline is
-// owned by App — this component only renders its state and fires onSyncNow.
+// The settings main view: back header and Sources/Sync/Appearance/Confirmations panels.
 import { ChevronLeft } from "lucide-react";
 import { useState } from "react";
 
@@ -8,22 +6,15 @@ import {
   readSkipArchiveConfirm,
   writeSkipArchiveConfirm,
 } from "../../lib/ui-prefs";
-import { Button } from "../../ui/button";
 import { AppearancePanel } from "../settings/appearance-panel";
 import { SourcesPanel } from "../settings/sources-panel";
 import { SyncPanel } from "../settings/sync-panel";
 
 interface SettingsViewProps {
   readonly onBack: () => void;
-  readonly onSyncNow: () => void;
-  readonly syncing: boolean;
 }
 
-export const SettingsView = ({
-  onBack,
-  onSyncNow,
-  syncing,
-}: SettingsViewProps) => {
+export const SettingsView = ({ onBack }: SettingsViewProps) => {
   const [askOnArchive, setAskOnArchive] = useState(
     () => !readSkipArchiveConfirm()
   );
@@ -64,23 +55,6 @@ export const SettingsView = ({
           </label>
           <p className="text-ink-faint text-[11px]">
             Bulk archive and permanent deletion always ask for confirmation.
-          </p>
-        </section>
-        <section className="flex flex-col gap-2">
-          <h2 className="text-ink text-[15px] font-semibold">Browsers</h2>
-          <Button
-            className="w-fit"
-            disabled={syncing}
-            onClick={onSyncNow}
-            shape="pill"
-            size="sm"
-            variant="accent"
-          >
-            {syncing ? "Syncing…" : "Sync library to browsers"}
-          </Button>
-          <p className="text-ink-faint text-[11px]">
-            Pushes the local library into every connected extension (creates
-            missing bookmarks, updates changed ones).
           </p>
         </section>
       </div>

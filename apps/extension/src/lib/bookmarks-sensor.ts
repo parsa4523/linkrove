@@ -1,155 +1,165 @@
 import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
-import type { SensorOp } from "@bookmark/extension-protocol";
+import type { Browser } from "@bookmark/extension-protocol";
 
-import type { SensorBatchMessage } from "./wire-types.ts";
+import type { SensorBatchMessage, SensorCreatedMessage } from "./wire-types.ts";
 
-export interface ChangedEvent {
-  externalId: string;
-  title: string;
-  url: string | null;
-}
-
-export interface CreatedEvent {
-  externalId: string;
-  index: number;
-  parentExternalId: string | null;
-  title: string;
-  url: string | null;
+export interface BrowserBookmarkNodeLike {
+  readonly children?: readonly BrowserBookmarkNodeLike[];
+  readonly id: string;
+  readonly index?: number;
+  readonly parentId?: string;
+  readonly title?: string;
+  readonly type?: string;
+  readonly url?: string;
 }
 
 export interface DebounceScheduler {
   delay: (delayMs: number, fire: () => void) => void;
 }
 
-export interface MovedEvent {
-  externalId: string;
-  index: number;
-  parentExternalId: string | null;
-}
-
-export interface RemovedEvent {
-  externalId: string;
-}
-
 export interface SensorDeps {
-  /** Returns the paired client id, or null while unpaired (batches are dropped). */
+  browser: () => Browser | null;
   browserClientId: () => string | null;
   debounceMs: number;
   newBatchId: () => string;
-  nowIso: () => string;
   onBatch: (batch: SensorBatchMessage) => void;
   scheduler: DebounceScheduler;
 }
 
 export interface SensorCore {
-  changed: (event: ChangedEvent) => void;
-  created: (event: CreatedEvent) => void;
-  /** Builds and emits at most one batch; returns the emitted batches. */
+  clear: () => void;
   flush: () => SensorBatchMessage[];
-  moved: (event: MovedEvent) => void;
-  removed: (event: RemovedEvent) => void;
+  pushCreated: (ops: readonly SensorCreatedMessage[]) => void;
 }
 
-type CreatedOp = Extract<SensorOp, { _tag: "created" }>;
-type MovedOp = Extract<SensorOp, { _tag: "moved" }>;
-type RemovedOp = Extract<SensorOp, { _tag: "removed" }>;
-type UpdatedOp = Extract<SensorOp, { _tag: "updated" }>;
+export const SYNTHETIC_ROOT_IDS: ReadonlySet<string> = new Set([
+  "0",
+  "root________",
+]);
 
-interface PendingEntry {
-  created: CreatedOp | null;
-  moved: MovedOp | null;
-  order: number;
-  removed: RemovedOp | null;
-  updated: UpdatedOp | null;
-}
+/**
+ * Flattens `browser.bookmarks.getTree()` into pre-order (parents before
+ * children) SensorCreated ops, skipping synthetic root containers (`"0"`,
+ * `"root________"`) and separators.
+ */
+export const flattenBookmarkTree = (
+  roots: readonly BrowserBookmarkNodeLike[],
+  happenedAt: string
+): SensorCreatedMessage[] => {
+  const ops: SensorCreatedMessage[] = [];
 
-const coalesceEntry = (entry: PendingEntry): SensorOp[] => {
-  if (entry.removed !== null) {
-    // created+removed inside one window cancel out to nothing.
-    if (entry.created !== null) {
-      return [];
+  const visit = (
+    node: BrowserBookmarkNodeLike,
+    parentExternalId: string | null
+  ): void => {
+    if (node.type === "separator") {
+      return;
     }
-    return [entry.removed];
-  }
-  const { created } = entry;
-  if (created !== null) {
-    const { moved } = entry;
-    const { updated } = entry;
-    const merged: CreatedOp = {
-      _tag: "created",
-      externalId: created.externalId,
-      happenedAt:
-        updated?.happenedAt ?? moved?.happenedAt ?? created.happenedAt,
-      index: moved?.index ?? created.index,
-      parentExternalId: moved?.parentExternalId ?? created.parentExternalId,
-      title: updated?.title ?? created.title,
-      url: updated?.url ?? created.url,
-    };
-    return [merged];
-  }
-  const ops: SensorOp[] = [];
-  if (entry.updated !== null) {
-    ops.push(entry.updated);
-  }
-  if (entry.moved !== null) {
-    ops.push(entry.moved);
+    if (
+      SYNTHETIC_ROOT_IDS.has(node.id) ||
+      (node.parentId === undefined && node.url === undefined)
+    ) {
+      if (node.children !== undefined) {
+        for (const child of node.children) {
+          visit(child, null);
+        }
+      }
+      return;
+    }
+
+    const isBookmark = node.url !== undefined;
+    if (isBookmark) {
+      ops.push({
+        _tag: "created",
+        externalId: node.id,
+        happenedAt,
+        index: node.index ?? 0,
+        parentExternalId,
+        title: node.title ?? "",
+        url: node.url ?? null,
+      });
+      return;
+    }
+
+    if (node.children !== undefined) {
+      ops.push({
+        _tag: "created",
+        externalId: node.id,
+        happenedAt,
+        index: node.index ?? 0,
+        parentExternalId,
+        title: node.title ?? "",
+        url: null,
+      });
+      for (const child of node.children) {
+        visit(child, node.id);
+      }
+    }
+  };
+
+  for (const root of roots) {
+    visit(root, null);
   }
   return ops;
 };
 
 /**
- * Browser-agnostic sensor core: records raw bookmark events, coalesces them
- * during a debounce window (per-id create/update/move collapse, create+remove
- * cancellation) and emits one SensorBatch per flush.
+ * Computes a deterministic SHA-256 hex digest of flattened bookmark tree ops
+ * (excluding volatile `happenedAt` / `index` fields) so idle reconnects can
+ * skip re-sending unchanged trees.
+ */
+export const computeTreeHash = async (
+  ops: readonly SensorCreatedMessage[]
+): Promise<string> => {
+  const payload = ops
+    .map(
+      (op) =>
+        `${op.externalId}\u0000${op.parentExternalId ?? ""}\u0000${op.title}\u0000${op.url ?? ""}`
+    )
+    .join("\u0001");
+  const bytes = new TextEncoder().encode(payload);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+};
+
+/** Splits ops into fixed-size chunks while preserving pre-order. */
+export const chunkOps = (
+  ops: readonly SensorCreatedMessage[],
+  chunkSize: number
+): SensorCreatedMessage[][] => {
+  const chunks: SensorCreatedMessage[][] = [];
+  for (let offset = 0; offset < ops.length; offset += chunkSize) {
+    chunks.push(ops.slice(offset, offset + chunkSize));
+  }
+  return chunks;
+};
+
+/**
+ * Live `onCreated` debouncer: buffers newly created bookmarks (and their
+ * ancestor folders), deduplicating by `externalId` while preserving insertion
+ * order so ancestor folders always precede bookmarks.
  */
 export const createSensorCore = (deps: SensorDeps): SensorCore => {
   let armed = false;
-  let nextOrder = 0;
-  const pending = new Map<string, PendingEntry>();
-
-  const entryFor = (externalId: string): PendingEntry => {
-    const existing = pending.get(externalId);
-    if (existing !== undefined) {
-      return existing;
-    }
-    const entry: PendingEntry = {
-      created: null,
-      moved: null,
-      order: nextOrder,
-      removed: null,
-      updated: null,
-    };
-    nextOrder += 1;
-    pending.set(externalId, entry);
-    return entry;
-  };
+  const pending = new Map<string, SensorCreatedMessage>();
 
   const flush = (): SensorBatchMessage[] => {
     armed = false;
-    const ordered = [...pending.entries()].toSorted(
-      (left, right) => left[1].order - right[1].order
-    );
+    const ops = [...pending.values()];
     pending.clear();
-    nextOrder = 0;
 
+    const browser = deps.browser();
     const browserClientId = deps.browserClientId();
-    if (ordered.length === 0 || browserClientId === null) {
-      return [];
-    }
-
-    const ops: SensorOp[] = [];
-    for (const [, entry] of ordered) {
-      for (const op of coalesceEntry(entry)) {
-        ops.push(op);
-      }
-    }
-    if (ops.length === 0) {
+    if (ops.length === 0 || browser === null || browserClientId === null) {
       return [];
     }
 
     const batch: SensorBatchMessage = {
       _tag: "sensorBatch",
       batchId: deps.newBatchId(),
+      browser,
       browserClientId,
       ops,
       v: PROTOCOL_VERSION,
@@ -169,46 +179,20 @@ export const createSensorCore = (deps: SensorDeps): SensorCore => {
   };
 
   return {
-    changed: (event: ChangedEvent): void => {
-      entryFor(event.externalId).updated = {
-        _tag: "updated",
-        externalId: event.externalId,
-        happenedAt: deps.nowIso(),
-        title: event.title,
-        url: event.url,
-      };
-      arm();
-    },
-    created: (event: CreatedEvent): void => {
-      entryFor(event.externalId).created = {
-        _tag: "created",
-        externalId: event.externalId,
-        happenedAt: deps.nowIso(),
-        index: event.index,
-        parentExternalId: event.parentExternalId,
-        title: event.title,
-        url: event.url,
-      };
-      arm();
+    clear: () => {
+      armed = false;
+      pending.clear();
     },
     flush,
-    moved: (event: MovedEvent): void => {
-      entryFor(event.externalId).moved = {
-        _tag: "moved",
-        externalId: event.externalId,
-        happenedAt: deps.nowIso(),
-        index: event.index,
-        parentExternalId: event.parentExternalId,
-      };
-      arm();
-    },
-    removed: (event: RemovedEvent): void => {
-      entryFor(event.externalId).removed = {
-        _tag: "removed",
-        externalId: event.externalId,
-        happenedAt: deps.nowIso(),
-      };
-      arm();
+    pushCreated: (ops) => {
+      for (const op of ops) {
+        if (!pending.has(op.externalId)) {
+          pending.set(op.externalId, op);
+        }
+      }
+      if (pending.size > 0) {
+        arm();
+      }
     },
   };
 };

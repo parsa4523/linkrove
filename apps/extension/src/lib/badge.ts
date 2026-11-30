@@ -13,14 +13,13 @@ interface BadgeApi {
   setBadgeText: (details: BadgeTextDetails) => Promise<void>;
 }
 
-const COLOR_DEGRADED = "#f59e0b";
-const COLOR_UNPAIRED = "#dc2626";
+const COLOR_PAUSED = "#f59e0b";
 
 const noop = (): Promise<void> => Promise.resolve();
 
 /**
  * Resolves the action API (`browser.action`), returning null on browsers that
- * do not expose it (older Firefox MV2 background pages).
+ * do not expose it.
  */
 export const findBadgeApi = (): BadgeApi | null => {
   const candidate: unknown = browser.action;
@@ -37,13 +36,12 @@ export const findBadgeApi = (): BadgeApi | null => {
 
 export interface Badge {
   clear: () => Promise<void>;
-  degraded: (batchCount: number) => Promise<void>;
-  unpaired: () => Promise<void>;
+  paused: () => Promise<void>;
 }
 
 export const createBadge = (api: BadgeApi | null): Badge => {
   if (api === null) {
-    return { clear: noop, degraded: noop, unpaired: noop };
+    return { clear: noop, paused: noop };
   }
   const setText = async (text: string, color?: string): Promise<void> => {
     if (color !== undefined) {
@@ -53,8 +51,6 @@ export const createBadge = (api: BadgeApi | null): Badge => {
   };
   return {
     clear: (): Promise<void> => setText(""),
-    degraded: (batchCount: number): Promise<void> =>
-      setText(String(Math.min(batchCount, 99)), COLOR_DEGRADED),
-    unpaired: (): Promise<void> => setText("!", COLOR_UNPAIRED),
+    paused: (): Promise<void> => setText("II", COLOR_PAUSED),
   };
 };

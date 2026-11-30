@@ -1,8 +1,8 @@
 /* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
-// ExtensionGateway service: `ws` WebSocketServer on the extension port.
-// Handles pairing (token file), a connection registry keyed by browserClientId,
-// per-client replay buffers, actuator fan-out (skipping the origin client) and
-// ack forwarding to/from the renderer bridge.
+// ExtensionGateway service: `ws` WebSocketServer bound to 127.0.0.1 on the
+// extension port. Auto-pairs local browser extensions by (browser,
+// profileAlias), buffers incoming SensorBatches until the renderer mounts, and
+// routes SensorBatchAck replies back by browserClientId.
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -12,35 +12,19 @@ import {
   parseFrame,
 } from "@bookmark/extension-protocol";
 import type {
-  WireMessage,
-  ActuatorBatch,
   Browser,
-  ClientHello,
-  OpAck,
-  PairRequest,
-  ReplayRequest,
-  SensorBatch,
-  SensorBatchAck,
+  ClientHelloMessage,
+  SensorBatchAckMessage,
+  SensorBatchMessage,
+  WireMessage,
 } from "@bookmark/extension-protocol";
 import { Context, Effect, Layer, Schema } from "effect";
 import { WebSocketServer } from "ws";
 
-import { Config, tokenMatches } from "./config.ts";
+import { Config } from "./config.ts";
 import { Logger } from "./logger.ts";
-import { errorMessage } from "./ports.ts";
 
-type ActuatorBatchMessage = typeof ActuatorBatch.Type;
-type ClientHelloMessage = typeof ClientHello.Type;
-type OpAckMessage = typeof OpAck.Type;
-type PairRequestMessage = typeof PairRequest.Type;
-type ReplayRequestMessage = typeof ReplayRequest.Type;
-type SensorBatchAckMessage = typeof SensorBatchAck.Type;
-type SensorBatchMessage = typeof SensorBatch.Type;
-
-export const REPLAY_BUFFER_LIMIT = 200;
-
-/** Max actuator batches parked while no paired client is connected. */
-export const ACTUATOR_PARK_LIMIT = 100;
+export const PENDING_SENSOR_LIMIT = 200;
 
 export interface PairedClientsFile {
   clients: Record<string, string>;
@@ -51,6 +35,9 @@ const PairedClientsSchema = Schema.Struct({
 });
 
 const decodePairedClients = Schema.decodeUnknownSync(PairedClientsSchema);
+
+const errorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 export const pairingKey = (browser: string, profileAlias: string): string =>
   `${browser}:${profileAlias}`;
@@ -106,45 +93,6 @@ export const isKnownClient = (
   return file.clients[pairingKey(browser, profileAlias)] === candidateId;
 };
 
-export const pairingRequired = (args: {
-  readonly knownClientId: boolean;
-  readonly tokenValid: boolean;
-}): boolean => !args.tokenValid && !args.knownClientId;
-
-/** Bounded per-client replay window of sensor batches. */
-export class ReplayBuffer {
-  private readonly batches: SensorBatchMessage[] = [];
-
-  contains(batchId: string): boolean {
-    return this.batches.some((batch) => batch.batchId === batchId);
-  }
-
-  push(...incoming: SensorBatchMessage[]): void {
-    this.batches.push(...incoming);
-    const overflow = this.batches.length - REPLAY_BUFFER_LIMIT;
-    if (overflow > 0) {
-      this.batches.splice(0, overflow);
-    }
-  }
-
-  since(afterBatchId: string | null): SensorBatchMessage[] {
-    if (afterBatchId === null) {
-      return [...this.batches];
-    }
-    const index = this.batches.findIndex(
-      (batch) => batch.batchId === afterBatchId
-    );
-    if (index === -1) {
-      return [...this.batches];
-    }
-    return this.batches.slice(index + 1);
-  }
-
-  size(): number {
-    return this.batches.length;
-  }
-}
-
 export type GatewaySocketEvent = "close" | "message";
 
 export type GatewaySocketListener = (data: unknown) => void;
@@ -168,25 +116,20 @@ export interface GatewayStatus {
 
 export interface GatewayBridge {
   readonly onExtensionStatus?: (status: GatewayStatus) => void;
-  readonly onOpAck?: (ack: OpAckMessage) => void;
   readonly onSensorBatch?: (batch: SensorBatchMessage) => void;
 }
 
 export interface GatewayConnectionInfo {
   readonly browser: Browser;
   readonly browserClientId: string;
-  readonly deviceName: string | null;
   readonly profileAlias: string;
 }
 
 interface ConnectionEntry {
   browser: Browser | null;
   browserClientId: string | null;
-  deviceName: string | null;
-  helloed: boolean;
   paired: boolean;
   profileAlias: string | null;
-  readonly replay: ReplayBuffer;
   readonly socket: GatewaySocketLike;
 }
 
@@ -194,7 +137,6 @@ export interface GatewayCoreArgs {
   readonly deviceName: () => string;
   readonly loadPairedClients: () => PairedClientsFile;
   readonly persistPairedClients: (file: PairedClientsFile) => void;
-  readonly token: () => string;
   readonly trace?: (message: string) => void;
 }
 
@@ -202,12 +144,10 @@ export interface GatewayCore {
   readonly acceptSocket: (socket: GatewaySocketLike) => void;
   readonly connectedCount: () => number;
   readonly connections: () => GatewayConnectionInfo[];
-  readonly sendActuatorBatch: (batch: ActuatorBatchMessage) => void;
-  readonly sendSensorBatchAck: (
-    ack: SensorBatchAckMessage,
-    browserClientId?: string
-  ) => void;
+  readonly markRendererReady: () => void;
+  readonly sendSensorBatchAck: (ack: SensorBatchAckMessage) => void;
   readonly setBridge: (bridge: GatewayBridge) => void;
+  readonly setOwnerId: (ownerId: string | null) => void;
   readonly stop: () => void;
 }
 
@@ -222,12 +162,9 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
   const sockets = new Map<GatewaySocketLike, ConnectionEntry>();
   const byClientId = new Map<string, ConnectionEntry>();
   let bridge: GatewayBridge = {};
-  // Actuator batches emitted while no paired client is connected park here
-  // and drain on the next register — the extension reconnects between the
-  // renderer's push and its own listen window, and without this the batch
-  // is silently lost (the sensor path has a replay buffer; the actuator
-  // path had none).
-  let pendingActuator: ActuatorBatchMessage[] = [];
+  let currentOwnerId: string | null = null;
+  let rendererReady = false;
+  let pendingSensorBatches: SensorBatchMessage[] = [];
 
   const trace = (message: string): void => {
     args.trace?.(message);
@@ -245,18 +182,27 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     }
   };
 
-  const drainPendingActuator = (): void => {
-    if (pendingActuator.length === 0 || byClientId.size === 0) {
+  const sendHello = (entry: ConnectionEntry, browserClientId: string): void => {
+    send(entry, {
+      _tag: "serverHello",
+      browserClientId,
+      deviceName: args.deviceName(),
+      ownerId: currentOwnerId,
+      v: PROTOCOL_VERSION,
+    });
+  };
+
+  const drainPendingSensors = (): void => {
+    if (!rendererReady || bridge.onSensorBatch === undefined) {
       return;
     }
-    const parked = pendingActuator;
-    pendingActuator = [];
+    if (pendingSensorBatches.length === 0) {
+      return;
+    }
+    const parked = pendingSensorBatches;
+    pendingSensorBatches = [];
     for (const batch of parked) {
-      for (const entry of byClientId.values()) {
-        if (entry.browserClientId !== batch.originClientId) {
-          send(entry, batch);
-        }
-      }
+      bridge.onSensorBatch(batch);
     }
   };
 
@@ -270,8 +216,6 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     if (previous !== undefined && previous !== entry) {
       previous.browserClientId = null;
       previous.paired = false;
-      // The evicted socket stays connected otherwise and could re-hello to
-      // steal the id back.
       previous.socket.close();
       sockets.delete(previous.socket);
     }
@@ -281,14 +225,12 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     entry.profileAlias = profileAlias;
     byClientId.set(browserClientId, entry);
     statusChanged();
-    drainPendingActuator();
   };
 
   const handleClientHello = (
     entry: ConnectionEntry,
     hello: ClientHelloMessage
   ): void => {
-    entry.helloed = true;
     entry.browser = hello.browser;
     entry.profileAlias = hello.profileAlias;
     if (hello.protocolVersion !== PROTOCOL_VERSION) {
@@ -303,69 +245,15 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
       hello.profileAlias,
       hello.browserClientId
     );
-    const expected = args.token();
-    const tokenValid =
-      hello.pairingToken !== null && tokenMatches(hello.pairingToken, expected);
-    if (known || tokenValid) {
-      const browserClientId =
-        known && hello.browserClientId !== null
-          ? hello.browserClientId
-          : stableClientId(file, hello.browser, hello.profileAlias);
-      if (!known) {
-        args.persistPairedClients(file);
-      }
-      register(entry, hello.browser, hello.profileAlias, browserClientId);
-      send(entry, {
-        _tag: "serverHello",
-        deviceName: args.deviceName(),
-        pairingRequired: false,
-        v: PROTOCOL_VERSION,
-      });
-      return;
+    const browserClientId =
+      known && hello.browserClientId !== null
+        ? hello.browserClientId
+        : stableClientId(file, hello.browser, hello.profileAlias);
+    if (!known) {
+      args.persistPairedClients(file);
     }
-    send(entry, {
-      _tag: "serverHello",
-      deviceName: args.deviceName(),
-      pairingRequired: pairingRequired({ knownClientId: known, tokenValid }),
-      v: PROTOCOL_VERSION,
-    });
-  };
-
-  const handlePairRequest = (
-    entry: ConnectionEntry,
-    request: PairRequestMessage
-  ): void => {
-    if (entry.browser === null || entry.profileAlias === null) {
-      send(entry, {
-        _tag: "pairRejected",
-        reason: "clientHello required before pairRequest",
-        v: PROTOCOL_VERSION,
-      });
-      return;
-    }
-    if (!tokenMatches(request.pairingToken, args.token())) {
-      send(entry, {
-        _tag: "pairRejected",
-        reason: "invalid pairing token",
-        v: PROTOCOL_VERSION,
-      });
-      return;
-    }
-    const file = args.loadPairedClients();
-    const browserClientId = stableClientId(
-      file,
-      entry.browser,
-      entry.profileAlias
-    );
-    args.persistPairedClients(file);
-    entry.deviceName = request.deviceName;
-    register(entry, entry.browser, entry.profileAlias, browserClientId);
-    send(entry, {
-      _tag: "pairAccepted",
-      browserClientId,
-      deviceName: args.deviceName(),
-      v: PROTOCOL_VERSION,
-    });
+    register(entry, hello.browser, hello.profileAlias, browserClientId);
+    sendHello(entry, browserClientId);
   };
 
   const handleSensorBatch = (
@@ -379,20 +267,17 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
       trace(`sensorBatch client mismatch: ${batch.browserClientId}`);
       return;
     }
-    entry.replay.push(batch);
-    bridge.onSensorBatch?.(batch);
-  };
-
-  const handleReplayRequest = (
-    entry: ConnectionEntry,
-    request: ReplayRequestMessage
-  ): void => {
-    if (!entry.paired || entry.browserClientId === null) {
+    if (!rendererReady || bridge.onSensorBatch === undefined) {
+      pendingSensorBatches.push(batch);
+      if (pendingSensorBatches.length > PENDING_SENSOR_LIMIT) {
+        pendingSensorBatches.splice(
+          0,
+          pendingSensorBatches.length - PENDING_SENSOR_LIMIT
+        );
+      }
       return;
     }
-    for (const batch of entry.replay.since(request.afterBatchId)) {
-      send(entry, batch);
-    }
+    bridge.onSensorBatch(batch);
   };
 
   const handleMessage = (entry: ConnectionEntry, data: unknown): void => {
@@ -407,22 +292,8 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
         handleClientHello(entry, message);
         break;
       }
-      case "opAck": {
-        if (entry.paired) {
-          bridge.onOpAck?.(message);
-        }
-        break;
-      }
-      case "pairRequest": {
-        handlePairRequest(entry, message);
-        break;
-      }
       case "ping": {
         send(entry, { _tag: "pong", t: message.t, v: PROTOCOL_VERSION });
-        break;
-      }
-      case "replayRequest": {
-        handleReplayRequest(entry, message);
         break;
       }
       case "sensorBatch": {
@@ -435,25 +306,13 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     }
   };
 
-  const findEntryByBatchId = (batchId: string): ConnectionEntry | undefined => {
-    for (const entry of byClientId.values()) {
-      if (entry.replay.contains(batchId)) {
-        return entry;
-      }
-    }
-    return undefined;
-  };
-
   return {
     acceptSocket: (socket) => {
       const entry: ConnectionEntry = {
         browser: null,
         browserClientId: null,
-        deviceName: null,
-        helloed: false,
         paired: false,
         profileAlias: null,
-        replay: new ReplayBuffer(),
         socket,
       };
       sockets.set(socket, entry);
@@ -478,49 +337,19 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
           infos.push({
             browser: entry.browser,
             browserClientId,
-            deviceName: entry.deviceName,
             profileAlias: entry.profileAlias,
           });
         }
       }
       return infos;
     },
-    sendActuatorBatch: (batch) => {
-      if (byClientId.size === 0) {
-        pendingActuator.push(batch);
-        if (pendingActuator.length > ACTUATOR_PARK_LIMIT) {
-          pendingActuator.splice(
-            0,
-            pendingActuator.length - ACTUATOR_PARK_LIMIT
-          );
-        }
-        return;
-      }
-      let delivered = false;
-      for (const entry of byClientId.values()) {
-        if (entry.browserClientId !== batch.originClientId) {
-          send(entry, batch);
-          delivered = true;
-        }
-      }
-      // Every connected client was the origin (single-browser setup mid
-      // reconnect): park instead of dropping.
-      if (!delivered) {
-        pendingActuator.push(batch);
-        if (pendingActuator.length > ACTUATOR_PARK_LIMIT) {
-          pendingActuator.splice(
-            0,
-            pendingActuator.length - ACTUATOR_PARK_LIMIT
-          );
-        }
-      }
+    markRendererReady: () => {
+      rendererReady = true;
+      statusChanged();
+      drainPendingSensors();
     },
-    sendSensorBatchAck: (ack, browserClientId) => {
-      const target =
-        browserClientId === undefined
-          ? findEntryByBatchId(ack.batchId)
-          : (byClientId.get(browserClientId) ??
-            findEntryByBatchId(ack.batchId));
+    sendSensorBatchAck: (ack) => {
+      const target = byClientId.get(ack.browserClientId);
       if (target === undefined) {
         trace(`sensorBatchAck has no connection: ${ack.batchId}`);
         return;
@@ -530,6 +359,13 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
     setBridge: (next) => {
       bridge = next;
       statusChanged();
+      drainPendingSensors();
+    },
+    setOwnerId: (ownerId) => {
+      currentOwnerId = ownerId;
+      for (const [browserClientId, entry] of byClientId) {
+        sendHello(entry, browserClientId);
+      }
     },
     stop: () => {
       for (const entry of sockets.values()) {
@@ -537,7 +373,7 @@ export const makeGatewayCore = (args: GatewayCoreArgs): GatewayCore => {
       }
       sockets.clear();
       byClientId.clear();
-      pendingActuator = [];
+      pendingSensorBatches = [];
     },
   };
 };
@@ -549,13 +385,11 @@ export class GatewayError extends Schema.TaggedError<GatewayError>()(
 
 export interface ExtensionGatewayService {
   readonly connections: () => GatewayConnectionInfo[];
-  readonly sendActuatorBatch: (
-    batch: ActuatorBatchMessage
-  ) => Effect.Effect<void>;
+  readonly markRendererReady: () => Effect.Effect<void>;
   readonly sendSensorBatchAck: (
-    ack: SensorBatchAckMessage,
-    browserClientId?: string
+    ack: SensorBatchAckMessage
   ) => Effect.Effect<void>;
+  readonly setOwnerId: (ownerId: string | null) => Effect.Effect<void>;
   readonly setRendererBridge: (bridge: GatewayBridge) => void;
   readonly start: () => Effect.Effect<void, GatewayError>;
   readonly stop: () => Effect.Effect<void>;
@@ -597,13 +431,6 @@ export const ExtensionGatewayLive: Layer.Layer<
           });
         }
       },
-      token: () => {
-        const token = config.getTokenSync();
-        if (token === "") {
-          logger.warn("pairing token unreadable; pairing is disabled");
-        }
-        return token;
-      },
       trace: (message) => {
         logger.debug(message);
       },
@@ -636,13 +463,17 @@ export const ExtensionGatewayLive: Layer.Layer<
 
     return ExtensionGateway.of({
       connections: () => core.connections(),
-      sendActuatorBatch: (batch) =>
+      markRendererReady: () =>
         Effect.sync(() => {
-          core.sendActuatorBatch(batch);
+          core.markRendererReady();
         }),
-      sendSensorBatchAck: (ack, browserClientId) =>
+      sendSensorBatchAck: (ack) =>
         Effect.sync(() => {
-          core.sendSensorBatchAck(ack, browserClientId);
+          core.sendSensorBatchAck(ack);
+        }),
+      setOwnerId: (ownerId) =>
+        Effect.sync(() => {
+          core.setOwnerId(ownerId);
         }),
       setRendererBridge: (bridge) => {
         core.setBridge(bridge);

@@ -1,8 +1,16 @@
 import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
 import { describe, expect, it } from "vitest";
 
-import { createSensorCore } from "./bookmarks-sensor.ts";
-import type { DebounceScheduler, SensorDeps } from "./bookmarks-sensor.ts";
+import {
+  chunkOps,
+  computeTreeHash,
+  createSensorCore,
+  flattenBookmarkTree,
+} from "./bookmarks-sensor.ts";
+import type {
+  BrowserBookmarkNodeLike,
+  DebounceScheduler,
+} from "./bookmarks-sensor.ts";
 import type { SensorBatchMessage } from "./wire-types.ts";
 
 interface FakeScheduler extends DebounceScheduler {
@@ -17,214 +25,162 @@ const createFakeScheduler = (): FakeScheduler => {
       fires.push(fire);
     },
     fire: (): void => {
-      const fire = fires.shift();
-      fire?.();
+      const next = fires.shift();
+      next?.();
     },
     pendingCount: (): number => fires.length,
   };
 };
 
-interface Harness {
-  batches: SensorBatchMessage[];
-  core: ReturnType<typeof createSensorCore>;
-  scheduler: FakeScheduler;
-}
+describe("flattenBookmarkTree", () => {
+  it("skips synthetic root and separators, keeping pre-order parent-before-child", () => {
+    const tree: BrowserBookmarkNodeLike[] = [
+      {
+        children: [
+          {
+            children: [
+              { id: "sep", parentId: "1", type: "separator" },
+              {
+                children: [
+                  {
+                    id: "b1",
+                    index: 0,
+                    parentId: "f1",
+                    title: "Docs",
+                    url: "https://docs.example",
+                  },
+                ],
+                id: "f1",
+                index: 1,
+                parentId: "1",
+                title: "Work",
+              },
+            ],
+            id: "1",
+            index: 0,
+            parentId: "0",
+            title: "Bookmarks Bar",
+          },
+        ],
+        id: "0",
+        title: "",
+      },
+    ];
 
-const createHarness = (clientId: string | null = "client-1"): Harness => {
-  const batches: SensorBatchMessage[] = [];
-  const scheduler = createFakeScheduler();
-  let batchCounter = 0;
-  const deps: SensorDeps = {
-    browserClientId: () => clientId,
-    debounceMs: 500,
-    newBatchId: (): string => {
-      batchCounter += 1;
-      return `batch-${String(batchCounter)}`;
-    },
-    nowIso: (): string => "2026-01-01T00:00:00.000Z",
-    onBatch: (batch): void => {
-      batches.push(batch);
-    },
-    scheduler,
-  };
-  return { batches, core: createSensorCore(deps), scheduler };
-};
+    const ops = flattenBookmarkTree(tree, "2026-01-01T00:00:00.000Z");
+    expect(
+      ops.map((op) => [op.externalId, op.parentExternalId, op.url])
+    ).toEqual([
+      ["1", null, null],
+      ["f1", "1", null],
+      ["b1", "f1", "https://docs.example"],
+    ]);
+  });
+});
 
-describe("createSensorCore debounce coalescing", () => {
-  it("arms the debounce timer once for a burst of events", () => {
-    const { core, scheduler } = createHarness();
+describe("computeTreeHash & chunkOps", () => {
+  it("computes deterministic hashes ignoring happenedAt and chunks evenly", async () => {
+    const tree: BrowserBookmarkNodeLike[] = [
+      {
+        children: [
+          {
+            children: [
+              {
+                id: "b1",
+                index: 0,
+                parentId: "1",
+                title: "One",
+                url: "https://one.example",
+              },
+              {
+                id: "b2",
+                index: 1,
+                parentId: "1",
+                title: "Two",
+                url: "https://two.example",
+              },
+            ],
+            id: "1",
+            index: 0,
+            parentId: "0",
+            title: "Bar",
+          },
+        ],
+        id: "0",
+      },
+    ];
+    const opsA = flattenBookmarkTree(tree, "2026-01-01T00:00:00.000Z");
+    const opsB = flattenBookmarkTree(tree, "2026-01-02T00:00:00.000Z");
+    expect(await computeTreeHash(opsA)).toBe(await computeTreeHash(opsB));
+    expect(chunkOps(opsA, 2).map((chunk) => chunk.length)).toEqual([2, 1]);
+  });
+});
 
-    core.created({
-      externalId: "1",
-      index: 0,
-      parentExternalId: "1",
-      title: "a",
-      url: "https://a",
+describe("createSensorCore", () => {
+  it("deduplicates repeated ancestor folders and emits one batch after debounce", () => {
+    const batches: SensorBatchMessage[] = [];
+    const scheduler = createFakeScheduler();
+    const core = createSensorCore({
+      browser: () => "chrome",
+      browserClientId: () => "client-1",
+      debounceMs: 400,
+      newBatchId: () => "batch-1",
+      onBatch: (batch) => {
+        batches.push(batch);
+      },
+      scheduler,
     });
-    core.created({
-      externalId: "2",
-      index: 1,
-      parentExternalId: "1",
-      title: "b",
-      url: "https://b",
-    });
-    core.changed({ externalId: "1", title: "a2", url: "https://a" });
-    core.moved({ externalId: "2", index: 2, parentExternalId: "1" });
+
+    core.pushCreated([
+      {
+        _tag: "created",
+        externalId: "f1",
+        happenedAt: "2026-01-01T00:00:00.000Z",
+        index: 0,
+        parentExternalId: null,
+        title: "Work",
+        url: null,
+      },
+      {
+        _tag: "created",
+        externalId: "b1",
+        happenedAt: "2026-01-01T00:00:00.000Z",
+        index: 0,
+        parentExternalId: "f1",
+        title: "One",
+        url: "https://one.example",
+      },
+    ]);
+    core.pushCreated([
+      {
+        _tag: "created",
+        externalId: "f1",
+        happenedAt: "2026-01-01T00:00:00.000Z",
+        index: 0,
+        parentExternalId: null,
+        title: "Work",
+        url: null,
+      },
+      {
+        _tag: "created",
+        externalId: "b2",
+        happenedAt: "2026-01-01T00:00:00.000Z",
+        index: 1,
+        parentExternalId: "f1",
+        title: "Two",
+        url: "https://two.example",
+      },
+    ]);
 
     expect(scheduler.pendingCount()).toBe(1);
-  });
-
-  it("emits one batch with per-id coalesced ops after the window", () => {
-    const { batches, core, scheduler } = createHarness();
-
-    core.created({
-      externalId: "1",
-      index: 0,
-      parentExternalId: "1",
-      title: "a",
-      url: "https://a",
-    });
-    core.changed({ externalId: "1", title: "a2", url: "https://a" });
-    core.created({
-      externalId: "2",
-      index: 1,
-      parentExternalId: "1",
-      title: "b",
-      url: "https://b",
-    });
-    core.moved({ externalId: "2", index: 3, parentExternalId: "2" });
     scheduler.fire();
 
     expect(batches).toHaveLength(1);
-    const [batch] = batches;
-    if (batch === undefined) {
-      throw new Error("expected a batch");
-    }
-    expect(batch.batchId).toBe("batch-1");
-    expect(batch.browserClientId).toBe("client-1");
-    expect(batch.v).toBe(PROTOCOL_VERSION);
-    expect(batch.ops.map((op) => op._tag)).toEqual(["created", "created"]);
-    const [first, second] = batch.ops;
-    if (first?._tag !== "created") {
-      throw new Error("expected created op");
-    }
-    expect(first.externalId).toBe("1");
-    expect(first.title).toBe("a2");
-    if (second?._tag !== "created") {
-      throw new Error("expected created op");
-    }
-    expect(second.index).toBe(3);
-    expect(second.parentExternalId).toBe("2");
-  });
-
-  it("cancels created-then-removed inside one window", () => {
-    const { batches, core } = createHarness();
-
-    core.created({
-      externalId: "1",
-      index: 0,
-      parentExternalId: "1",
-      title: "a",
-      url: "https://a",
-    });
-    core.removed({ externalId: "1" });
-    const emitted = core.flush();
-
-    expect(batches).toHaveLength(0);
-    expect(emitted).toHaveLength(0);
-  });
-
-  it("emits standalone removals", () => {
-    const { batches, core, scheduler } = createHarness();
-
-    core.removed({ externalId: "9" });
-    scheduler.fire();
-
-    expect(batches).toHaveLength(1);
-    const [batch] = batches;
-    if (batch === undefined) {
-      throw new Error("expected a batch");
-    }
-    expect(batch.ops.map((op) => op._tag)).toEqual(["removed"]);
-    const [only] = batch.ops;
-    if (only?._tag !== "removed") {
-      throw new Error("expected removed op");
-    }
-    expect(only.externalId).toBe("9");
-  });
-
-  it("merges a follow-up move into the created op", () => {
-    const { batches, core, scheduler } = createHarness();
-
-    core.created({
-      externalId: "1",
-      index: 0,
-      parentExternalId: "1",
-      title: "a",
-      url: "https://a",
-    });
-    core.moved({ externalId: "1", index: 4, parentExternalId: "2" });
-    scheduler.fire();
-
-    expect(batches).toHaveLength(1);
-    const [batch] = batches;
-    if (batch === undefined) {
-      throw new Error("expected a batch");
-    }
-    expect(batch.ops.map((op) => op._tag)).toEqual(["created"]);
-    const [only] = batch.ops;
-    if (only?._tag !== "created") {
-      throw new Error("expected created op");
-    }
-    expect(only.index).toBe(4);
-    expect(only.parentExternalId).toBe("2");
-  });
-
-  it("emits update-then-move in order for pre-existing nodes", () => {
-    const { batches, core, scheduler } = createHarness();
-
-    core.changed({ externalId: "1", title: "new", url: null });
-    core.moved({ externalId: "1", index: 2, parentExternalId: null });
-    scheduler.fire();
-
-    expect(batches).toHaveLength(1);
-    const [batch] = batches;
-    if (batch === undefined) {
-      throw new Error("expected a batch");
-    }
-    expect(batch.ops.map((op) => op._tag)).toEqual(["updated", "moved"]);
-  });
-
-  it("drops pending events while unpaired and emits nothing", () => {
-    const { batches, core, scheduler } = createHarness(null);
-
-    core.created({
-      externalId: "1",
-      index: 0,
-      parentExternalId: "1",
-      title: "a",
-      url: "https://a",
-    });
-    core.removed({ externalId: "2" });
-    scheduler.fire();
-
-    expect(batches).toHaveLength(0);
-  });
-
-  it("preserves first-appearance order across ids", () => {
-    const { batches, core, scheduler } = createHarness();
-
-    core.changed({ externalId: "z", title: "z", url: null });
-    core.changed({ externalId: "a", title: "a", url: null });
-    scheduler.fire();
-
-    expect(batches).toHaveLength(1);
-    const [batch] = batches;
-    if (batch === undefined) {
-      throw new Error("expected a batch");
-    }
-    expect(
-      batch.ops.map((op) => (op._tag === "removed" ? "" : op.externalId))
-    ).toEqual(["z", "a"]);
+    expect(batches[0]?.v).toBe(PROTOCOL_VERSION);
+    expect(batches[0]?.ops.map((op) => op.externalId)).toEqual([
+      "f1",
+      "b1",
+      "b2",
+    ]);
   });
 });

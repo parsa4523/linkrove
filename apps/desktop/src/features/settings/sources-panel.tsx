@@ -1,37 +1,57 @@
+// Browsers panel: connected extension status and per-browser Pause/Resume
+// control backed by local `_browserSource` rows.
+import { mintSourceId } from "@bookmark/schema/ids";
 import { sources as sourceQueries } from "@bookmark/schema/queries";
-// Sources panel: per-browser ingest source status rows and the extension
-// connection status. (Pairing-token rotation moved out of the renderer;
-// the main-process IPC channel stays for the extension gateway.)
+import { browserSourceUpsert } from "@bookmark/schema/writes";
+import type { DateIso } from "@evolu/common";
 import { useEffect, useState } from "react";
 
-import { useQuery } from "../../evolu/store";
+import { applyLibraryWrites } from "../../evolu/apply";
+import { useEvolu, useQuery } from "../../evolu/store";
 import { bookmarkBridge } from "../../lib/bridge";
 import type { ExtensionStatus } from "../../lib/bridge";
 import { sourceViewOf } from "../../lib/library";
+import type { SourceView } from "../../lib/library";
 import { StatusRow } from "../../ui/status-row";
 
-const REQUEST_REINGEST_LABEL = "Reingest";
-const REQUEST_REINGEST_BUSY_LABEL = "Requesting…";
+const formatBrowserName = (sourceId: string): string => {
+  const prefix = sourceId.split(":")[0] ?? sourceId;
+  if (prefix === "") {
+    return "Browser";
+  }
+  return prefix.charAt(0).toUpperCase() + prefix.slice(1);
+};
+
+const statusTextOf = (view: SourceView): string => {
+  if (!view.enabled) {
+    return "paused";
+  }
+  return view.error === null ? "importing" : `error — ${view.error}`;
+};
 
 export const SourcesPanel = () => {
+  const evolu = useEvolu();
   const rows = useQuery(sourceQueries.status());
   const [extensionStatus, setExtensionStatus] = useState<ExtensionStatus>({
     connected: 0,
   });
-  const [reingestingId, setReingestingId] = useState<string | null>(null);
 
-  const reingest = (sourceId: string): void => {
-    const request = async (): Promise<void> => {
-      setReingestingId(sourceId);
-      try {
-        await bookmarkBridge().requestReingest(sourceId);
-      } catch {
-        // Bridge unavailable (browser dev) or main-process request failed.
-      } finally {
-        setReingestingId(null);
-      }
-    };
-    void request();
+  const toggleEnabled = (view: SourceView): void => {
+    const nextEnabled = !view.enabled;
+    const lastIngestAt =
+      view.lastIngestAt === null
+        ? null
+        : (view.lastIngestAt.toISOString() as DateIso);
+    applyLibraryWrites(evolu, [
+      browserSourceUpsert(mintSourceId(view.id), {
+        enabled: nextEnabled,
+        error: view.error,
+        lastIngestAt,
+        path: view.path,
+        sourceKey: view.id,
+        status: nextEnabled ? "ok" : "paused",
+      }),
+    ]);
   };
 
   useEffect(() => {
@@ -48,8 +68,10 @@ export const SourcesPanel = () => {
         <h2 className="text-ink text-[15px] font-semibold">Browsers</h2>
         <p className="text-ink-soft text-xs">
           {extensionStatus.connected > 0
-            ? `Connected — bookmarks sync both ways while the app is open.`
-            : "No browser connected. Install the Bookmark extension and it will pair automatically."}
+            ? `${String(extensionStatus.connected)} browser ${
+                extensionStatus.connected === 1 ? "extension" : "extensions"
+              } connected — new bookmarks import automatically; deletions are never synced.`
+            : "Install the Bookmark extension in Chrome, Firefox, Edge, Brave, Arc, or Vivaldi to import bookmarks automatically."}
         </p>
       </header>
       <ul className="flex flex-col gap-2">
@@ -57,32 +79,24 @@ export const SourcesPanel = () => {
           <li key={view.id}>
             <StatusRow
               action={{
-                label:
-                  reingestingId === view.id
-                    ? REQUEST_REINGEST_BUSY_LABEL
-                    : REQUEST_REINGEST_LABEL,
+                label: view.enabled ? "Pause" : "Resume",
                 onClick: () => {
-                  reingest(view.id);
+                  toggleEnabled(view);
                 },
               }}
               dot={view.enabled ? "ok" : "idle"}
-              name={view.id}
-              path={view.path}
-              status={
-                view.error === null ? view.status : `error — ${view.error}`
-              }
+              name={formatBrowserName(view.id)}
+              status={statusTextOf(view)}
               when={
                 view.lastIngestAt === null
                   ? "never"
-                  : `ingested ${view.lastIngestAt.toLocaleTimeString()}`
+                  : `imported ${view.lastIngestAt.toLocaleTimeString()}`
               }
             />
           </li>
         ))}
         {views.length === 0 ? (
-          <li className="text-ink-faint text-xs">
-            No browser sources registered yet.
-          </li>
+          <li className="text-ink-faint text-xs">No browsers connected yet.</li>
         ) : null}
       </ul>
     </section>

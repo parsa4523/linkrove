@@ -1,39 +1,21 @@
-// Typed access to the Electron preload bridge (window.bookmark), per the
-// pinned IPC contract. When window.bookmark is absent (plain-browser dev via
-// `bun run dev`) a stub is returned so the renderer still boots: no events
-// arrive, config reports no relay, and outbound calls resolve harmlessly.
+// Typed access to the Electron preload bridge (window.bookmark). When
+// window.bookmark is absent (plain-browser dev via `bun run dev`) a stub is
+// returned so the renderer still boots cleanly.
 import { EXTENSION_WS_PORT, RELAY_PORT } from "@bookmark/extension-protocol";
 import type {
-  ActuatorBatchMessage,
-  OpAckMessage,
   PageMetadata,
   SensorBatchAckMessage,
   SensorBatchMessage,
 } from "@bookmark/extension-protocol";
-import type { ParsedNode } from "@bookmark/ingest/diff";
 
 export type {
-  ActuatorBatchMessage,
-  OpAckMessage,
   SensorBatchAckMessage,
   SensorBatchMessage,
 } from "@bookmark/extension-protocol";
 
-/** One parsed node from a browser bookmark snapshot (@bookmark/ingest parsers). */
-export type ParsedNodeMessage = ParsedNode;
-
-export interface SourceSnapshot {
-  browser: string;
-  nodes: ParsedNode[];
-  parsedAt: string;
-  profile: string;
-  sourceId: string;
-}
-
 export interface BridgeConfig {
   deviceName: string;
   extensionPort: number;
-  hasPairingToken: boolean;
   relayEnabled: boolean;
   relayPort: number;
 }
@@ -62,20 +44,14 @@ export interface BookmarkBridge {
   captureImage: (remoteUrl: string) => Promise<string | null>;
   fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   getConfig: () => Promise<BridgeConfig>;
+  markIngestReady: () => Promise<void>;
   onExtensionStatus: (
     handler: (status: ExtensionStatus) => void
   ) => Unsubscribe;
-  onOpAck: (handler: (ack: OpAckMessage) => void) => Unsubscribe;
   onSensorBatch: (handler: (batch: SensorBatchMessage) => void) => Unsubscribe;
-  onSourceSnapshot: (
-    handler: (snapshot: SourceSnapshot) => void
-  ) => Unsubscribe;
   registerEvoluOwnerId: (ownerId: string) => Promise<void>;
-  requestReingest: (sourceId: string) => Promise<void>;
   resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   resolveFavicon: (input: ResolveFaviconRequest) => Promise<string | null>;
-  rotatePairingToken: () => Promise<string>;
-  sendActuatorBatch: (batch: ActuatorBatchMessage) => Promise<void>;
   sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
   setThemeSource: (theme: "dark" | "light" | "system") => Promise<void>;
 }
@@ -90,20 +66,15 @@ const devStub: BookmarkBridge = {
     Promise.resolve({
       deviceName: "browser-dev",
       extensionPort: EXTENSION_WS_PORT,
-      hasPairingToken: false,
       relayEnabled: false,
       relayPort: RELAY_PORT,
     }),
+  markIngestReady: () => Promise.resolve(),
   onExtensionStatus: () => noop,
-  onOpAck: () => noop,
   onSensorBatch: () => noop,
-  onSourceSnapshot: () => noop,
   registerEvoluOwnerId: () => Promise.resolve(),
-  requestReingest: () => Promise.resolve(),
   resolveCover: () => Promise.resolve(null),
   resolveFavicon: () => Promise.resolve(null),
-  rotatePairingToken: () => Promise.resolve(""),
-  sendActuatorBatch: () => Promise.resolve(),
   sendSensorBatchAck: () => Promise.resolve(),
   setThemeSource: () => Promise.resolve(),
 };
@@ -112,16 +83,12 @@ const BRIDGE_METHODS = [
   "captureImage",
   "fetchPageMetadata",
   "getConfig",
+  "markIngestReady",
   "onExtensionStatus",
-  "onOpAck",
   "onSensorBatch",
-  "onSourceSnapshot",
   "registerEvoluOwnerId",
-  "requestReingest",
   "resolveCover",
   "resolveFavicon",
-  "rotatePairingToken",
-  "sendActuatorBatch",
   "sendSensorBatchAck",
   "setThemeSource",
 ] as const;

@@ -7,17 +7,13 @@ export const IPC_CHANNELS = {
   extensionStatus: "bookmark:extensionStatus",
   fetchPageMetadata: "bookmark:fetchPageMetadata",
   getConfig: "bookmark:getConfig",
-  opAck: "bookmark:opAck",
+  markIngestReady: "bookmark:markIngestReady",
   registerEvoluOwnerId: "bookmark:registerEvoluOwnerId",
-  requestReingest: "bookmark:requestReingest",
   resolveCover: "bookmark:resolveCover",
   resolveFavicon: "bookmark:resolveFavicon",
-  rotatePairingToken: "bookmark:rotatePairingToken",
-  sendActuatorBatch: "bookmark:sendActuatorBatch",
   sendSensorBatchAck: "bookmark:sendSensorBatchAck",
   sensorBatch: "bookmark:sensorBatch",
   setThemeSource: "bookmark:setThemeSource",
-  sourceSnapshot: "bookmark:sourceSnapshot",
 } as const;
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

@@ -20,7 +20,6 @@ export interface ConfirmSpec {
   readonly description: string;
   readonly onConfirm: (checkboxChecked: boolean) => void;
   readonly preview?: ReactNode;
-  readonly syncTargets?: readonly string[];
   readonly title: string;
   readonly variant: "accent" | "danger";
 }
@@ -41,7 +40,6 @@ export const buildConfirmSpec = (args: {
   readonly executeArchive: (ids: readonly string[]) => void;
   readonly permanentDeleteNodes: (ids: readonly string[]) => void;
   readonly showToast: (spec: { readonly message: string }) => void;
-  readonly syncedBrowsersForNodes: (ids: readonly string[]) => string[];
 }): ConfirmSpec | null => {
   const {
     allRows,
@@ -51,23 +49,19 @@ export const buildConfirmSpec = (args: {
     executeArchive,
     permanentDeleteNodes,
     showToast,
-    syncedBrowsersForNodes,
   } = args;
   if (confirmState === null) {
     return null;
   }
   if (confirmState.kind === "archive-single") {
     const targetRow = allRows.find((row) => row.id === confirmState.nodeId);
-    const browsers = syncedBrowsersForNodes([confirmState.nodeId]);
     const url = targetRow?.url ?? "";
     const host = url === "" ? "" : displayDomain(url);
     return {
       checkboxLabel: "Don't ask again when archiving single items",
       confirmLabel: "Move to Archive",
       description:
-        browsers.length > 0
-          ? "Moves this bookmark to Archived and removes it from your connected browser(s). You can restore it anytime."
-          : "Moves this bookmark to Archived. You can restore it anytime.",
+        "Moves this bookmark to Archived. You can restore it anytime.",
       onConfirm: (skipNextTime) => {
         if (skipNextTime) {
           writeSkipArchiveConfirm(true);
@@ -92,26 +86,20 @@ export const buildConfirmSpec = (args: {
             </div>
           </div>
         ),
-      syncTargets: browsers,
       title: "Archive this bookmark?",
       variant: "accent",
     };
   }
   if (confirmState.kind === "archive-bulk") {
-    const browsers = syncedBrowsersForNodes(confirmState.nodeIds);
     const count = confirmState.nodeIds.length;
     return {
       confirmLabel: `Archive ${String(count)} ${
         count === 1 ? "item" : "items"
       }`,
-      description:
-        browsers.length > 0
-          ? `All ${String(count)} selected items will move to Archived and be removed from connected browsers. You can restore them anytime.`
-          : `All ${String(count)} selected items will move to Archived. You can restore them anytime.`,
+      description: `All ${String(count)} selected items will move to Archived. You can restore them anytime.`,
       onConfirm: () => {
         commitArchiveSelection(confirmState.nodeIds);
       },
-      syncTargets: browsers,
       title: `Archive ${String(count)} selected ${
         count === 1 ? "bookmark" : "bookmarks"
       }?`,

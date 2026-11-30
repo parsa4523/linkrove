@@ -13,11 +13,6 @@ import type {
   GatewayBridge,
   GatewayError,
 } from "@bookmark/server-core/extension-gateway";
-import { IngestWatch } from "@bookmark/server-core/ingest-watch";
-import type {
-  IngestWatchBridge,
-  IngestWatchError,
-} from "@bookmark/server-core/ingest-watch";
 import type { AppServices } from "@bookmark/server-core/layers";
 import { Logger } from "@bookmark/server-core/logger";
 import { SqlClient } from "@bookmark/server-core/sql";
@@ -55,7 +50,6 @@ interface LifecycleDeps {
   readonly config: Config["Service"];
   readonly evoluRelay: EvoluRelay["Service"];
   readonly gateway: ExtensionGateway["Service"];
-  readonly ingest: IngestWatch["Service"];
   readonly logger: Logger["Service"];
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
   readonly sql: SqlClient["Service"];
@@ -184,8 +178,7 @@ export const createTray = (): void => {
 };
 
 const registerIpcHandlers = (deps: LifecycleDeps): void => {
-  const { captureStore, config, evoluRelay, gateway, ingest, runtime, sql } =
-    deps;
+  const { captureStore, config, evoluRelay, gateway, runtime, sql } = deps;
   const capturePipeline = makeCapturePipeline({
     captureStore,
     runtime,
@@ -196,7 +189,6 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
     config,
     evoluRelay,
     gateway,
-    ingest,
     runtime,
     sql,
   });
@@ -204,13 +196,12 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
 
 export const bootstrap = (
   runtime: ManagedRuntime.ManagedRuntime<AppServices, never>
-): Effect.Effect<void, GatewayError | IngestWatchError, AppServices> =>
+): Effect.Effect<void, GatewayError, AppServices> =>
   Effect.gen(function* bootstrapEffect() {
     const captureStore = yield* CaptureStore;
     const config = yield* Config;
     const evoluRelay = yield* EvoluRelay;
     const gateway = yield* ExtensionGateway;
-    const ingest = yield* IngestWatch;
     const logger = yield* Logger;
     const sql = yield* SqlClient;
 
@@ -218,36 +209,19 @@ export const bootstrap = (
       onExtensionStatus: (status) => {
         sendToAllWindows(CHANNELS.extensionStatus, status);
       },
-      onOpAck: (ack) => {
-        sendToAllWindows(CHANNELS.opAck, ack);
-      },
       onSensorBatch: (batch) => {
         sendToAllWindows(CHANNELS.sensorBatch, batch);
       },
     };
     gateway.setRendererBridge(gatewayBridge);
 
-    const ingestBridge: IngestWatchBridge = {
-      onSourceError: (error) => {
-        logger.warn(`ingest source error (${error.sourceId})`, {
-          message: error.message,
-        });
-      },
-      onSourceSnapshot: (snapshot) => {
-        sendToAllWindows(CHANNELS.sourceSnapshot, snapshot);
-      },
-    };
-    ingest.setRendererBridge(ingestBridge);
-
     yield* gateway.start();
-    yield* ingest.start();
 
     const deps: LifecycleDeps = {
       captureStore,
       config,
       evoluRelay,
       gateway,
-      ingest,
       logger,
       runtime,
       sql,

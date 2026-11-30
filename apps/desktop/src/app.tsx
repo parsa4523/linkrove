@@ -1,6 +1,5 @@
 import {
   bookmarks as bookmarkQueries,
-  mappings as mappingQueries,
   prefs as prefQueries,
   sources as sourceQueries,
   tags as tagQueries,
@@ -22,10 +21,7 @@ import { SettingsView } from "./features/app/settings-view";
 import { useArchiveFlow } from "./features/app/use-archive-flow";
 import { useGlobalKeys } from "./features/app/use-global-keys";
 import { useIngestBridge } from "./features/app/use-ingest-bridge";
-import {
-  pushTargetOf,
-  useLibraryActions,
-} from "./features/app/use-library-actions";
+import { useLibraryActions } from "./features/app/use-library-actions";
 import { useNavigation } from "./features/app/use-navigation";
 import { useViewDerivation } from "./features/app/use-view-derivation";
 import {
@@ -50,9 +46,6 @@ import { toneColorOf } from "./features/sidebar/collection-palette";
 import type { LibraryView } from "./features/sidebar/library-section";
 import { Sidebar } from "./features/sidebar/sidebar";
 import { useTheme } from "./features/theme/use-theme";
-import type { ActuatorTarget } from "./lib/actuator";
-import { reconcileBrowsers } from "./lib/actuator";
-import { SENSOR_PROFILE } from "./lib/diff-apply";
 import { liteOfBookmark, liteOfCollection, sourceViewOf } from "./lib/library";
 import { prefsOf, writePrefs } from "./lib/ui-prefs";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -80,7 +73,6 @@ const ConfirmModalSlot = ({
       }}
       open
       preview={modal.preview}
-      syncTargets={modal.syncTargets}
       title={modal.title}
       variant={modal.variant}
     />
@@ -89,30 +81,10 @@ const ConfirmModalSlot = ({
 
 type MainView = "bookmarks" | "settings";
 
-const actuatorTargetsOf = (
-  sourceRows: readonly {
-    readonly enabled: number | null;
-    readonly sourceKey: string | null;
-  }[]
-): ActuatorTarget[] => {
-  const targets: ActuatorTarget[] = [];
-  for (const source of sourceRows) {
-    if (source.enabled !== 1) {
-      continue;
-    }
-    const target = pushTargetOf(source.sourceKey ?? "");
-    if (target !== null && target.profile === SENSOR_PROFILE) {
-      targets.push(target);
-    }
-  }
-  return targets;
-};
-
 export default function App() {
   const evolu = useEvolu();
   const rawBookmarkRows = useQuery(bookmarkQueries.allIncludingTrashed());
   const allCollectionRows = useQuery(collectionsAllIncludingTrashed());
-  const mappingRows = useQuery(mappingQueries.all());
   const sourceRows = useQuery(sourceQueries.status());
   const tagRows = useQuery(tagQueries.listWithCounts());
   const usageRows = useQuery(tagQueries.usage());
@@ -128,7 +100,6 @@ export default function App() {
   const [pendingRenameId, setPendingRenameId] = useState<string | null>(null);
   const [rootCreateOpen, setRootCreateOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
-  const [syncingToBrowsers, setSyncingToBrowsers] = useState(false);
   const [filterTerm, setFilterTerm] = useState("");
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     new Set()
@@ -233,13 +204,7 @@ export default function App() {
     }
   }, [activeTagId, tagViews]);
 
-  const actuatorTargets = useMemo<ActuatorTarget[]>(
-    () => actuatorTargetsOf(sourceRows),
-    [sourceRows]
-  );
-
   const actions = useLibraryActions({
-    actuatorTargets,
     allRows,
     evolu,
     onAfterCreate: (nodeId) => {
@@ -255,7 +220,6 @@ export default function App() {
     deleteTag,
     moveNode,
     permanentDeleteNodes,
-    pushToTargets,
     renameCollection,
     renameTag,
     restoreNode,
@@ -263,39 +227,20 @@ export default function App() {
     trashNode,
   } = actions;
 
-  const reconcileAll = async (): Promise<void> => {
-    setSyncingToBrowsers(true);
-    try {
-      const pushes = actuatorTargets.map((target) =>
-        reconcileBrowsers(evolu, target)
-      );
-      await Promise.all(pushes);
-    } catch {
-      // Push failures surface through the actuator's own logging.
-    } finally {
-      setSyncingToBrowsers(false);
-    }
-  };
-
   const { dismissToast, showToast, toast } = useToast();
 
   const {
     archivedBookmarkIds,
     confirmState,
     executeArchive,
-    flushPendingTrashPush,
     requestArchiveBulk,
     requestArchiveSingle,
     requestEmptyArchive,
     requestPermanentDelete,
     setConfirmState,
-    syncedBrowsersForNodes,
   } = useArchiveFlow({
-    actuatorTargets,
     allBookmarkRows,
     allRows,
-    mappingRows,
-    pushToTargets,
     restoreNode,
     setSheet,
     sheet,
@@ -431,7 +376,6 @@ export default function App() {
 
   const onMoveWithUndo = useCallback(
     (nodeId: string, collectionId: string | null): void => {
-      flushPendingTrashPush();
       const previousParent =
         allRows.find((row) => row.id === nodeId)?.parentId ?? null;
       moveNode(nodeId, collectionId);
@@ -443,7 +387,7 @@ export default function App() {
         },
       });
     },
-    [allRows, collectionNameOf, flushPendingTrashPush, moveNode, showToast]
+    [allRows, collectionNameOf, moveNode, showToast]
   );
 
   const onTagClick = useCallback(
@@ -513,7 +457,6 @@ export default function App() {
         executeArchive,
         permanentDeleteNodes,
         showToast,
-        syncedBrowsersForNodes,
       }),
     [
       allRows,
@@ -523,7 +466,6 @@ export default function App() {
       executeArchive,
       permanentDeleteNodes,
       showToast,
-      syncedBrowsersForNodes,
     ]
   );
 
@@ -617,10 +559,6 @@ export default function App() {
                   onBack={() => {
                     setMainView("bookmarks");
                   }}
-                  onSyncNow={() => {
-                    void reconcileAll();
-                  }}
-                  syncing={syncingToBrowsers}
                 />
               )}
             </div>
@@ -638,16 +576,12 @@ export default function App() {
         <ToastViewport
           onExpire={() => {
             dismissToast();
-            flushPendingTrashPush();
           }}
           toast={toast}
         />
         <Suspense fallback={null}>
           <BookmarkSheet
             currentCollectionId={currentCollectionId}
-            onAdded={(nodeId) => {
-              pushToTargets([nodeId]);
-            }}
             onClose={() => {
               setSheet(null);
             }}

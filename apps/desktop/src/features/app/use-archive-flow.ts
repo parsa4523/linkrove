@@ -1,59 +1,33 @@
-// Archive & permanent-delete orchestration hook: deferred browser `remove`
-// push during the 6s Undo toast window, confirmation state, and browser sync
-// target lookup. Keeps App focused on layout & wiring.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+// Archive & permanent-delete orchestration hook: undoable archive toast and
+// confirmation dialog state.
+import { useCallback, useMemo, useState } from "react";
 
-import type { ActuatorTarget } from "../../lib/actuator";
 import type { NodeLiteRow } from "../../lib/library";
 import { readSkipArchiveConfirm } from "../../lib/ui-prefs";
 import type { SheetRequest } from "../bookmarks/bookmark-sheet";
 import type { ToastSpec } from "../feedback/toast";
-import { TOAST_TIMEOUT_MS } from "../feedback/toast-viewport";
 import type { ConfirmState } from "./confirm-specs";
 import { shortTitleOf } from "./confirm-specs";
-
-interface MappingLite {
-  readonly key: string | null;
-  readonly nodeId: string | null;
-  readonly removedAt: string | null;
-}
 
 interface BookmarkLite {
   readonly deletedAt: string | null;
   readonly id: string;
 }
 
-const formatBrowserLabel = (target: ActuatorTarget): string => {
-  const name = target.browser;
-  if (name === "") {
-    return "Browser";
-  }
-  return name[0].toUpperCase() + name.slice(1);
-};
-
 export interface ArchiveFlowArgs {
-  readonly actuatorTargets: readonly ActuatorTarget[];
   readonly allBookmarkRows: readonly BookmarkLite[];
   readonly allRows: readonly NodeLiteRow[];
-  readonly mappingRows: readonly MappingLite[];
-  readonly pushToTargets: (nodeIds: readonly string[]) => void;
   readonly restoreNode: (nodeId: string, force?: boolean) => void;
   readonly setSheet: (sheet: SheetRequest | null) => void;
   readonly sheet: SheetRequest | null;
   readonly showToast: (spec: ToastSpec) => void;
-  readonly trashNode: (
-    nodeId: string,
-    options?: { readonly push?: boolean }
-  ) => readonly string[];
+  readonly trashNode: (nodeId: string) => readonly string[];
 }
 
 export const useArchiveFlow = (args: ArchiveFlowArgs) => {
   const {
-    actuatorTargets,
     allBookmarkRows,
     allRows,
-    mappingRows,
-    pushToTargets,
     restoreNode,
     setSheet,
     sheet,
@@ -62,69 +36,12 @@ export const useArchiveFlow = (args: ArchiveFlowArgs) => {
   } = args;
 
   const [confirmState, setConfirmState] = useState<ConfirmState>(null);
-  const pendingTrashIdsRef = useRef<readonly string[]>([]);
-  const pendingTrashTimerRef = useRef<number | null>(null);
-
-  const clearPendingTrashTimer = useCallback((): void => {
-    if (pendingTrashTimerRef.current !== null) {
-      window.clearTimeout(pendingTrashTimerRef.current);
-      pendingTrashTimerRef.current = null;
-    }
-  }, []);
-
-  const flushPendingTrashPush = useCallback((): void => {
-    clearPendingTrashTimer();
-    const pendingIds = pendingTrashIdsRef.current;
-    pendingTrashIdsRef.current = [];
-    if (pendingIds.length > 0) {
-      pushToTargets(pendingIds);
-    }
-  }, [clearPendingTrashTimer, pushToTargets]);
-
-  useEffect(() => {
-    const onBeforeUnload = (): void => {
-      flushPendingTrashPush();
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    return () => {
-      window.removeEventListener("beforeunload", onBeforeUnload);
-      flushPendingTrashPush();
-    };
-  }, [flushPendingTrashPush]);
-
-  const syncedBrowsersForNodes = useCallback(
-    (nodeIds: readonly string[]): string[] => {
-      if (actuatorTargets.length === 0 || nodeIds.length === 0) {
-        return [];
-      }
-      const idSet = new Set(nodeIds);
-      const browsers = new Set<string>();
-      for (const mapping of mappingRows) {
-        if (
-          mapping.nodeId === null ||
-          !idSet.has(mapping.nodeId) ||
-          mapping.removedAt !== null ||
-          mapping.key === null
-        ) {
-          continue;
-        }
-        for (const target of actuatorTargets) {
-          if (mapping.key.startsWith(`${target.browser}:${target.profile}:`)) {
-            browsers.add(formatBrowserLabel(target));
-          }
-        }
-      }
-      return [...browsers];
-    },
-    [actuatorTargets, mappingRows]
-  );
 
   const executeArchive = useCallback(
     (nodeIds: readonly string[]): void => {
-      flushPendingTrashPush();
       const trashedIds: string[] = [];
       for (const id of nodeIds) {
-        trashedIds.push(...trashNode(id, { push: false }));
+        trashedIds.push(...trashNode(id));
       }
       if (trashedIds.length === 0) {
         return;
@@ -132,10 +49,6 @@ export const useArchiveFlow = (args: ArchiveFlowArgs) => {
       if (sheet?.mode === "edit" && trashedIds.includes(sheet.nodeId)) {
         setSheet(null);
       }
-      pendingTrashIdsRef.current = trashedIds;
-      pendingTrashTimerRef.current = window.setTimeout(() => {
-        flushPendingTrashPush();
-      }, TOAST_TIMEOUT_MS);
 
       const firstTitle =
         allRows.find((row) => row.id === nodeIds[0])?.title ?? "";
@@ -148,24 +61,13 @@ export const useArchiveFlow = (args: ArchiveFlowArgs) => {
         actionLabel: "Undo",
         message,
         onAction: () => {
-          clearPendingTrashTimer();
-          pendingTrashIdsRef.current = [];
           for (const id of nodeIds) {
             restoreNode(id, true);
           }
         },
       });
     },
-    [
-      allRows,
-      clearPendingTrashTimer,
-      flushPendingTrashPush,
-      restoreNode,
-      setSheet,
-      sheet,
-      showToast,
-      trashNode,
-    ]
+    [allRows, restoreNode, setSheet, sheet, showToast, trashNode]
   );
 
   const requestArchiveSingle = useCallback(
@@ -209,12 +111,10 @@ export const useArchiveFlow = (args: ArchiveFlowArgs) => {
     archivedBookmarkIds,
     confirmState,
     executeArchive,
-    flushPendingTrashPush,
     requestArchiveBulk,
     requestArchiveSingle,
     requestEmptyArchive,
     requestPermanentDelete,
     setConfirmState,
-    syncedBrowsersForNodes,
   };
 };

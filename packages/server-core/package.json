@@ -9,10 +9,8 @@
     "./config": "./src/config.ts",
     "./extension-gateway": "./src/extension-gateway.ts",
     "./evolu-relay": "./src/evolu-relay.ts",
-    "./ingest-watch": "./src/ingest-watch.ts",
     "./layers": "./src/layers.ts",
     "./logger": "./src/logger.ts",
-    "./ports": "./src/ports.ts",
     "./sql": "./src/sql.ts"
   },
   "scripts": {
@@ -21,7 +19,6 @@
   },
   "dependencies": {
     "@bookmark/extension-protocol": "workspace:*",
-    "@bookmark/ingest": "workspace:*",
     "@bookmark/schema": "workspace:*",
     "@evolu/common": "^8.29.0",
     "@evolu/nodejs": "^4.6.0",

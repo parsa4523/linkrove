@@ -1,25 +1,32 @@
 import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
-import type { WireMessage } from "@bookmark/extension-protocol";
+import type { Browser, WireMessage } from "@bookmark/extension-protocol";
 import { browser } from "wxt/browser";
 
-import { createActuator } from "./actuator.ts";
-import type { Actuator, BookmarksApi } from "./actuator.ts";
 import { createBadge, findBadgeApi } from "./badge.ts";
 import type { Badge } from "./badge.ts";
-import { createSensorCore } from "./bookmarks-sensor.ts";
-import type { CreatedEvent, SensorCore } from "./bookmarks-sensor.ts";
+import {
+  SYNTHETIC_ROOT_IDS,
+  chunkOps,
+  computeTreeHash,
+  createSensorCore,
+  flattenBookmarkTree,
+} from "./bookmarks-sensor.ts";
+import type {
+  BrowserBookmarkNodeLike,
+  SensorCore,
+} from "./bookmarks-sensor.ts";
 import { detectBrowser } from "./browser-detect.ts";
 import {
+  ACK_TIMEOUT_MS,
   ALARM_NAME,
   ALARM_PERIOD_MINUTES,
   DEBOUNCE_MS,
-  DEFAULT_DEVICE_NAME,
   KEEPALIVE_INTERVAL_MS,
   LOG_CAPACITY,
   PING_STALE_MS,
-  QUEUE_LIMITS,
   RECONNECT_BASE_MS,
   RECONNECT_MAX_MS,
+  SNAPSHOT_CHUNK_SIZE,
   STORAGE_KEYS,
   WS_URL,
 } from "./constants.ts";
@@ -27,65 +34,48 @@ import { createRingLogger } from "./logger.ts";
 import type { LogEntry, RingLogger } from "./logger.ts";
 import { isPopupMessage } from "./popup-protocol.ts";
 import type { ExtensionStatus, PopupReply } from "./popup-protocol.ts";
-import { BatchQueue } from "./queue.ts";
-import type { QueueStorage } from "./queue.ts";
 import { ReconnectingSocket } from "./socket.ts";
 import type {
-  ActuatorBatchMessage as ActuatorBatch,
-  ClientHelloMessage as ClientHello,
-  PairAcceptedMessage as PairAccepted,
-  PairRejectedMessage as PairRejected,
-  ReplayRequestMessage as ReplayRequest,
-  SensorBatchAckMessage as SensorBatchAck,
-  SensorBatchMessage as SensorBatch,
-  ServerHelloMessage as ServerHello,
+  ClientHelloMessage,
+  SensorBatchAckMessage,
+  SensorBatchMessage,
+  SensorCreatedMessage,
+  ServerHelloMessage,
 } from "./wire-types.ts";
 
 interface EngineState {
-  browserName: string | null;
+  browserName: Browser | null;
   clientId: string | null;
   deviceName: string | null;
-  lastAckedBatchId: string | null;
   lastError: string | null;
   lastPongAt: number | null;
+  lastSyncedAt: string | null;
+  lastSyncedKey: string | null;
+  ownerId: string | null;
   paired: boolean;
+  paused: boolean;
+  profileAlias: string | null;
   socket: "closed" | "connecting" | "open";
-  token: string | null;
+  syncing: boolean;
 }
 
 type StoredBag = Record<string, unknown>;
 
-interface BookmarkNodeLike {
-  index?: number;
-  parentId?: string;
-  title: string;
-  url?: string;
+interface PendingAck {
+  readonly reject: (reason: Error) => void;
+  readonly resolve: (ack: SensorBatchAckMessage) => void;
+  readonly timer: ReturnType<typeof setTimeout>;
 }
 
-interface BookmarkChangeLike {
-  title: string;
-  url?: string;
-}
-
-const engineStorage: QueueStorage = {
-  get: async (key: string): Promise<unknown> => {
-    const bag = await browser.storage.local.get(key);
-    const raw: unknown = bag[key];
-    return raw;
+const storage = {
+  get: async (keys: string | string[]): Promise<StoredBag> =>
+    (await browser.storage.local.get(keys)) as StoredBag,
+  remove: async (key: string): Promise<void> => {
+    await browser.storage.local.remove(key);
   },
-  set: async (key: string, value: unknown): Promise<void> => {
-    await browser.storage.local.set({ [key]: value });
+  set: async (values: StoredBag): Promise<void> => {
+    await browser.storage.local.set(values);
   },
-};
-
-const bookmarksApi: BookmarksApi = {
-  create: (details) => browser.bookmarks.create(details),
-  get: (id) => browser.bookmarks.get(id),
-  getTree: () => browser.bookmarks.getTree(),
-  move: (id, destination) => browser.bookmarks.move(id, destination),
-  remove: (id) => browser.bookmarks.remove(id),
-  removeTree: (id) => browser.bookmarks.removeTree(id),
-  update: (id, changes) => browser.bookmarks.update(id, changes),
 };
 
 const describeError = (error: unknown): string =>
@@ -94,57 +84,93 @@ const describeError = (error: unknown): string =>
 const readString = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
 
-const toCreatedEvent = (id: string, node: BookmarkNodeLike): CreatedEvent => ({
-  externalId: id,
-  index: typeof node.index === "number" ? node.index : -1,
-  parentExternalId: node.parentId ?? null,
-  title: node.title,
-  url: node.url ?? null,
-});
+const syncKeyOf = (ownerId: string | null, treeHash: string): string =>
+  `${ownerId ?? "local"}:${treeHash}`;
 
-const countOps = (batches: SensorBatch[]): number =>
-  batches.reduce((sum, batch) => sum + batch.ops.length, 0);
+const resolveAncestorOps = async (
+  parentId: string | undefined,
+  happenedAt: string
+): Promise<SensorCreatedMessage[]> => {
+  const ancestors: SensorCreatedMessage[] = [];
+  const visited = new Set<string>();
+  let cursor = parentId;
+
+  while (
+    cursor !== undefined &&
+    !SYNTHETIC_ROOT_IDS.has(cursor) &&
+    !visited.has(cursor)
+  ) {
+    visited.add(cursor);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- walk ancestor chain upward
+      const nodes = (await browser.bookmarks.get(
+        cursor
+      )) as readonly BrowserBookmarkNodeLike[];
+      const [node] = nodes;
+      if (node === undefined) {
+        break;
+      }
+      const nextParent =
+        node.parentId !== undefined && !SYNTHETIC_ROOT_IDS.has(node.parentId)
+          ? node.parentId
+          : null;
+      ancestors.push({
+        _tag: "created",
+        externalId: node.id,
+        happenedAt,
+        index: node.index ?? 0,
+        parentExternalId: nextParent,
+        title: node.title ?? "",
+        url: null,
+      });
+      cursor = node.parentId;
+    } catch {
+      break;
+    }
+  }
+  return ancestors.toReversed();
+};
 
 /**
- * The whole extension engine: reconnecting socket + pairing, sensor batching,
- * bounded offline queue with replay, actuator application, keepalive and the
- * popup bridge. Constructed (only) from the background entrypoint's main().
+ * Extension engine: connects to the desktop gateway on localhost, auto-pairs
+ * per profile, catches up via chunked `getTree()` on connect/owner change,
+ * captures live `onCreated` bookmarks while online, and keepsalive + alarm.
  */
 export class ExtensionEngine {
-  private readonly actuator: Actuator;
   private readonly badge: Badge;
-  private readonly inflight = new Map<string, SensorBatch>();
   private readonly logger: RingLogger = createRingLogger(
     LOG_CAPACITY,
     (): string => new Date().toISOString()
   );
-  private pairAttempted = false;
-  private readonly queue: BatchQueue;
+  private readonly pendingAcks = new Map<string, PendingAck>();
+  private resyncRequested = false;
   private readonly sensor: SensorCore;
   private readonly socket: ReconnectingSocket;
   private readonly state: EngineState = {
     browserName: null,
     clientId: null,
     deviceName: null,
-    lastAckedBatchId: null,
     lastError: null,
     lastPongAt: null,
+    lastSyncedAt: null,
+    lastSyncedKey: null,
+    ownerId: null,
     paired: false,
+    paused: false,
+    profileAlias: null,
     socket: "closed",
-    token: null,
+    syncing: false,
   };
+  private syncPromise: Promise<void> | null = null;
 
   constructor() {
-    this.queue = new BatchQueue({
-      limits: QUEUE_LIMITS,
-      storage: engineStorage,
-      storageKey: STORAGE_KEYS.queue,
-    });
     this.badge = createBadge(findBadgeApi());
     this.socket = new ReconnectingSocket({
       events: {
         onClose: (): void => {
           this.state.socket = "closed";
+          this.state.paired = false;
+          this.rejectAllPendingAcks("socket closed");
           void this.publishStatus();
         },
         onFrame: (message: WireMessage): void => {
@@ -162,31 +188,20 @@ export class ExtensionEngine {
       url: WS_URL,
     });
     this.sensor = createSensorCore({
+      browser: (): Browser | null => this.state.browserName,
       browserClientId: (): string | null =>
         this.state.paired && this.state.clientId !== null
           ? this.state.clientId
           : null,
       debounceMs: DEBOUNCE_MS,
       newBatchId: (): string => crypto.randomUUID(),
-      nowIso: (): string => new Date().toISOString(),
-      onBatch: (batch: SensorBatch): void => {
-        void this.ingestBatch(batch);
+      onBatch: (batch: SensorBatchMessage): void => {
+        void this.sendLiveBatch(batch);
       },
       scheduler: {
         delay: (delayMs: number, fire: () => void): void => {
           setTimeout(fire, delayMs);
         },
-      },
-    });
-    this.actuator = createActuator({
-      api: bookmarksApi,
-      isOwnOrigin: (originClientId: string): boolean =>
-        this.state.clientId !== null && originClientId === this.state.clientId,
-      onAck: (ack): void => {
-        this.socket.sendFrame(ack);
-      },
-      onLog: (message: string): void => {
-        this.logger.info(message);
       },
     });
   }
@@ -206,336 +221,300 @@ export class ExtensionEngine {
     return {
       browser: this.state.browserName,
       connected: this.state.socket === "open",
-      degraded: this.queue.state.degraded,
       deviceName: this.state.deviceName,
-      droppedBatches: this.queue.state.droppedBatches,
-      inflightBatches: this.inflight.size,
-      lastAckedBatchId: this.state.lastAckedBatchId,
       lastError: this.state.lastError,
-      paired: this.state.paired,
-      queueBatches: this.queue.state.batches.length,
-      queueOps: countOps(this.queue.state.batches),
+      lastSyncedAt: this.state.lastSyncedAt,
+      paused: this.state.paused,
       socket: this.state.socket,
+      syncing: this.state.syncing,
     };
-  }
-
-  private async applyBadge(status: ExtensionStatus): Promise<void> {
-    if (status.paired && status.degraded) {
-      await this.badge.degraded(status.queueBatches);
-      return;
-    }
-    if (status.paired) {
-      await this.badge.clear();
-      return;
-    }
-    await this.badge.unpaired();
   }
 
   private async publishStatus(): Promise<void> {
     const status = this.snapshot();
-    await this.applyBadge(status);
-    await engineStorage.set(STORAGE_KEYS.status, status);
+    await (status.paused ? this.badge.paused() : this.badge.clear());
+    await storage.set({ [STORAGE_KEYS.status]: status });
   }
 
-  // --- outgoing frames -------------------------------------------------------
+  // --- handshake + tree catch-up -------------------------------------------
 
-  private resolveDeviceName(): string {
-    const stored = this.state.deviceName;
-    if (stored !== null && stored.length > 0) {
-      return stored;
-    }
-    const { platform } = navigator;
-    if (platform.length > 0) {
-      return platform;
-    }
-    return DEFAULT_DEVICE_NAME;
-  }
-
-  private clientHello(): ClientHello {
+  private clientHello(): ClientHelloMessage {
     return {
       _tag: "clientHello",
-      browser: detectBrowser(navigator.userAgent),
+      browser: this.state.browserName ?? detectBrowser(navigator.userAgent),
       browserClientId: this.state.clientId,
       extensionId: browser.runtime.id,
-      lastAckedBatchId: this.state.lastAckedBatchId,
-      pairingToken: this.state.token,
-      profileAlias: "default",
+      profileAlias: this.state.profileAlias ?? "default",
       protocolVersion: PROTOCOL_VERSION,
       v: PROTOCOL_VERSION,
     };
   }
 
-  private sendPairRequest(): void {
-    const { token } = this.state;
-    if (token === null) {
-      return;
-    }
-    this.pairAttempted = true;
-    const sent = this.socket.sendFrame({
-      _tag: "pairRequest",
-      deviceName: this.resolveDeviceName(),
-      pairingToken: token,
-      v: PROTOCOL_VERSION,
-    });
-    if (!sent) {
-      this.logger.error("socket closed before pairRequest was sent");
+  private rejectAllPendingAcks(reason: string): void {
+    for (const [batchId, entry] of this.pendingAcks) {
+      clearTimeout(entry.timer);
+      entry.reject(new Error(reason));
+      this.pendingAcks.delete(batchId);
     }
   }
 
-  private async submitPairingToken(token: string): Promise<void> {
-    this.state.token = token;
-    this.state.lastError = null;
-    this.pairAttempted = false;
-    await engineStorage.set(STORAGE_KEYS.token, token);
-    this.logger.info("pairing token stored");
-    if (this.socket.state === "open") {
-      this.sendPairRequest();
+  private sendBatchAwaitAck(
+    batch: SensorBatchMessage
+  ): Promise<SensorBatchAckMessage> {
+    const { promise, reject, resolve } =
+      Promise.withResolvers<SensorBatchAckMessage>();
+    if (this.state.socket !== "open" || !this.state.paired) {
+      reject(new Error("socket not ready"));
+      return promise;
     }
-    await this.publishStatus();
+    const timer = setTimeout(() => {
+      this.pendingAcks.delete(batch.batchId);
+      reject(new Error(`ack timeout for batch ${batch.batchId}`));
+    }, ACK_TIMEOUT_MS);
+    this.pendingAcks.set(batch.batchId, { reject, resolve, timer });
+    if (!this.socket.sendFrame(batch)) {
+      clearTimeout(timer);
+      this.pendingAcks.delete(batch.batchId);
+      reject(new Error(`failed to send batch ${batch.batchId}`));
+    }
+    return promise;
   }
 
-  // --- queue -> socket -------------------------------------------------------
-
-  private async flushQueue(): Promise<void> {
-    while (this.state.socket === "open" && this.state.paired) {
-      const batch = this.queue.peekOldest();
-      if (batch === null) {
-        break;
-      }
-      if (!this.socket.sendFrame(batch)) {
-        break;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- batches must flush strictly in order
-      const taken = await this.queue.takeOldest();
-      if (taken !== null) {
-        this.inflight.set(taken.batchId, taken);
-      }
-    }
-    await this.publishStatus();
+  private async clearSyncKey(): Promise<void> {
+    this.state.lastSyncedKey = null;
+    await storage.remove(STORAGE_KEYS.lastSyncedKey);
   }
 
-  private async ingestBatch(batch: SensorBatch): Promise<void> {
-    const sentLive =
-      this.state.socket === "open" &&
-      this.state.paired &&
-      this.socket.sendFrame(batch);
-    if (sentLive) {
-      this.inflight.set(batch.batchId, batch);
-      await this.publishStatus();
-      return;
+  private triggerTreeSync(force = false): Promise<void> {
+    if (this.syncPromise !== null) {
+      this.resyncRequested = true;
+      return this.syncPromise;
     }
-    await this.queue.enqueue(batch);
-    this.logger.info(
-      `queued batch ${batch.batchId} (${String(this.queue.state.batches.length)} queued)`
-    );
-    await this.publishStatus();
-  }
-
-  private async handleReplay(message: ReplayRequest): Promise<void> {
-    const ordered = [...this.queue.state.batches, ...this.inflight.values()];
-    let start = 0;
-    if (message.afterBatchId !== null) {
-      const found = ordered.findIndex(
-        (batch) => batch.batchId === message.afterBatchId
-      );
-      if (found === -1) {
-        this.logger.info(
-          `replay anchor ${message.afterBatchId} unknown — resending all`
+    const run = async (): Promise<void> => {
+      try {
+        do {
+          this.resyncRequested = false;
+          // oxlint-disable-next-line no-await-in-loop -- serial tree catch-up passes
+          await this.performTreeSync(force);
+        } while (
+          this.resyncRequested &&
+          this.state.socket === "open" &&
+          this.state.paired
         );
-      } else {
-        start = found + 1;
+      } finally {
+        this.syncPromise = null;
       }
+    };
+    this.syncPromise = run();
+    return this.syncPromise;
+  }
+
+  private async performTreeSync(force: boolean): Promise<void> {
+    const { browserName } = this.state;
+    const { clientId, ownerId } = this.state;
+    if (
+      browserName === null ||
+      clientId === null ||
+      !this.state.paired ||
+      this.state.socket !== "open"
+    ) {
+      return;
     }
-    this.logger.info(`replaying ${String(ordered.length - start)} batch(es)`);
-    for (const batch of ordered.slice(start)) {
-      if (this.state.socket !== "open") {
-        break;
-      }
-      if (!this.socket.sendFrame(batch)) {
-        break;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- replay must preserve batch order
-      const removed = await this.queue.removeBatch(batch.batchId);
-      if (removed !== null) {
-        this.inflight.set(removed.batchId, removed);
-      }
-    }
+
+    this.state.syncing = true;
+    this.state.lastError = null;
     await this.publishStatus();
+
+    try {
+      const roots =
+        (await browser.bookmarks.getTree()) as readonly BrowserBookmarkNodeLike[];
+      const happenedAt = new Date().toISOString();
+      const ops = flattenBookmarkTree(roots, happenedAt);
+      const treeHash = await computeTreeHash(ops);
+      const nextKey = syncKeyOf(ownerId, treeHash);
+
+      if (!force && nextKey === this.state.lastSyncedKey) {
+        this.state.syncing = false;
+        await this.publishStatus();
+        return;
+      }
+
+      await this.clearSyncKey();
+      const chunks = chunkOps(ops, SNAPSHOT_CHUNK_SIZE);
+      let paused = false;
+
+      for (const chunk of chunks) {
+        const batch: SensorBatchMessage = {
+          _tag: "sensorBatch",
+          batchId: crypto.randomUUID(),
+          browser: browserName,
+          browserClientId: clientId,
+          ops: chunk,
+          v: PROTOCOL_VERSION,
+        };
+        // oxlint-disable-next-line no-await-in-loop -- preserve parent-before-child chunk order
+        const ack = await this.sendBatchAwaitAck(batch);
+        if (!ack.ok) {
+          throw new Error(`batch ${batch.batchId} rejected by app`);
+        }
+        if (ack.paused === true) {
+          paused = true;
+          break;
+        }
+      }
+
+      this.state.paused = paused;
+      if (paused) {
+        this.logger.info("sync paused in desktop app");
+      } else {
+        this.state.lastSyncedKey = nextKey;
+        this.state.lastSyncedAt = new Date().toISOString();
+        await storage.set({
+          [STORAGE_KEYS.lastSyncedAt]: this.state.lastSyncedAt,
+          [STORAGE_KEYS.lastSyncedKey]: nextKey,
+        });
+        this.logger.info(`tree synced (${String(ops.length)} items)`);
+      }
+    } catch (error) {
+      const msg = describeError(error);
+      this.state.lastError = msg;
+      this.logger.error(`tree sync failed: ${msg}`);
+    } finally {
+      this.state.syncing = false;
+      await this.publishStatus();
+    }
+  }
+
+  private async sendLiveBatch(batch: SensorBatchMessage): Promise<void> {
+    if (this.syncPromise !== null) {
+      // Tree sync is already in flight; flag a follow-up check instead of
+      // racing an incremental batch ahead of parent chunks.
+      this.resyncRequested = true;
+      return;
+    }
+    try {
+      await this.clearSyncKey();
+      const ack = await this.sendBatchAwaitAck(batch);
+      this.state.paused = ack.paused === true;
+      if (ack.ok && ack.paused !== true) {
+        this.state.lastSyncedAt = new Date().toISOString();
+        await storage.set({
+          [STORAGE_KEYS.lastSyncedAt]: this.state.lastSyncedAt,
+        });
+        this.logger.info(`captured ${String(batch.ops.length)} item(s)`);
+      }
+    } catch (error) {
+      this.logger.error(`live capture failed: ${describeError(error)}`);
+    } finally {
+      await this.publishStatus();
+    }
   }
 
   // --- server frames ---------------------------------------------------------
 
-  private async handleSensorBatchAck(message: SensorBatchAck): Promise<void> {
-    this.inflight.delete(message.batchId);
-    if (message.ok) {
-      this.state.lastAckedBatchId = message.batchId;
-      await engineStorage.set(STORAGE_KEYS.lastAck, message.batchId);
-    } else {
-      this.state.lastError = `batch ${message.batchId} rejected (${String(message.suppressedCount)} suppressed)`;
-    }
-    await this.publishStatus();
-  }
-
-  private async markPaired(): Promise<void> {
-    const wasPaired = this.state.paired;
-    this.state.paired = this.state.clientId !== null;
-    this.state.lastError = this.state.paired
-      ? null
-      : "gateway trusted this browser but no client id was assigned";
-    if (this.state.paired) {
-      if (!wasPaired) {
-        this.logger.info("paired — flushing queue");
-      }
-      // Flush on every serverHello while paired: batches that queued during a
-      // reconnect gap must drain even if the pairing state did not change.
-      await this.flushQueue();
-    }
-    await this.publishStatus();
-  }
-
-  private async handleServerHello(message: ServerHello): Promise<void> {
-    if (message.deviceName !== null && this.state.deviceName === null) {
-      this.state.deviceName = message.deviceName;
-      await engineStorage.set(STORAGE_KEYS.deviceName, message.deviceName);
-    }
-    if (!message.pairingRequired) {
-      await this.markPaired();
+  private handleSensorBatchAck(message: SensorBatchAckMessage): void {
+    const entry = this.pendingAcks.get(message.batchId);
+    if (entry === undefined) {
       return;
     }
-    if (this.state.token !== null && !this.pairAttempted) {
-      this.sendPairRequest();
-      await this.publishStatus();
-      return;
-    }
-    this.state.paired = false;
-    this.state.lastError =
-      this.state.token === null
-        ? "pairing required — paste a token from the desktop app"
-        : "waiting for the desktop app to accept pairing";
-    await this.publishStatus();
+    clearTimeout(entry.timer);
+    this.pendingAcks.delete(message.batchId);
+    entry.resolve(message);
   }
 
-  private async handlePairAccepted(message: PairAccepted): Promise<void> {
+  private async handleServerHello(message: ServerHelloMessage): Promise<void> {
     this.state.clientId = message.browserClientId;
+    this.state.deviceName = message.deviceName;
+    this.state.ownerId = message.ownerId;
     this.state.paired = true;
     this.state.lastError = null;
-    this.pairAttempted = false;
-    await engineStorage.set(STORAGE_KEYS.clientId, message.browserClientId);
-    if (message.deviceName !== null) {
-      this.state.deviceName = message.deviceName;
-      await engineStorage.set(STORAGE_KEYS.deviceName, message.deviceName);
-    }
-    this.logger.info(`pair accepted — client ${message.browserClientId}`);
-    await this.flushQueue();
-    await this.publishStatus();
-  }
-
-  private async handlePairRejected(message: PairRejected): Promise<void> {
-    this.state.token = null;
-    this.state.paired = false;
-    this.state.lastError = `pairing rejected: ${message.reason}`;
-    await browser.storage.local.remove(STORAGE_KEYS.token);
-    this.logger.error(`pair rejected: ${message.reason}`);
-    await this.publishStatus();
+    await storage.set({
+      [STORAGE_KEYS.clientId]: message.browserClientId,
+      ...(message.deviceName === null
+        ? {}
+        : { [STORAGE_KEYS.deviceName]: message.deviceName }),
+    });
+    this.logger.info(`connected — client ${message.browserClientId}`);
+    await this.triggerTreeSync();
   }
 
   private handleFrame(message: WireMessage): void {
-    if (message._tag === "actuatorBatch") {
-      void this.applyActuatorBatch(message);
-      return;
+    switch (message._tag) {
+      case "ping": {
+        this.socket.sendFrame({
+          _tag: "pong",
+          t: message.t,
+          v: PROTOCOL_VERSION,
+        });
+        break;
+      }
+      case "pong": {
+        this.state.lastPongAt = Date.now();
+        break;
+      }
+      case "sensorBatchAck": {
+        this.handleSensorBatchAck(message);
+        break;
+      }
+      case "serverHello": {
+        void this.handleServerHello(message);
+        break;
+      }
+      default: {
+        this.logger.error(`unexpected ${message._tag} frame from server`);
+      }
     }
-    if (message._tag === "pairAccepted") {
-      void this.handlePairAccepted(message);
-      return;
-    }
-    if (message._tag === "pairRejected") {
-      void this.handlePairRejected(message);
-      return;
-    }
-    if (message._tag === "ping") {
-      this.socket.sendFrame({
-        _tag: "pong",
-        t: message.t,
-        v: PROTOCOL_VERSION,
-      });
-      return;
-    }
-    if (message._tag === "pong") {
-      this.state.lastPongAt = Date.now();
-      return;
-    }
-    if (message._tag === "replayRequest") {
-      void this.handleReplay(message);
-      return;
-    }
-    if (message._tag === "sensorBatchAck") {
-      void this.handleSensorBatchAck(message);
-      return;
-    }
-    if (message._tag === "serverHello") {
-      void this.handleServerHello(message);
-      return;
-    }
-    this.logger.error(`unexpected ${message._tag} frame from server`);
   }
 
-  private async applyActuatorBatch(batch: ActuatorBatch): Promise<void> {
-    await this.actuator.applyBatch(batch);
-    await this.publishStatus();
-  }
-
-  // --- socket events ---------------------------------------------------------
+  // --- socket + bookmark events ---------------------------------------------
 
   private handleSocketOpen(): void {
     this.state.socket = "open";
     this.state.lastPongAt = Date.now();
-    this.pairAttempted = false;
     this.logger.info("socket open — sending hello");
     this.socket.sendFrame(this.clientHello());
     void this.publishStatus();
   }
 
-  // --- sensor helpers --------------------------------------------------------
-
-  private async fetchNodeUrl(id: string): Promise<string | null> {
-    try {
-      const nodes = await browser.bookmarks.get(id);
-      const [first] = nodes;
-      return first?.url ?? null;
-    } catch {
-      this.logger.error(`could not resolve url for node ${id}`);
-      return null;
-    }
-  }
-
-  private async recordChanged(
+  private async handleBookmarkCreated(
     id: string,
-    change: BookmarkChangeLike
+    node: BrowserBookmarkNodeLike
   ): Promise<void> {
-    const url = change.url ?? (await this.fetchNodeUrl(id));
-    this.sensor.changed({ externalId: id, title: change.title, url });
+    if (node.url === undefined) {
+      return;
+    }
+    // Invalidate cached treeHash even if offline or busy so next sync catches up.
+    await this.clearSyncKey();
+    if (this.state.socket !== "open" || !this.state.paired) {
+      return;
+    }
+    if (this.syncPromise !== null) {
+      this.resyncRequested = true;
+      return;
+    }
+    const happenedAt = new Date().toISOString();
+    const ancestors = await resolveAncestorOps(node.parentId, happenedAt);
+    const parentExternalId =
+      node.parentId !== undefined && !SYNTHETIC_ROOT_IDS.has(node.parentId)
+        ? node.parentId
+        : null;
+    this.sensor.pushCreated([
+      ...ancestors,
+      {
+        _tag: "created",
+        externalId: id,
+        happenedAt,
+        index: node.index ?? 0,
+        parentExternalId,
+        title: node.title ?? "",
+        url: node.url,
+      },
+    ]);
   }
 
   private registerBookmarkListeners(): void {
     browser.bookmarks.onCreated.addListener((id, node) => {
-      this.actuator.invalidate();
-      this.sensor.created(toCreatedEvent(id, node));
-    });
-    browser.bookmarks.onChanged.addListener((id, changeInfo) => {
-      this.actuator.invalidate();
-      void this.recordChanged(id, changeInfo);
-    });
-    browser.bookmarks.onMoved.addListener((id, moveInfo) => {
-      this.actuator.invalidate();
-      this.sensor.moved({
-        externalId: id,
-        index: moveInfo.index,
-        parentExternalId: moveInfo.parentId,
-      });
-    });
-    browser.bookmarks.onRemoved.addListener((id) => {
-      this.actuator.invalidate();
-      this.sensor.removed({ externalId: id });
+      void this.handleBookmarkCreated(id, node as BrowserBookmarkNodeLike);
     });
   }
 
@@ -557,15 +536,8 @@ export class ExtensionEngine {
         });
         return;
       }
-      if (raw.kind === "bmkPair") {
-        const token = raw.token.trim();
-        if (token.length === 0) {
-          sendResponse(this.replyFor("token must not be empty"));
-          return;
-        }
-        void this.submitPairingToken(token);
-        sendResponse(this.replyFor(null));
-        return;
+      if (raw.kind === "bmkSyncNow") {
+        void this.triggerTreeSync(true);
       }
       sendResponse(this.replyFor(null));
     });
@@ -611,23 +583,27 @@ export class ExtensionEngine {
   private async init(): Promise<void> {
     this.state.browserName = detectBrowser(navigator.userAgent);
     try {
-      await this.queue.load();
-      const bag: StoredBag = await browser.storage.local.get([
+      const bag = await storage.get([
         STORAGE_KEYS.clientId,
         STORAGE_KEYS.deviceName,
-        STORAGE_KEYS.lastAck,
-        STORAGE_KEYS.token,
+        STORAGE_KEYS.lastSyncedAt,
+        STORAGE_KEYS.lastSyncedKey,
+        STORAGE_KEYS.profileAlias,
       ]);
       this.state.clientId = readString(bag[STORAGE_KEYS.clientId]);
       this.state.deviceName = readString(bag[STORAGE_KEYS.deviceName]);
-      this.state.lastAckedBatchId = readString(bag[STORAGE_KEYS.lastAck]);
-      this.state.token = readString(bag[STORAGE_KEYS.token]);
+      this.state.lastSyncedAt = readString(bag[STORAGE_KEYS.lastSyncedAt]);
+      this.state.lastSyncedKey = readString(bag[STORAGE_KEYS.lastSyncedKey]);
+      let profileAlias = readString(bag[STORAGE_KEYS.profileAlias]);
+      if (profileAlias === null || profileAlias === "") {
+        profileAlias = crypto.randomUUID();
+        await storage.set({ [STORAGE_KEYS.profileAlias]: profileAlias });
+      }
+      this.state.profileAlias = profileAlias;
     } catch (error) {
       this.logger.error(`init failed: ${describeError(error)}`);
     }
-    this.logger.info(
-      `engine up — ${String(this.queue.state.batches.length)} queued batch(es)`
-    );
+    this.logger.info("engine up");
     this.socket.open();
     await this.publishStatus();
   }

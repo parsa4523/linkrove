@@ -1,8 +1,6 @@
 // Layer compositions:
 // - AppLive: full Electron main runtime (Config, Logger, SqlClient, capture
-//   store, extension gateway, ingest watch, embedded Evolu relay).
-// - The standalone relay runtime (RelayLive) died with apps/relay; the relay
-//   now boots inside the app itself (see evolu-relay.ts).
+//   store, extension gateway, embedded Evolu relay).
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -16,8 +14,6 @@ import type { EvoluRelay } from "./evolu-relay.ts";
 import { EvoluRelayLive } from "./evolu-relay.ts";
 import type { ExtensionGateway } from "./extension-gateway.ts";
 import { ExtensionGatewayLive } from "./extension-gateway.ts";
-import type { IngestWatch } from "./ingest-watch.ts";
-import { IngestWatchLive } from "./ingest-watch.ts";
 import { LoggerLive } from "./logger.ts";
 import type { Logger } from "./logger.ts";
 import { SqlClientLive } from "./sql.ts";
@@ -29,7 +25,6 @@ export type AppServices =
   | SqlClient
   | CaptureStore
   | ExtensionGateway
-  | IngestWatch
   | EvoluRelay;
 
 const coreFromConfig = (
@@ -53,7 +48,6 @@ export const makeAppLive = (
   return Layer.mergeAll(
     core,
     ExtensionGatewayLive.pipe(Layer.provide(core)),
-    IngestWatchLive.pipe(Layer.provide(core)),
     EvoluRelayLive.pipe(Layer.provide(core))
   );
 };

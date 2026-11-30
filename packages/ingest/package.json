@@ -4,21 +4,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./diff": "./src/diff/index.ts",
-    "./parsers": "./src/parsers/index.ts",
-    "./registry": "./src/registry/index.ts"
+    "./diff": "./src/diff/index.ts"
   },
   "scripts": {
     "test": "bash ../../scripts/test-electron-abi.sh packages/ingest",
-    "check-types": "tsc --noEmit",
-    "verify:treediff": "bun scripts/verify-treediff-idempotence.ts"
+    "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@bookmark/extension-protocol": "workspace:*",
-    "@bookmark/schema": "workspace:*",
-    "better-sqlite3": "^12.4.1"
-  },
-  "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13"
+    "@bookmark/schema": "workspace:*"
   }
 }

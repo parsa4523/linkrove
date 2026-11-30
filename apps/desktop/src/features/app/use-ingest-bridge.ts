@@ -1,16 +1,13 @@
 // The renderer side of the ingest pipeline: subscribes to the preload bridge
-// (extension status, op acks, sensor batches, source snapshots), registers
-// the Evolu instance for non-React consumers, loads the device name, and
-// re-sends unacked actuator batches when an extension socket appears. One
-// hook so App reads `{ deviceName, extensionStatus }` instead of wiring IPC.
-import { useEffect, useRef, useState } from "react";
+// (extension status, sensor batches), registers the Evolu instance, loads the
+// device name, and signals readiness so buffered early batches drain.
+import { useEffect, useState } from "react";
 
 import { setActiveEvolu } from "../../evolu/store";
 import type { AppEvolu } from "../../evolu/store";
-import { flushUnackedBatches, handleOpAck } from "../../lib/actuator";
 import { bookmarkBridge } from "../../lib/bridge";
-import type { ExtensionStatus, SourceSnapshot } from "../../lib/bridge";
-import { handleSensorBatch, handleSourceSnapshot } from "../../lib/diff-apply";
+import type { ExtensionStatus } from "../../lib/bridge";
+import { handleSensorBatch } from "../../lib/diff-apply";
 
 export interface IngestBridgeState {
   readonly deviceName: string | null;
@@ -28,16 +25,11 @@ export const useIngestBridge = (evolu: AppEvolu): IngestBridgeState => {
     const bridge = bookmarkBridge();
     const unsubscribes = [
       bridge.onExtensionStatus(setExtensionStatus),
-      bridge.onOpAck((ack) => {
-        handleOpAck(evolu, ack);
-      }),
       bridge.onSensorBatch((batch) => {
         void handleSensorBatch(evolu, batch);
       }),
-      bridge.onSourceSnapshot((snapshot: SourceSnapshot) => {
-        void handleSourceSnapshot(evolu, snapshot);
-      }),
     ];
+    void bridge.markIngestReady();
     const loadDeviceName = async (): Promise<void> => {
       try {
         const config = await bridge.getConfig();
@@ -54,16 +46,6 @@ export const useIngestBridge = (evolu: AppEvolu): IngestBridgeState => {
       }
     };
   }, [evolu]);
-
-  // Reconnect retry: an extension socket appearing after a dry spell re-sends
-  // every batch whose ops were never acked (offline pushes survive).
-  const prevConnected = useRef(0);
-  useEffect(() => {
-    if (extensionStatus.connected > 0 && prevConnected.current === 0) {
-      flushUnackedBatches();
-    }
-    prevConnected.current = extensionStatus.connected;
-  }, [extensionStatus.connected]);
 
   return { deviceName, extensionStatus };
 };

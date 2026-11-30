@@ -1,7 +1,6 @@
 // ConfirmDialog — accessible modal confirmation built on Base UI AlertDialog.
-// Used for Archive confirmations (with synced-browser impact & skip toggle),
-// Permanent Delete / Empty Archive destructive prompts, and unsaved-draft
-// discard checks.
+// Used for Archive confirmations (with skip toggle), Permanent Delete / Empty
+// Archive destructive prompts, and unsaved-draft discard checks.
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -17,7 +16,6 @@ export interface ConfirmDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
   readonly preview?: ReactNode;
-  readonly syncTargets?: readonly string[];
   readonly title: string;
   readonly variant?: "accent" | "danger";
 }
@@ -31,7 +29,6 @@ export const ConfirmDialog = ({
   onOpenChange,
   open,
   preview,
-  syncTargets,
   title,
   variant = "accent",
 }: ConfirmDialogProps) => {
@@ -63,19 +60,6 @@ export const ConfirmDialog = ({
             {description}
           </AlertDialog.Description>
           {preview === undefined ? null : <div>{preview}</div>}
-          {syncTargets !== undefined && syncTargets.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {syncTargets.map((target) => (
-                <span
-                  className="border-line bg-sunk text-ink-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
-                  key={target}
-                >
-                  <span aria-hidden className="bg-warn size-1.5 rounded-full" />
-                  {target}
-                </span>
-              ))}
-            </div>
-          ) : null}
           {checkboxLabel === undefined ? null : (
             <label className="text-ink-2 flex cursor-pointer items-center gap-2 text-xs select-none">
               <input

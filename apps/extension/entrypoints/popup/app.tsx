@@ -15,16 +15,19 @@ interface StorageChangeLike {
 }
 
 const statusLabel = (status: ExtensionStatus): string => {
-  if (!status.paired) {
-    return "Unpaired";
+  if (status.paused) {
+    return "Paused";
+  }
+  if (status.syncing) {
+    return "Importing…";
+  }
+  if (status.socket === "open") {
+    return "Connected";
   }
   if (status.socket === "connecting") {
     return "Connecting";
   }
-  if (status.socket === "open") {
-    return "Paired";
-  }
-  return "Reconnecting";
+  return "Waiting for Bookmark app";
 };
 
 const requestState = async (): Promise<PopupReply | null> => {
@@ -49,8 +52,7 @@ const loadStoredStatus = async (): Promise<ExtensionStatus | null> => {
 const PopupApp = () => {
   const [status, setStatus] = useState<ExtensionStatus | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [pairError, setPairError] = useState<string | null>(null);
-  const [token, setToken] = useState("");
+  const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async (): Promise<void> => {
     const reply = (await requestState()) ?? {
@@ -60,7 +62,7 @@ const PopupApp = () => {
       status: null,
     };
     setLogs(reply.logs);
-    setPairError(reply.error);
+    setError(reply.error);
     if (reply.status !== null) {
       setStatus(reply.status);
       return;
@@ -88,22 +90,17 @@ const PopupApp = () => {
     };
   }, [refresh]);
 
-  const submitToken = async (): Promise<void> => {
-    const trimmed = token.trim();
-    if (trimmed.length === 0) {
-      return;
-    }
-    const message: PopupMessage = { kind: "bmkPair", token: trimmed };
+  const syncNow = async (): Promise<void> => {
+    const message: PopupMessage = { kind: "bmkSyncNow" };
     try {
       const reply = await browser.runtime.sendMessage<PopupMessage, PopupReply>(
         message
       );
-      setPairError(reply.error);
+      setError(reply.error);
       setLogs(reply.logs);
-      setToken("");
       await refresh();
-    } catch (error) {
-      setPairError(error instanceof Error ? error.message : "pairing failed");
+    } catch (error_) {
+      setError(error_ instanceof Error ? error_.message : "sync failed");
     }
   };
 
@@ -124,29 +121,21 @@ const PopupApp = () => {
         <span className="muted">{status.browser ?? "unknown browser"}</span>
       </section>
 
-      {status.degraded && (
+      {status.paused && (
         <p className="warning" role="alert">
-          Queue overflowed — {String(status.droppedBatches)} oldest batch(es)
-          were dropped.
-        </p>
-      )}
-      {!status.paired && (
-        <p className="warning" role="alert">
-          Not paired with the desktop app.
+          Importing is paused in the Bookmark desktop app.
         </p>
       )}
 
       <dl className="stats">
-        <dt>Queue</dt>
-        <dd>
-          {String(status.queueBatches)} batches / {String(status.queueOps)} ops
-        </dd>
-        <dt>In flight</dt>
-        <dd>{String(status.inflightBatches)}</dd>
-        <dt>Last acked</dt>
-        <dd className="mono">{status.lastAckedBatchId ?? "—"}</dd>
-        <dt>Device</dt>
+        <dt>Desktop</dt>
         <dd>{status.deviceName ?? "—"}</dd>
+        <dt>Last sync</dt>
+        <dd>
+          {status.lastSyncedAt === null
+            ? "—"
+            : new Date(status.lastSyncedAt).toLocaleTimeString()}
+        </dd>
       </dl>
 
       {status.lastError !== null && (
@@ -154,33 +143,21 @@ const PopupApp = () => {
           {status.lastError}
         </p>
       )}
-
-      <form
-        className="pair-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submitToken();
-        }}
-      >
-        <label htmlFor="pairing-token">Pairing token</label>
-        <input
-          id="pairing-token"
-          onChange={(event) => {
-            setToken(event.target.value);
-          }}
-          placeholder="Paste token from the desktop app"
-          type="password"
-          value={token}
-        />
-        <button disabled={token.trim().length === 0} type="submit">
-          Pair
-        </button>
-      </form>
-      {pairError !== null && (
+      {error !== null && (
         <p className="error" role="alert">
-          {pairError}
+          {error}
         </p>
       )}
+
+      <button
+        disabled={!status.connected || status.syncing}
+        onClick={() => {
+          void syncNow();
+        }}
+        type="button"
+      >
+        {status.syncing ? "Syncing…" : "Sync now"}
+      </button>
 
       <h2>Diagnostics</h2>
       <ul className="log">

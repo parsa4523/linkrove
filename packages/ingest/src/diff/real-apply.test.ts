@@ -1,13 +1,7 @@
-// Real-applier validation: the same twice-idempotence property as
-// index.test.ts, but applied through the REAL schema package applyWrites +
-// Evolu node client instead of the in-memory mirror. If applyWrites
-// semantics drift (patch-on-missing-row, upsert column handling), this file
-// fails while the mirror-based tests stay green — that is the alarm.
-// Runs under Electron-as-Node (native sqlite), like all sqlite-touching
-// suites (see scripts/test-electron-abi.sh).
-import { remoteStateHashKey } from "@bookmark/extension-protocol";
+// Real-applier validation: applies treeDiff output through the REAL
+// @bookmark/schema applyWrites + Evolu node client and confirms a second pass
+// emits zero changes (twice-idempotence).
 import { applyWrites } from "@bookmark/schema/apply";
-import { makeMappingKey } from "@bookmark/schema/ids";
 import { bookmarks, collections, mappings } from "@bookmark/schema/queries";
 import {
   createTestClient,
@@ -20,9 +14,7 @@ import type { CanonicalNode, ParsedNode } from "../types.ts";
 import { treeDiff } from "./index.ts";
 
 const BROWSER = "chrome";
-const PROFILE = "Default";
-const keyOf = (externalId: string): string =>
-  makeMappingKey(BROWSER, PROFILE, externalId);
+const PROFILE = "client-1";
 
 const parsedBookmark = (
   externalId: string,
@@ -36,7 +28,7 @@ const parsedBookmark = (
   url: `https://example.com/${externalId}`,
 });
 
-describe("treeDiff twice-idempotence through the real applier", () => {
+describe("treeDiff add-only twice-idempotence through the real applier", () => {
   let client: TestClient;
 
   beforeAll(async () => {
@@ -59,13 +51,20 @@ describe("treeDiff twice-idempotence through the real applier", () => {
         title: "Folder one",
         url: null,
       },
+      {
+        externalId: "empty",
+        index: 1,
+        kind: "collection",
+        parentExternalId: null,
+        title: "Empty folder",
+        url: null,
+      },
       parsedBookmark("b3", "f1"),
     ];
-    // Run one: fresh tree over an empty db.
+
     const runOne = treeDiff({
       browser: BROWSER,
       canonical: [],
-      ledger: [],
       mappings: [],
       now: new Date(),
       parsed,
@@ -74,7 +73,6 @@ describe("treeDiff twice-idempotence through the real applier", () => {
     expect(runOne.changes.length).toBeGreaterThan(0);
     applyWrites(client.evolu, runOne.changes);
 
-    // Wait for the upserts to materialize (mutations are async to queries).
     await waitForRows(async () => {
       const mappingRows = await client.evolu.loadQuery(mappings.all());
       const bookmarkRows = await client.evolu.loadQuery(
@@ -90,7 +88,6 @@ describe("treeDiff twice-idempotence through the real applier", () => {
       );
     });
 
-    // Rebuild the diff inputs from the REAL stored rows.
     const [mappingRows, bookmarkRows, collectionRows] = await Promise.all([
       client.evolu.loadQuery(mappings.all()),
       client.evolu.loadQuery(bookmarks.allIncludingTrashed()),
@@ -106,6 +103,7 @@ describe("treeDiff twice-idempotence through the real applier", () => {
           parentId: row.parentId,
           title: row.title ?? "",
           url: row.url ?? null,
+          urlNormalized: row.urlNormalized ?? null,
         })),
       ...collectionRows
         .filter((row) => row.id !== null)
@@ -116,13 +114,13 @@ describe("treeDiff twice-idempotence through the real applier", () => {
           parentId: row.parentId,
           title: row.name ?? "",
           url: null,
+          urlNormalized: null,
         })),
     ];
     const now = new Date();
     const runTwo = treeDiff({
       browser: BROWSER,
       canonical,
-      ledger: [],
       mappings: mappingRows.flatMap((row) =>
         row.id === null || row.nodeId === null
           ? []
@@ -130,13 +128,8 @@ describe("treeDiff twice-idempotence through the real applier", () => {
               {
                 id: row.id,
                 key: row.key ?? "",
-                lastPushedAt:
-                  row.lastPushedAt === null ? null : new Date(row.lastPushedAt),
-                lastPushedHash: row.lastPushedHash ?? null,
                 lastSeenAt: now,
                 nodeId: row.nodeId,
-                removedAt:
-                  row.removedAt === null ? null : new Date(row.removedAt),
               },
             ]
       ),
@@ -145,41 +138,6 @@ describe("treeDiff twice-idempotence through the real applier", () => {
       profile: PROFILE,
     });
     expect(runTwo.changes).toEqual([]);
-    expect(runTwo.suppressedCount).toBe(0);
-  });
-
-  it("keeps remoteStateHashKey digests within the Text200 column", async () => {
-    // A real-world-long url must not overflow mapping.lastPushedHash (200).
-    const longUrl = `https://example.com/p?${"q".repeat(400)}`;
-    const parsed: ParsedNode[] = [
-      {
-        externalId: "long1",
-        index: 0,
-        kind: "bookmark",
-        parentExternalId: null,
-        title: "Long",
-        url: longUrl,
-      },
-    ];
-    const runOne = treeDiff({
-      browser: BROWSER,
-      canonical: [],
-      ledger: [],
-      mappings: [],
-      now: new Date(),
-      parsed,
-      profile: PROFILE,
-    });
-    applyWrites(client.evolu, runOne.changes);
-    await waitForRows(async () => {
-      const rows = await client.evolu.loadQuery(mappings.all());
-      return rows.some((row) => row.key === keyOf("long1"));
-    });
-    const rows = await client.evolu.loadQuery(mappings.all());
-    const stored = rows.find((row) => row.key === keyOf("long1"));
-    expect(stored?.lastPushedHash).toBe(
-      remoteStateHashKey("Long", longUrl, null)
-    );
-    expect((stored?.lastPushedHash ?? "").length).toBeLessThanOrEqual(200);
+    expect(runTwo.skippedCount).toBe(3);
   });
 });
