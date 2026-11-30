@@ -451,15 +451,26 @@ export const fetchGitHubRich = async (
 const SPOTIFY_DESC_RE =
   /^(?<kind>Song|Album|Single|EP|Podcast|Episode)\s*·\s*(?<artist>[^·]+)/iu;
 
+const GENERIC_MUSIC_TITLE_RE =
+  /^(?:spotify(?:\s*[-–—]\s*web player|\s+web player)?|apple music|soundcloud|bandcamp|youtube music)$/iu;
+
+export const isGenericMusicTitle = (
+  title: string | null | undefined
+): boolean => {
+  const trimmed = title?.trim() ?? "";
+  return trimmed === "" || GENERIC_MUSIC_TITLE_RE.test(trimmed);
+};
+
 const musicRichFromMeta = (
   meta: PageMetadata,
-  html: string
+  html: string | null
 ): RichPageMetadata | null => {
   const desc = meta.description ?? "";
   const matched = SPOTIFY_DESC_RE.exec(desc);
-  const duration = extractDurationFromHtml(html);
+  const duration = html === null ? null : extractDurationFromHtml(html);
   const authorName =
-    asString(matched?.groups?.artist) ?? extractAuthorFromHtml(html);
+    asString(matched?.groups?.artist) ??
+    (html === null ? null : extractAuthorFromHtml(html));
   const kind = asString(matched?.groups?.kind);
   const label = [kind, duration].filter(Boolean).join(" · ");
   if (authorName === null && label === "") {
@@ -469,6 +480,45 @@ const musicRichFromMeta = (
     ...emptyRich(),
     authorName,
     duration: label === "" ? null : label,
+  };
+};
+
+const enrichMusicMetadata = async (input: {
+  readonly base: PageMetadata;
+  readonly fetchJson: JsonFetch;
+  readonly html: string | null;
+  readonly oembedUrl: string | null;
+}): Promise<PageMetadata> => {
+  const { base, fetchJson, html, oembedUrl } = input;
+  const htmlRich = musicRichFromMeta(base, html);
+  const oembed =
+    oembedUrl === null ? null : asRecord(await fetchJson(oembedUrl));
+  const oembedTitle = asString(oembed?.title);
+  const oembedAuthor = asString(oembed?.author_name);
+  const oembedThumb = asString(oembed?.thumbnail_url);
+
+  const nextTitle =
+    oembedTitle !== null &&
+    !isGenericMusicTitle(oembedTitle) &&
+    (isGenericMusicTitle(base.title) || oembedUrl !== null)
+      ? oembedTitle
+      : base.title;
+  const authorName = htmlRich?.authorName ?? oembedAuthor;
+  const duration = htmlRich?.duration ?? null;
+  const rich: RichPageMetadata | null =
+    authorName !== null || duration !== null
+      ? {
+          ...emptyRich(),
+          authorName,
+          duration,
+        }
+      : (base.rich ?? null);
+
+  return {
+    ...base,
+    image: base.image ?? oembedThumb,
+    ...(rich === null ? {} : { rich }),
+    title: nextTitle,
   };
 };
 
@@ -552,9 +602,13 @@ export const enrichPageMetadata = async (input: {
     return rich === null ? base : { ...base, rich };
   }
 
-  if (site.variant === "music" && html !== null) {
-    const rich = musicRichFromMeta(base, html);
-    return rich === null ? base : { ...base, rich };
+  if (site.variant === "music") {
+    return enrichMusicMetadata({
+      base,
+      fetchJson,
+      html,
+      oembedUrl: site.oembedUrl,
+    });
   }
 
   const price = html === null ? null : extractPriceFromHtml(html);

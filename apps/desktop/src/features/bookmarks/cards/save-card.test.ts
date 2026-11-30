@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { detectSite } from "../../../lib/site-detect";
 import { DEFAULT_COVER_RATIO } from "../../../ui/aspect-ratio";
 import {
   cardLayoutOf,
   coverRatioOf,
+  displayTitleOf,
   extractPriceBadge,
   isSmallSquareCover,
 } from "./save-card";
@@ -182,5 +184,27 @@ describe("cardLayoutOf & site helpers", () => {
     );
     expect(extractPriceBadge("Wool Coat ($350)", null)).toBe("$350");
     expect(extractPriceBadge("Desk Lamp", "No price listed")).toBeNull();
+  });
+
+  it("replaces generic player placeholder titles with fetched metadata titles", () => {
+    const spotify = detectSite("https://open.spotify.com/track/632");
+    expect(
+      displayTitleOf("Spotify - Web Player", spotify.domain, spotify.brand, {
+        description: null,
+        image: null,
+        logo: null,
+        title: "Love Is A Long Road",
+      })
+    ).toBe("Love Is A Long Road");
+
+    // User-customized or specific titles are preserved over fetched titles.
+    expect(
+      displayTitleOf("My GTA VI Track", spotify.domain, spotify.brand, {
+        description: null,
+        image: null,
+        logo: null,
+        title: "Love Is A Long Road",
+      })
+    ).toBe("My GTA VI Track");
   });
 });

@@ -99,4 +99,31 @@ describe("extractPageMetadata", () => {
       title: null,
     });
   });
+
+  it("prefers svg and high-res png/apple-touch-icon over 16x16 ico and skips mask-icon", async () => {
+    const svgHtml = `<!doctype html><html><head>
+      <link rel="mask-icon" href="/safari-pinned.svg" color="#000">
+      <link rel="icon" sizes="16x16" href="/favicon.ico">
+      <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    </head><body></body></html>`;
+    await expect(extract(pageUrl, svgHtml)).resolves.toMatchObject({
+      logo: "https://example.com/favicon.svg",
+    });
+
+    const appleHtml = `<!doctype html><html><head>
+      <link rel="icon" sizes="32x32" href="/favicon-32.png">
+      <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+    </head><body></body></html>`;
+    await expect(extract(pageUrl, appleHtml)).resolves.toMatchObject({
+      logo: "https://example.com/apple-touch-icon.png",
+    });
+
+    const maskOnlyHtml = `<!doctype html><html><head>
+      <link rel="mask-icon" href="/safari-pinned.svg" color="#000">
+      <link rel="icon" href="/favicon.ico">
+    </head><body></body></html>`;
+    await expect(extract(pageUrl, maskOnlyHtml)).resolves.toMatchObject({
+      logo: "https://example.com/favicon.ico",
+    });
+  });
 });

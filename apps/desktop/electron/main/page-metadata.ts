@@ -203,6 +203,117 @@ export type PageMetadataExtractor = (
  * the default validates candidates with `electronFetch`). Production always
  * runs with Google's favicon API disabled.
  */
+interface FaviconCandidate {
+  readonly rel?: string;
+  readonly size: {
+    readonly height: number;
+    readonly priority: number;
+    readonly square: boolean;
+    readonly width: number;
+  };
+  readonly type?: string;
+  readonly url: string;
+}
+
+type ResolveFaviconFn = (
+  url: string,
+  contentTypes: readonly [string, readonly string[]] | undefined,
+  gotOpts: unknown
+) => Promise<{ readonly url: string } | undefined>;
+
+const SVG_ICON_SCORE = 600;
+const DEFAULT_RASTER_WIDTH = 64;
+const DEFAULT_ICO_WIDTH = 16;
+
+const isSvgCandidate = (item: FaviconCandidate): boolean =>
+  item.type?.toLowerCase().includes("svg") === true ||
+  item.url.toLowerCase().split("?")[0]?.endsWith(".svg") === true;
+
+const isMaskIcon = (item: FaviconCandidate): boolean =>
+  (item.rel ?? "")
+    .toLowerCase()
+    .split(/\s+/u)
+    .some((token) => token === "mask-icon");
+
+const effectiveWidthOf = (item: FaviconCandidate, isIco: boolean): number => {
+  if (item.size.width > 0) {
+    return item.size.width;
+  }
+  return isIco ? DEFAULT_ICO_WIDTH : DEFAULT_RASTER_WIDTH;
+};
+
+const contentTypesForExt = (
+  url: string
+): readonly [string, readonly string[]] | undefined => {
+  const ext = url.toLowerCase().split(".").pop()?.split("?")[0];
+  if (ext === "ico") {
+    return ["ico", ["image/vnd.microsoft.icon", "image/x-icon"]];
+  }
+  if (ext === "png") {
+    return ["png", ["image/png"]];
+  }
+  return undefined;
+};
+
+const highQualityScoreOf = (item: FaviconCandidate): number => {
+  if (isSvgCandidate(item)) {
+    return SVG_ICON_SCORE;
+  }
+  const lower = item.url.toLowerCase();
+  const isIco =
+    lower.split("?")[0]?.endsWith(".ico") === true ||
+    item.type?.toLowerCase().includes("icon") === true;
+  const effectiveWidth = effectiveWidthOf(item, isIco);
+  if (lower.includes("apple") || lower.includes("android")) {
+    return 5 * effectiveWidth;
+  }
+  if (lower.endsWith(".png") || item.type?.toLowerCase() === "image/png") {
+    return 5 * effectiveWidth;
+  }
+  if (lower.endsWith(".webp") || item.type?.toLowerCase() === "image/webp") {
+    return 4 * effectiveWidth;
+  }
+  if (isIco) {
+    return 2 * effectiveWidth;
+  }
+  return 3 * effectiveWidth;
+};
+
+const pickHighQualityFavicon = async (
+  candidates: readonly FaviconCandidate[],
+  options?: {
+    readonly gotOpts?: unknown;
+    readonly resolveFaviconUrl?: ResolveFaviconFn;
+  }
+): Promise<string | undefined> => {
+  const resolveFaviconUrl = options?.resolveFaviconUrl;
+  if (resolveFaviconUrl === undefined) {
+    return undefined;
+  }
+  const usable = candidates.filter((item) => !isMaskIcon(item));
+  const sorted = usable.toSorted((a, b) => {
+    const scoreDiff = highQualityScoreOf(b) - highQualityScoreOf(a);
+    if (scoreDiff !== 0) {
+      return scoreDiff;
+    }
+    return Number(b.size.square) - Number(a.size.square);
+  });
+  for (const item of sorted) {
+    const contentTypes = contentTypesForExt(item.url);
+    // Sequential probe in descending quality order; return the first hit.
+    // oxlint-disable-next-line no-await-in-loop
+    const resolved = await resolveFaviconUrl(
+      item.url,
+      contentTypes,
+      options?.gotOpts
+    );
+    if (resolved !== undefined) {
+      return resolved.url;
+    }
+  }
+  return undefined;
+};
+
 export const createExtractPageMetadata = (
   logoOptions: LogoFaviconOptions = {}
 ): PageMetadataExtractor => {
@@ -211,6 +322,8 @@ export const createExtractPageMetadata = (
     metascraperImage(),
     metascraperLogoFavicon({
       google: false,
+      pickFn:
+        pickHighQualityFavicon as unknown as NonNullable<LogoFaviconOptions>["pickFn"],
       resolveFaviconUrl: electronResolveFaviconUrl,
       ...logoOptions,
     }),

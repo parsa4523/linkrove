@@ -124,4 +124,23 @@ describe("enrichPageMetadata", () => {
       duration: "2h 23m",
     });
   });
+
+  it("enriches Spotify links via oEmbed when HTML returns a generic Web Player title", async () => {
+    const result = await enrichPageMetadata({
+      base: { ...EMPTY_PAGE_METADATA, title: "Spotify - Web Player" },
+      fetchJson: () =>
+        Promise.resolve({
+          author_name: "Tom Petty",
+          thumbnail_url: "https://i.scdn.co/image/abc",
+          title: "Love Is A Long Road",
+        }),
+      html: null,
+      pageUrl: "https://open.spotify.com/track/632",
+    });
+    expect(result.title).toBe("Love Is A Long Road");
+    expect(result.image).toBe("https://i.scdn.co/image/abc");
+    expect(result.rich).toMatchObject({
+      authorName: "Tom Petty",
+    });
+  });
 });

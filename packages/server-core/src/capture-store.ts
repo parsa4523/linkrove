@@ -157,6 +157,7 @@ export interface PutSiteFaviconArgs {
   readonly host: string;
   readonly nowMs: number;
   readonly remoteUrl: string;
+  readonly tier?: number;
 }
 
 export type CaptureLookup =
@@ -180,6 +181,7 @@ export interface SiteFaviconHit {
   readonly host: string;
   readonly ref: string;
   readonly remoteUrl: string;
+  readonly tier: number;
 }
 
 export interface CaptureStoreService {
@@ -329,6 +331,7 @@ export const makeCaptureStore = (args: {
             host: row.host,
             ref,
             remoteUrl: row.remoteUrl,
+            tier: row.tier,
           };
         })
       ),
@@ -346,7 +349,7 @@ export const makeCaptureStore = (args: {
     putSiteFavicon: (a) =>
       fromSql(
         "write site favicon row",
-        sql.siteFaviconSet(a.host, a.remoteUrl, a.contentHash, a.nowMs)
+        sql.siteFaviconSet(a.host, a.remoteUrl, a.contentHash, a.nowMs, a.tier)
       ),
     save: (a) =>
       Effect.gen(function* saveCapture() {

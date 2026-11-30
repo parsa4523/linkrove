@@ -43,11 +43,11 @@ const PAGE_COVER_GET_SQL =
 const PAGE_COVER_SET_SQL =
   "INSERT INTO page_cover (content_hash, page_url, remote_url, source, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(page_url) DO UPDATE SET content_hash = excluded.content_hash, remote_url = excluded.remote_url, source = excluded.source, updated_at = excluded.updated_at";
 const SITE_FAVICON_TABLE_SQL =
-  "CREATE TABLE IF NOT EXISTS site_favicon (host TEXT PRIMARY KEY, remote_url TEXT NOT NULL, content_hash TEXT NOT NULL, updated_at INTEGER NOT NULL)";
+  "CREATE TABLE IF NOT EXISTS site_favicon (host TEXT PRIMARY KEY, remote_url TEXT NOT NULL, content_hash TEXT NOT NULL, tier INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)";
 const SITE_FAVICON_GET_SQL =
-  "SELECT content_hash, remote_url, updated_at FROM site_favicon WHERE host = ?";
+  "SELECT content_hash, remote_url, tier, updated_at FROM site_favicon WHERE host = ?";
 const SITE_FAVICON_SET_SQL =
-  "INSERT INTO site_favicon (content_hash, host, remote_url, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(host) DO UPDATE SET content_hash = excluded.content_hash, remote_url = excluded.remote_url, updated_at = excluded.updated_at";
+  "INSERT INTO site_favicon (content_hash, host, remote_url, tier, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(host) DO UPDATE SET content_hash = excluded.content_hash, remote_url = excluded.remote_url, tier = excluded.tier, updated_at = excluded.updated_at";
 
 export type SqlValue = null | Buffer | bigint | number | string;
 
@@ -91,6 +91,7 @@ export interface SiteFaviconRow {
   readonly contentHash: string;
   readonly host: string;
   readonly remoteUrl: string;
+  readonly tier: number;
   readonly updatedAt: number;
 }
 
@@ -150,7 +151,8 @@ export interface SqliteCore {
     host: string,
     remoteUrl: string,
     contentHash: string,
-    nowMs: number
+    nowMs: number,
+    tier?: number
   ) => void;
 }
 
@@ -160,6 +162,17 @@ const ensurePageMetadataRichColumn = (db: Database.Database): void => {
   }[];
   if (!columns.some((col) => col.name === "rich_json")) {
     db.exec("ALTER TABLE page_metadata ADD COLUMN rich_json TEXT");
+  }
+};
+
+const ensureSiteFaviconTierColumn = (db: Database.Database): void => {
+  const columns = db.prepare("PRAGMA table_info(site_favicon)").all() as {
+    name?: string;
+  }[];
+  if (!columns.some((col) => col.name === "tier")) {
+    db.exec(
+      "ALTER TABLE site_favicon ADD COLUMN tier INTEGER NOT NULL DEFAULT 0"
+    );
   }
 };
 
@@ -182,6 +195,7 @@ const initSchema = (db: Database.Database): void => {
   db.exec(IMAGE_CAPTURE_TABLE_SQL);
   db.exec(PAGE_COVER_TABLE_SQL);
   db.exec(SITE_FAVICON_TABLE_SQL);
+  ensureSiteFaviconTierColumn(db);
 };
 
 export const makeSqliteCore = (db: Database.Database): SqliteCore => {
@@ -320,11 +334,18 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
         contentHash: String(row.content_hash),
         host,
         remoteUrl: String(row.remote_url),
+        tier: Number(row.tier ?? 0),
         updatedAt: Number(row.updated_at),
       };
     },
-    siteFaviconSet: (host, remoteUrl, contentHash, nowMs) => {
-      db.prepare(SITE_FAVICON_SET_SQL).run(contentHash, host, remoteUrl, nowMs);
+    siteFaviconSet: (host, remoteUrl, contentHash, nowMs, tier = 0) => {
+      db.prepare(SITE_FAVICON_SET_SQL).run(
+        contentHash,
+        host,
+        remoteUrl,
+        tier,
+        nowMs
+      );
     },
   };
   return core;
@@ -392,7 +413,8 @@ export interface SqlClientService {
     host: string,
     remoteUrl: string,
     contentHash: string,
-    nowMs: number
+    nowMs: number,
+    tier?: number
   ) => Effect.Effect<void, SqlError>;
 }
 
@@ -439,9 +461,9 @@ export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
     }),
   siteFaviconGet: (host) =>
     attempt("read site favicon row", () => core.siteFaviconGet(host)),
-  siteFaviconSet: (host, remoteUrl, contentHash, nowMs) =>
+  siteFaviconSet: (host, remoteUrl, contentHash, nowMs, tier) =>
     attempt("write site favicon row", () => {
-      core.siteFaviconSet(host, remoteUrl, contentHash, nowMs);
+      core.siteFaviconSet(host, remoteUrl, contentHash, nowMs, tier);
     }),
 });
 

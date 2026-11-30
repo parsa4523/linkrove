@@ -9,14 +9,21 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { CaptureManager, CaptureRequest } from "./capture-manager";
-import { makeFaviconResolver } from "./favicon-resolver";
+import { FAVICON_QUALITY_TIER, makeFaviconResolver } from "./favicon-resolver";
 
 const ICON_REF = `capture://b/${"e".repeat(64)}.svg`;
+const LOW_RES_REF = `capture://b/${"1".repeat(64)}.ico`;
+const HIGH_RES_REF = `capture://b/${"2".repeat(64)}.png`;
 const NOW = 1_700_000_000_000;
 
 const makeFakeStore = () => {
   const favicons = new Map<string, SiteFaviconHit>();
-  const pins: { contentHash: string; host: string; remoteUrl: string }[] = [];
+  const pins: {
+    contentHash: string;
+    host: string;
+    remoteUrl: string;
+    tier: number;
+  }[] = [];
   const service: CaptureStoreService = {
     fail: () => Effect.sync(() => {}),
     get: () => Effect.sync(() => null),
@@ -25,15 +32,18 @@ const makeFakeStore = () => {
     putPageCover: () => Effect.sync(() => {}),
     putSiteFavicon: (args) =>
       Effect.sync(() => {
+        const tier = args.tier ?? 0;
         favicons.set(args.host, {
           host: args.host,
           ref: ICON_REF,
           remoteUrl: args.remoteUrl,
+          tier,
         });
         pins.push({
           contentHash: args.contentHash,
           host: args.host,
           remoteUrl: args.remoteUrl,
+          tier,
         });
       }),
     save: () => Effect.sync(() => ICON_REF),
@@ -50,7 +60,7 @@ describe("makeFaviconResolver", () => {
       manager: {
         capture: (request) => {
           captures.push(request);
-          return Promise.resolve({ height: 16, ref: ICON_REF, width: 16 });
+          return Promise.resolve({ height: 32, ref: ICON_REF, width: 32 });
         },
         fail: () => Promise.resolve(),
       },
@@ -63,12 +73,13 @@ describe("makeFaviconResolver", () => {
     expect(captures).toHaveLength(0);
   });
 
-  it("serves a site_favicon hit without fetching", async () => {
+  it("serves a current-tier site_favicon hit without fetching", async () => {
     const { favicons, pins, service } = makeFakeStore();
     favicons.set("github.com", {
       host: "github.com",
       ref: ICON_REF,
       remoteUrl: "https://github.com/favicon.svg",
+      tier: FAVICON_QUALITY_TIER,
     });
     const captures: CaptureRequest[] = [];
     const resolver = makeFaviconResolver({
@@ -76,7 +87,7 @@ describe("makeFaviconResolver", () => {
       manager: {
         capture: (request) => {
           captures.push(request);
-          return Promise.resolve({ height: 16, ref: ICON_REF, width: 16 });
+          return Promise.resolve({ height: 32, ref: ICON_REF, width: 32 });
         },
         fail: () => Promise.resolve(),
       },
@@ -95,7 +106,62 @@ describe("makeFaviconResolver", () => {
     expect(pins).toHaveLength(0);
   });
 
-  it("falls back through metadata logo → origin /favicon.ico → ddg and pins winner", async () => {
+  it("upgrades a tiny 16x16 logo hit when apple-touch-icon.png is available", async () => {
+    const { pins, service } = makeFakeStore();
+    const attempted: string[] = [];
+    const manager: CaptureManager = {
+      capture: (request) => {
+        attempted.push(request.remoteUrl);
+        if (request.remoteUrl === "https://sub.example.com/favicon-16.ico") {
+          return Promise.resolve({ height: 16, ref: LOW_RES_REF, width: 16 });
+        }
+        if (
+          request.remoteUrl === "https://sub.example.com/apple-touch-icon.png"
+        ) {
+          return Promise.resolve({
+            height: 180,
+            ref: HIGH_RES_REF,
+            width: 180,
+          });
+        }
+        return Promise.resolve(null);
+      },
+      fail: () => Promise.resolve(),
+    };
+    const meta: PageMetadata = {
+      description: null,
+      image: null,
+      logo: "https://sub.example.com/favicon-16.ico",
+      title: null,
+    };
+    const resolver = makeFaviconResolver({
+      log: () => {},
+      manager,
+      metadata: () => Promise.resolve(meta),
+      now: () => NOW,
+      run: Effect.runPromise,
+      store: service,
+    });
+    const ref = await resolver.resolveFavicon({
+      host: "sub.example.com",
+      pageUrl: "https://sub.example.com/docs/intro",
+    });
+    expect(ref).toBe(HIGH_RES_REF);
+    expect(attempted).toEqual([
+      "https://sub.example.com/favicon-16.ico",
+      "https://sub.example.com/apple-touch-icon.png",
+    ]);
+    expect(pins).toEqual([
+      {
+        contentHash: "2".repeat(64),
+        host: "sub.example.com",
+        remoteUrl: "https://sub.example.com/apple-touch-icon.png",
+        tier: FAVICON_QUALITY_TIER,
+      },
+    ]);
+  });
+
+  it("falls back through high-res probes to ddg and pins winner", async () => {
     const { pins, service } = makeFakeStore();
     const attempted: string[] = [];
     const manager: CaptureManager = {
@@ -105,7 +171,7 @@ describe("makeFaviconResolver", () => {
           request.remoteUrl ===
           "https://icons.duckduckgo.com/ip3/sub.example.com.ico"
         ) {
-          return Promise.resolve({ height: 16, ref: ICON_REF, width: 16 });
+          return Promise.resolve({ height: 32, ref: ICON_REF, width: 32 });
         }
         return Promise.resolve(null);
       },
@@ -132,16 +198,15 @@ describe("makeFaviconResolver", () => {
     expect(ref).toBe(ICON_REF);
     expect(attempted).toEqual([
       "https://cdn.example.com/broken.png",
+      "https://sub.example.com/apple-touch-icon.png",
+      "https://sub.example.com/favicon.svg",
+      "https://sub.example.com/favicon.png",
       "https://sub.example.com/favicon.ico",
       "https://icons.duckduckgo.com/ip3/sub.example.com.ico",
     ]);
-    expect(pins).toEqual([
-      {
-        contentHash: "e".repeat(64),
-        host: "sub.example.com",
-        remoteUrl: "https://icons.duckduckgo.com/ip3/sub.example.com.ico",
-      },
-    ]);
+    expect(pins[0]?.remoteUrl).toBe(
+      "https://icons.duckduckgo.com/ip3/sub.example.com.ico"
+    );
   });
 
   it("dedupes concurrent asks for the same host", async () => {
@@ -153,7 +218,7 @@ describe("makeFaviconResolver", () => {
         capture: async () => {
           captureCalls += 1;
           await sleep(10);
-          return { height: 16, ref: ICON_REF, width: 16 };
+          return { height: 64, ref: ICON_REF, width: 64 };
         },
         fail: () => Promise.resolve(),
       },

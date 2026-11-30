@@ -7,6 +7,7 @@ import type {
   PageMetadata,
   RichPageMetadata,
 } from "@bookmark/extension-protocol";
+import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 import type { ResolvedCover } from "../../../lib/bridge";
@@ -75,6 +76,45 @@ export const isFresh = (row: CardRow): boolean =>
 
 export const titleDisplayOf = (title: string): string =>
   title === "" ? "Untitled" : title;
+
+const GENERIC_PLACEHOLDER_RE =
+  /^(?:untitled|spotify(?:\s*[-–—]\s*web player|\s+web player)?|youtube|apple music|soundcloud|bandcamp|x|twitter|reddit|github)$/iu;
+
+const isPlaceholderTitle = (
+  rawTitle: string,
+  domain: string,
+  brand: string | null
+): boolean => {
+  const trimmed = rawTitle.trim();
+  if (trimmed === "") {
+    return true;
+  }
+  const lower = trimmed.toLowerCase();
+  if (GENERIC_PLACEHOLDER_RE.test(lower)) {
+    return true;
+  }
+  if (lower === domain.toLowerCase() || /^https?:\/\//u.test(lower)) {
+    return true;
+  }
+  return brand !== null && lower === brand.toLowerCase();
+};
+
+export const displayTitleOf = (
+  rowTitle: string,
+  domain: string,
+  brand: string | null,
+  metadata: PageMetadata | null
+): string => {
+  const fetched = metadata?.title?.trim() ?? "";
+  if (
+    fetched !== "" &&
+    !isPlaceholderTitle(fetched, domain, brand) &&
+    isPlaceholderTitle(rowTitle, domain, brand)
+  ) {
+    return fetched;
+  }
+  return titleDisplayOf(rowTitle);
+};
 
 /** Split CardRow.tagNames — group_concat joins tag names on unit separators. */
 export const tagNamesOf = (raw: string | null | undefined): string[] =>
@@ -410,17 +450,24 @@ const ThumbImage = ({
   );
 };
 
-const FloatingContextPill = ({ pill }: { readonly pill: ContextPill }) => (
-  <span className="pointer-events-none absolute top-2.5 left-2.5 z-[3] inline-flex max-w-[calc(100%-5rem)] items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-[10.5px] font-semibold tracking-[-0.01em] text-white backdrop-blur-md">
-    {pill.accent === null ? null : (
-      <span
-        aria-hidden
-        className="flex size-3 shrink-0 items-center justify-center rounded-full text-[8px] leading-none text-white"
-        style={{ backgroundColor: pill.accent }}
-      >
-        {pill.glyph ?? ""}
-      </span>
-    )}
+const FloatingContextPill = ({
+  favicon,
+  pill,
+}: {
+  readonly favicon?: ReactNode;
+  readonly pill: ContextPill;
+}) => (
+  <span className="favicon-on-dark pointer-events-none absolute top-2.5 left-2.5 z-[3] inline-flex max-w-[calc(100%-5rem)] items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-[10.5px] font-semibold tracking-[-0.01em] text-white backdrop-blur-md">
+    {favicon ??
+      (pill.accent === null ? null : (
+        <span
+          aria-hidden
+          className="flex size-3 shrink-0 items-center justify-center rounded-full text-[8px] leading-none text-white"
+          style={{ backgroundColor: pill.accent }}
+        >
+          {pill.glyph ?? ""}
+        </span>
+      ))}
     <span className="truncate">{pill.label}</span>
   </span>
 );
@@ -623,6 +670,7 @@ const AuthorAvatar = ({
 interface CardVariantViewProps {
   readonly cover: ResolvedCover | null;
   readonly coverRatio: string;
+  readonly displayTitle: string;
   readonly excerpt: string | null;
   readonly logoUrl: string | null;
   readonly meta: string;
@@ -638,6 +686,7 @@ interface CardVariantViewProps {
 const FullBleedView = ({
   cover,
   coverRatio,
+  displayTitle,
   logoUrl,
   meta,
   onTagClick,
@@ -656,15 +705,26 @@ const FullBleedView = ({
     site.variant === "music" && (rich?.authorName ?? null) !== null
       ? `${rich?.authorName ?? ""} · ${site.brand ?? site.domain}`
       : meta;
+  const faviconBadge = (
+    <Favicon
+      className="size-3.5 shrink-0"
+      host={site.domain}
+      logoUrl={logoUrl}
+      pageUrl={row.url}
+      title={displayTitle}
+    />
+  );
   return (
     <div className="relative">
       <div
         className="bg-surface-muted sc-cover w-full overflow-hidden"
         style={{ aspectRatio: bleedRatio }}
       >
-        <ThumbImage domain={site.domain} src={cover.ref} title={row.title} />
+        <ThumbImage domain={site.domain} src={cover.ref} title={displayTitle} />
       </div>
-      {pill === null ? null : <FloatingContextPill pill={pill} />}
+      {pill === null ? null : (
+        <FloatingContextPill favicon={faviconBadge} pill={pill} />
+      )}
       <div className="absolute inset-x-0 bottom-0 z-[2] px-3.5 pt-12 pb-3">
         <span
           aria-hidden
@@ -674,21 +734,19 @@ const FullBleedView = ({
               "linear-gradient(180deg, rgba(13,15,19,0) 0%, rgba(13,15,19,0.36) 34%, rgba(13,15,19,0.86) 100%)",
           }}
         />
-        <span className="favicon-on-dark relative mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
-          <Favicon
-            host={site.domain}
-            logoUrl={logoUrl}
-            pageUrl={row.url}
-            title={row.title}
-          />
-          <span className="truncate">
-            {pill !== null && pill.label === site.brand
-              ? site.domain
-              : (site.brand ?? site.domain)}
+        {pill === null ? (
+          <span className="favicon-on-dark relative mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
+            <Favicon
+              host={site.domain}
+              logoUrl={logoUrl}
+              pageUrl={row.url}
+              title={displayTitle}
+            />
+            <span className="truncate">{site.brand ?? site.domain}</span>
           </span>
-        </span>
+        ) : null}
         <p className="font-display relative line-clamp-2 text-[15px] leading-[1.3] font-semibold tracking-[-0.01em] text-white">
-          {titleDisplayOf(row.title)}
+          {displayTitle}
         </p>
         <div className="relative">
           <CardMeta label={subLabel} light tone={toneColor} />
@@ -701,6 +759,7 @@ const FullBleedView = ({
 
 const InsetSquareView = ({
   cover,
+  displayTitle,
   logoUrl,
   meta,
   onTagClick,
@@ -717,10 +776,10 @@ const InsetSquareView = ({
           domain={site.domain}
           logoUrl={logoUrl}
           pageUrl={row.url}
-          title={row.title}
+          title={displayTitle}
         />
         <p className="font-display text-ink mt-1.5 line-clamp-2 text-[14.5px] leading-[1.3] font-semibold tracking-[-0.01em]">
-          {titleDisplayOf(row.title)}
+          {displayTitle}
         </p>
       </div>
       <div className="bg-surface-muted border-line relative size-12 shrink-0 overflow-hidden rounded-xl border">
@@ -728,7 +787,7 @@ const InsetSquareView = ({
           domain={site.domain}
           fit="contain"
           src={cover.ref}
-          title={row.title}
+          title={displayTitle}
         />
       </div>
     </div>
@@ -784,6 +843,7 @@ const SocialMediaPreview = ({
 const SocialView = ({
   cover,
   coverRatio,
+  displayTitle,
   excerpt,
   logoUrl,
   meta,
@@ -798,7 +858,7 @@ const SocialView = ({
   const subHandle = [rich?.authorHandle, site.domain]
     .filter(Boolean)
     .join(" · ");
-  const postBody = rich?.text ?? excerpt ?? titleDisplayOf(row.title);
+  const postBody = rich?.text ?? excerpt ?? displayTitle;
   return (
     <div className="flex flex-col px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
@@ -823,7 +883,7 @@ const SocialView = ({
             host={site.domain}
             logoUrl={logoUrl}
             pageUrl={row.url}
-            title={row.title}
+            title={displayTitle}
           />
           <span>{site.brand ?? "Post"}</span>
         </span>
@@ -836,7 +896,7 @@ const SocialView = ({
         coverRatio={coverRatio}
         domain={site.domain}
         mediaImages={rich?.mediaImages ?? []}
-        title={row.title}
+        title={displayTitle}
       />
       <CardMeta label={meta} tone={toneColor} />
       <CardTags onTagClick={onTagClick} tags={tags} variant="plain" />
@@ -879,6 +939,7 @@ const CodeStatsRow = ({ rich }: { readonly rich: RichPageMetadata | null }) => {
 };
 
 const CodeView = ({
+  displayTitle,
   excerpt,
   logoUrl,
   meta,
@@ -898,7 +959,7 @@ const CodeView = ({
             host={site.domain}
             logoUrl={logoUrl}
             pageUrl={row.url}
-            title={row.title}
+            title={displayTitle}
           />
           <span className="truncate">{site.repoPath ?? site.domain}</span>
         </div>
@@ -907,7 +968,7 @@ const CodeView = ({
         </span>
       </div>
       <p className="font-display text-ink mt-2 line-clamp-2 text-[14px] leading-[1.35] font-semibold tracking-[-0.01em]">
-        {titleDisplayOf(row.title)}
+        {displayTitle}
       </p>
       {description === null ? null : (
         <p className="text-ink-soft mt-1 line-clamp-2 text-[12px] leading-[1.4]">
@@ -924,6 +985,7 @@ const CodeView = ({
 const SplitView = ({
   cover,
   coverRatio,
+  displayTitle,
   logoUrl,
   meta,
   onTagClick,
@@ -949,7 +1011,11 @@ const SplitView = ({
           className="bg-surface-muted sc-cover w-full overflow-hidden"
           style={{ aspectRatio: splitRatio }}
         >
-          <ThumbImage domain={site.domain} src={cover.ref} title={row.title} />
+          <ThumbImage
+            domain={site.domain}
+            src={cover.ref}
+            title={displayTitle}
+          />
         </div>
         {pill === null ? null : <FloatingContextPill pill={pill} />}
       </div>
@@ -960,7 +1026,7 @@ const SplitView = ({
               host={site.domain}
               logoUrl={logoUrl}
               pageUrl={row.url}
-              title={row.title}
+              title={displayTitle}
             />
             <span className="truncate">{site.repoPath}</span>
           </div>
@@ -970,11 +1036,11 @@ const SplitView = ({
             domain={site.domain}
             logoUrl={logoUrl}
             pageUrl={row.url}
-            title={row.title}
+            title={displayTitle}
           />
         )}
         <p className="font-display text-ink mt-1.5 line-clamp-2 text-[14.5px] leading-[1.3] font-semibold tracking-[-0.01em]">
-          {titleDisplayOf(row.title)}
+          {displayTitle}
         </p>
         <CardMeta label={meta} tone={toneColor} />
         <CardTags onTagClick={onTagClick} tags={tags} variant="plain" />
@@ -984,6 +1050,7 @@ const SplitView = ({
 };
 
 const PlainView = ({
+  displayTitle,
   excerpt,
   logoUrl,
   meta,
@@ -999,10 +1066,10 @@ const PlainView = ({
       domain={site.domain}
       logoUrl={logoUrl}
       pageUrl={row.url}
-      title={row.title}
+      title={displayTitle}
     />
     <p className="font-display text-ink mt-2 line-clamp-2 text-[15px] leading-[1.3] font-semibold tracking-[-0.01em]">
-      {titleDisplayOf(row.title)}
+      {displayTitle}
     </p>
     {excerpt === null ? null : (
       <p className="text-ink-soft mt-1.5 line-clamp-2 text-[12px] leading-[1.4]">
@@ -1031,10 +1098,17 @@ const buildSharedCardProps = (
   } = input;
   const savedLabel = savedLabelOf(row);
   const rich = metadata?.rich ?? null;
+  const displayTitle = displayTitleOf(
+    row.title,
+    site.domain,
+    site.brand,
+    metadata
+  );
   return {
     cover,
     coverRatio,
-    excerpt: excerptOf(row.title, metadata),
+    displayTitle,
+    excerpt: excerptOf(displayTitle, metadata),
     logoUrl: metadata?.logo ?? null,
     meta: [collectionName, savedLabel].filter(Boolean).join(" · "),
     onTagClick,
@@ -1046,7 +1120,7 @@ const buildSharedCardProps = (
             description: metadata?.description ?? null,
             mode,
             rich,
-            title: row.title,
+            title: displayTitle,
             variant: site.variant,
           }),
     rich,

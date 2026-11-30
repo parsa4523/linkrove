@@ -20,6 +20,7 @@ import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
 import {
   enrichPageMetadata,
   githubRepoOf,
+  isGenericMusicTitle,
   twitterStatusIdOf,
 } from "./rich-metadata";
 import type { ScreenshotResult } from "./screenshot";
@@ -60,11 +61,17 @@ export interface CoverResolverDeps {
   readonly store: CaptureStoreService;
 }
 
-const needsRichUpgrade = (pageUrl: string): boolean => {
+const needsRichUpgrade = (
+  pageUrl: string,
+  cachedTitle?: string | null
+): boolean => {
   if (twitterStatusIdOf(pageUrl) !== null || githubRepoOf(pageUrl) !== null) {
     return true;
   }
   const { variant } = detectSite(pageUrl);
+  if (variant === "music" && isGenericMusicTitle(cachedTitle)) {
+    return true;
+  }
   return variant === "youtube" || variant === "music";
 };
 
@@ -83,9 +90,13 @@ export const metadataForUrl = (
       const cached = await runtime.runPromise(
         sql.pageMetadataGet(pageUrl, nowMs)
       );
+      const upgradeGenericMusic =
+        detectSite(pageUrl).variant === "music" &&
+        isGenericMusicTitle(cached?.title);
       if (
         cached !== null &&
-        (cached.rich !== undefined || !needsRichUpgrade(pageUrl))
+        !upgradeGenericMusic &&
+        (cached.rich !== undefined || !needsRichUpgrade(pageUrl, cached.title))
       ) {
         return {
           description: cached.description,

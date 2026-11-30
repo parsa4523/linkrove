@@ -273,15 +273,23 @@ describe("makeSqliteCore", () => {
         contentHash: "hash-5",
         host: "example.com",
         remoteUrl: "https://example.com/favicon.ico",
+        tier: 0,
         updatedAt: NOW,
       });
       core.siteFaviconSet(
         "example.com",
         "https://example.com/favicon.svg",
         "hash-6",
-        NOW + 1
+        NOW + 1,
+        1
       );
-      expect(core.siteFaviconGet("example.com")?.contentHash).toBe("hash-6");
+      expect(core.siteFaviconGet("example.com")).toEqual({
+        contentHash: "hash-6",
+        host: "example.com",
+        remoteUrl: "https://example.com/favicon.svg",
+        tier: 1,
+        updatedAt: NOW + 1,
+      });
     });
   });
 });

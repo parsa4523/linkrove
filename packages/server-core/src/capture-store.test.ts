@@ -223,12 +223,14 @@ describe("makeCaptureStore", () => {
         host: "example.com",
         nowMs: NOW,
         remoteUrl: "https://example.com/favicon.png",
+        tier: 1,
       })
     );
     expect(await run(store.getSiteFavicon("example.com"))).toEqual({
       host: "example.com",
       ref,
       remoteUrl: "https://example.com/favicon.png",
+      tier: 1,
     });
     const filePath = path.join(
       capturesDir,
