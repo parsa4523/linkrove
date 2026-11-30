@@ -11,8 +11,8 @@ export interface GlobalKeysArgs {
   readonly mainView: "bookmarks" | "settings";
   readonly onAddBookmark: () => void;
   readonly onFocusFilter: () => void;
-  readonly onOpenPalette: () => void;
   readonly onOpenSettings: () => void;
+  readonly onTogglePalette: () => void;
   readonly selectedCount: number;
   readonly toggleSelectAll: () => void;
   readonly toggleViewMode: () => void;
@@ -44,15 +44,29 @@ interface KeyRule {
 const layerClosed = (): boolean =>
   document.querySelector('.bshell, .palette, [role="alertdialog"]') === null;
 
+const blockingModalClosed = (): boolean =>
+  document.querySelector('.bshell, [role="alertdialog"]') === null;
+
 const rules: readonly KeyRule[] = [
-  { key: "k", needsCommand: true, run: (s) => s.onOpenPalette() },
   {
+    gate: () => blockingModalClosed(),
+    key: "k",
+    needsCommand: true,
+    run: (s) => s.onTogglePalette(),
+  },
+  {
+    gate: () => layerClosed(),
     key: "n",
     needsCommand: true,
     run: (s) => s.onAddBookmark(),
     shiftRun: (s) => s.createCollectionThenRename(),
   },
-  { key: "g", needsCommand: true, run: (s) => s.toggleViewMode() },
+  {
+    gate: () => layerClosed(),
+    key: "g",
+    needsCommand: true,
+    run: (s) => s.toggleViewMode(),
+  },
   {
     gate: (_event, inField, state) =>
       state.mainView === "bookmarks" && !inField && layerClosed(),
@@ -62,7 +76,7 @@ const rules: readonly KeyRule[] = [
   },
   {
     gate: (_event, inField, state) =>
-      state.mainView === "bookmarks" && !inField,
+      state.mainView === "bookmarks" && !inField && layerClosed(),
     key: "f",
     needsCommand: true,
     run: (s) => s.onFocusFilter(),
@@ -88,12 +102,18 @@ const rules: readonly KeyRule[] = [
     run: (s) => s.archiveSelection(),
   },
   {
-    gate: (_event, inField, state) => !inField && state.selectedCount > 0,
+    gate: (_event, inField, state) =>
+      !inField && state.selectedCount > 0 && layerClosed(),
     key: "escape",
     needsCommand: false,
     run: (s) => s.clearSelection(),
   },
-  { key: ",", needsCommand: true, run: (s) => s.onOpenSettings() },
+  {
+    gate: () => layerClosed(),
+    key: ",",
+    needsCommand: true,
+    run: (s) => s.onOpenSettings(),
+  },
   {
     gate: (_event, inField, state) =>
       !inField && state.mainView === "settings" && layerClosed(),

@@ -658,13 +658,15 @@ html.vibrancy main {
 }
 
 /*
- * ⌘K palette — Doop port (PaletteRow, PaletteCmd + the palette card from the
- * Command-palette frame). Rows key off cmdk's data-selected attribute.
+ * ⌘K palette — Spotlight Scoped redesign: input header + scope pills +
+ * rich bookmark rows (favicon, highlight, collection & tag badges) +
+ * Commands section + keyboard legend footer. Rows key off cmdk's
+ * data-selected attribute.
  */
 /* Placement (positioning + centering) is owned by the motion wrapper in
  * command-palette.tsx; this class keeps only the card's visual styling. */
 .palette {
-  width: min(560px, 90vw);
+  width: min(620px, 92vw);
   background: var(--color-surface);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-lg);
@@ -673,24 +675,102 @@ html.vibrancy main {
     0 4px 12px rgb(23 25 29 / 0.1),
     0 16px 40px -12px rgb(23 25 29 / 0.25);
 }
-.palette [cmdk-input] {
-  width: 100%;
-  border: 0;
+.p-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--color-line);
+}
+.p-input-wrap:focus-within {
+  box-shadow: inset 0 -2px var(--color-accent);
+}
+.p-input-icon {
+  width: 15px;
+  height: 15px;
+  color: var(--color-ink-3);
+  flex: none;
+}
+.palette [cmdk-input] {
+  flex: 1;
+  min-width: 0;
+  border: 0;
   background: none;
-  padding: 14px 16px;
+  padding: 2px 0;
   font: 400 var(--text-sm) / 1.4 var(--font-sans);
   color: var(--color-ink);
 }
-/* Intentional deviation from the global ring: the input's focus indicator is
- * an accent underline (inset, so no layout shift), not a box outline. */
+/* Focus ring lives on .p-input-wrap via :focus-within so the underline spans
+ * the full header cleanly without layout shift. */
 .palette [cmdk-input]:focus-visible {
-  border-bottom-color: var(--color-accent);
-  box-shadow: inset 0 -2px var(--color-accent);
   outline: none;
 }
 .palette [cmdk-input]::placeholder {
   color: var(--color-ink-3);
+}
+.p-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--color-sunk);
+  color: var(--color-ink-2);
+  cursor: pointer;
+  flex: none;
+}
+.p-clear:hover {
+  color: var(--color-ink);
+}
+.p-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--color-line);
+  background: var(--color-sunk);
+  color: var(--color-ink-3);
+  font:
+    500 10.5px / 1.2 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: nowrap;
+  flex: none;
+}
+.p-scopes {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--color-line);
+  overflow-x: auto;
+}
+.p-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid transparent;
+  font: 500 11.5px / 1.2 var(--font-sans);
+  color: var(--color-ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.p-scope:hover {
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  color: var(--color-ink);
+}
+.p-scope[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.p-scope-count {
+  font-size: 10px;
+  opacity: 0.85;
 }
 .p-list {
   padding: 6px;
@@ -700,55 +780,130 @@ html.vibrancy main {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-ink-3);
-  padding: 10px 12px 4px;
+  padding: 10px 10px 4px;
+}
+.palette [cmdk-group] + [cmdk-group] [cmdk-group-heading] {
   border-top: 1px solid var(--color-line);
   margin-top: 4px;
+  padding-top: 10px;
 }
-.palette [cmdk-empty] {
+.p-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.p-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 24px 14px;
+  text-align: center;
   color: var(--color-ink-3);
-  padding: 12px;
-  font: 400 var(--text-sm) / 1.3 var(--font-sans);
+  font: 400 var(--text-sm) / 1.4 var(--font-sans);
+}
+.p-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-line);
+  background: var(--color-sunk);
+  color: var(--color-ink);
+  font: 500 12px / 1.2 var(--font-sans);
+  cursor: pointer;
+}
+.p-empty-cta:hover {
+  border-color: var(--color-accent);
 }
 .p-row {
   display: flex;
-  align-items: baseline;
-  gap: 16px;
+  align-items: center;
+  gap: 10px;
   padding: 8px 10px;
   border-radius: 12px;
   font: 400 var(--text-sm) / 1.3 var(--font-sans);
-  color: var(--color-ink-2);
+  color: var(--color-ink);
   cursor: pointer;
 }
 .p-row:hover {
-  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
+}
+.p-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.p-row-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 .p-row .p-t {
+  font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.p-row-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
 .p-row .p-u {
-  margin-left: auto;
-  flex: none;
   font: 400 var(--text-xs) / 1.3 var(--font-sans);
   color: var(--color-ink-3);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 200px;
+}
+.p-badge {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--color-sunk);
+  color: var(--color-ink-2);
+  font: 500 10.5px / 1.3 var(--font-sans);
+  white-space: nowrap;
+}
+.p-badge-tag {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+.p-mark {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+.p-row-keys {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  opacity: 0;
+  transition: opacity 100ms ease;
 }
 .p-row[data-selected="true"],
 .p-row[data-selected="true"]:hover {
   background: var(--color-sunk);
-  color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-line);
 }
 .p-row[data-selected="true"] .p-u {
   color: var(--color-ink-2);
 }
+.p-row[data-selected="true"] .p-row-keys {
+  opacity: 1;
+}
 .pcmd {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
   padding: 8px 10px;
   border-radius: 12px;
   font: 400 var(--text-sm) / 1.3 var(--font-sans);
@@ -756,11 +911,12 @@ html.vibrancy main {
   cursor: pointer;
 }
 .pcmd:hover {
-  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  background: color-mix(in srgb, var(--color-ink) 5%, transparent);
 }
 .pcmd[data-selected="true"] {
   background: var(--color-sunk);
   color: var(--color-ink);
+  box-shadow: inset 0 0 0 1px var(--color-line);
 }
 .pcmd[data-disabled="true"] {
   opacity: 0.4;
@@ -777,6 +933,28 @@ html.vibrancy main {
   flex: none;
   font: 400 var(--text-xs) / 1.3 var(--font-sans);
   color: var(--color-ink-3);
+}
+.p-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-sunk) 50%, var(--color-surface));
+  font: 400 11px / 1.2 var(--font-sans);
+  color: var(--color-ink-3);
+}
+.p-footer-hints {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.p-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .etile {

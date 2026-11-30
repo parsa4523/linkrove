@@ -36,6 +36,7 @@ import type { CardRow } from "./features/bookmarks/cards/bookmark-card";
 import { BookmarkDndContext } from "./features/bookmarks/dnd-context";
 import type { SortMode } from "./features/bookmarks/sort-rows";
 import { CommandPalette } from "./features/command/command-palette";
+import type { PaletteBookmarkInput } from "./features/command/palette-model";
 import { ToastViewport } from "./features/feedback/toast-viewport";
 import { useToast } from "./features/feedback/use-toast";
 import { SelectionBar } from "./features/selection/selection-bar";
@@ -187,6 +188,15 @@ export default function App() {
       new Map(allCollectionRows.map((row) => [row.id, row.name ?? ""])),
     [allCollectionRows]
   );
+  const liveCollectionIds = useMemo(
+    (): Set<string> =>
+      new Set(
+        allCollectionRows
+          .filter((row) => row.deletedAt === null)
+          .map((row) => row.id)
+      ),
+    [allCollectionRows]
+  );
   const collectionNameOf = useCallback(
     (collectionId: string | null): string => {
       if (collectionId === null) {
@@ -305,7 +315,7 @@ export default function App() {
     useNavigation({
       allBookmarkRows,
       clearSelection,
-      collectionTitles,
+      liveCollectionIds,
       onOpenEdit: openEditSheet,
       setActiveTagId,
       setCurrentCollectionId,
@@ -313,6 +323,44 @@ export default function App() {
       setLibraryView,
       setMainView,
     });
+
+  const paletteBookmarks = useMemo<PaletteBookmarkInput[]>(() => {
+    const tagNameById = new Map<string, string>();
+    for (const tag of tagRows) {
+      if (tag.name !== null && tag.name !== "") {
+        tagNameById.set(tag.tagId, tag.name);
+      }
+    }
+    const tagsByBookmark = new Map<string, string[]>();
+    for (const usage of usageRows) {
+      if (usage.bookmarkId === null || usage.tagId === null) {
+        continue;
+      }
+      const tagName = tagNameById.get(usage.tagId);
+      if (tagName === undefined) {
+        continue;
+      }
+      const list = tagsByBookmark.get(usage.bookmarkId);
+      if (list === undefined) {
+        tagsByBookmark.set(usage.bookmarkId, [tagName]);
+      } else {
+        list.push(tagName);
+      }
+    }
+    return liveBookmarks.map((row) => ({
+      collectionName:
+        row.parentId !== null && liveCollectionIds.has(row.parentId)
+          ? collectionNameOf(row.parentId)
+          : null,
+      createdAt: row.createdAt,
+      favorite: row.favoritedAt !== null,
+      id: row.id,
+      tags: tagsByBookmark.get(row.id) ?? [],
+      title: row.title ?? "",
+      url: row.url ?? "",
+      urlNormalized: row.urlNormalized ?? "",
+    }));
+  }, [collectionNameOf, liveBookmarks, liveCollectionIds, tagRows, usageRows]);
 
   const rawRows: readonly CardRow[] = useMemo(
     () =>
@@ -459,11 +507,11 @@ export default function App() {
     onFocusFilter: () => {
       document.querySelector<HTMLInputElement>(".tbar-filter")?.focus();
     },
-    onOpenPalette: () => {
-      setPaletteOpen(true);
-    },
     onOpenSettings: () => {
       setMainView("settings");
+    },
+    onTogglePalette: () => {
+      setPaletteOpen((previous) => !previous);
     },
     selectedCount: selectedIds.size,
     toggleSelectAll,
@@ -638,6 +686,7 @@ export default function App() {
         />
         <CommandPalette
           archiveSelection={archiveSelection}
+          bookmarks={paletteBookmarks}
           hasSelection={selectedIds.size > 0}
           onCreateBookmark={() => {
             setSheet({ mode: "add" });

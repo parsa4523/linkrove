@@ -3,7 +3,7 @@
 // view-local state (selection, filter) in one place.
 import { useCallback } from "react";
 
-import type { PaletteEntry } from "../command/command-palette";
+import type { PaletteEntry } from "../command/palette-model";
 import type { LibraryView } from "../sidebar/library-section";
 
 export interface NavigationArgs {
@@ -11,8 +11,8 @@ export interface NavigationArgs {
     readonly id: string;
     readonly parentId: string | null;
   }[];
-  readonly collectionTitles: ReadonlyMap<string, string>;
   readonly clearSelection: () => void;
+  readonly liveCollectionIds: ReadonlySet<string>;
   readonly onOpenEdit: (nodeId: string) => void;
   readonly setActiveTagId: (tagId: string | null) => void;
   readonly setCurrentCollectionId: (id: string | null) => void;
@@ -35,8 +35,8 @@ const goToBookmarks = (args: NavigationArgs): void => {
 export const useNavigation = (args: NavigationArgs): Navigation => {
   const {
     allBookmarkRows,
-    collectionTitles,
     clearSelection,
+    liveCollectionIds,
     onOpenEdit,
     setActiveTagId,
     setCurrentCollectionId,
@@ -60,17 +60,19 @@ export const useNavigation = (args: NavigationArgs): Navigation => {
       );
       const parentId = row?.parentId ?? null;
       setCurrentCollectionId(
-        parentId !== null && collectionTitles.has(parentId) ? parentId : null
+        parentId !== null && liveCollectionIds.has(parentId) ? parentId : null
       );
       setLibraryView("all");
       setActiveTagId(null);
       setMainView("bookmarks");
+      resetViewState();
       onOpenEdit(entry.id);
     },
     [
       allBookmarkRows,
-      collectionTitles,
+      liveCollectionIds,
       onOpenEdit,
+      resetViewState,
       setActiveTagId,
       setCurrentCollectionId,
       setLibraryView,
