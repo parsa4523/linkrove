@@ -35,10 +35,10 @@ export const AccordionHeader = ({
   title,
   trailing,
 }: AccordionHeaderProps) => (
-  <div className="flex items-center gap-0.5 px-1 pt-2.5 pb-1">
+  <div className="flex items-center gap-1 px-1 pt-3 pb-1">
     <button
       aria-expanded={open}
-      className="app-no-drag text-ink-faint hover:text-ink flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-[10px] font-semibold tracking-[0.08em] uppercase"
+      className="app-no-drag text-ink-faint hover:text-ink flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-[10px] font-bold tracking-[0.08em] uppercase"
       onClick={onToggle}
       type="button"
     >
@@ -50,7 +50,7 @@ export const AccordionHeader = ({
       />
       <span className="truncate">{title}</span>
       {count === undefined ? null : (
-        <span className="ml-auto font-medium tabular-nums opacity-80">
+        <span className="ml-auto font-semibold tabular-nums opacity-80">
           {String(count)}
         </span>
       )}

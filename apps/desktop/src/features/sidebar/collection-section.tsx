@@ -108,61 +108,10 @@ const toggleId = (
   });
 };
 
-type CollectionEntry =
-  | {
-      readonly depth: number;
-      readonly kind: "create-form";
-      readonly parentId: string | null;
-      readonly parentTitle: string;
-    }
-  | {
-      readonly collection: SidebarCollection;
-      readonly depth: number;
-      readonly kind: "rename-form";
-    }
-  | {
-      readonly collection: SidebarCollection;
-      readonly depth: number;
-      readonly kind: "row";
-    };
-
-/** Flattens one subtree into visible entries, in render order. */
-const entriesOf = (
-  collection: SidebarCollection,
-  creatingIds: ReadonlySet<string>,
-  depth: number,
-  expandedIds: ReadonlySet<string>,
-  renamingIds: ReadonlySet<string>
-): CollectionEntry[] => {
-  // Today's behavior: while renaming, the row AND its subtree are hidden.
-  if (renamingIds.has(collection.id)) {
-    return [{ collection, depth, kind: "rename-form" }];
-  }
-  const createForm: CollectionEntry[] = creatingIds.has(collection.id)
-    ? [
-        {
-          depth: depth + 1,
-          kind: "create-form",
-          parentId: collection.id,
-          parentTitle: collection.title,
-        },
-      ]
-    : [];
-  const childEntries = expandedIds.has(collection.id)
-    ? collection.children.flatMap((child) =>
-        entriesOf(child, creatingIds, depth + 1, expandedIds, renamingIds)
-      )
-    : [];
-  return [...createForm, { collection, depth, kind: "row" }, ...childEntries];
-};
-
-const COLLECTIONS_OPEN_PREF_KEY = "bookmark.sidebar.collectionsOpen";
-
 interface DropRowProps {
   readonly active: boolean;
   readonly collection: SidebarCollection;
   readonly "data-id"?: string;
-  readonly depth: number;
   readonly expanded: boolean;
   readonly onCreateChild: () => void;
   readonly onRename: () => void;
@@ -174,7 +123,6 @@ const CollectionDropRow = ({
   active,
   collection,
   "data-id": dataId,
-  depth,
   expanded,
   onCreateChild,
   onRename,
@@ -190,7 +138,6 @@ const CollectionDropRow = ({
       <CollectionRow
         active={active}
         count={collection.count}
-        depth={depth}
         dropping={isOver}
         expanded={expanded}
         hasChildren={collection.children.length > 0}
@@ -204,6 +151,120 @@ const CollectionDropRow = ({
     </div>
   );
 };
+
+interface CollectionBranchProps {
+  readonly activeCollectionId: string | null;
+  readonly collection: SidebarCollection;
+  readonly creatingIds: ReadonlySet<string>;
+  readonly expandedIds: ReadonlySet<string>;
+  readonly onCancelCreate: (parentId: string) => void;
+  readonly onCancelRename: (collectionId: string) => void;
+  readonly onCommitCreate: (parentId: string, title: string) => void;
+  readonly onCommitRename: (collectionId: string, title: string) => void;
+  readonly onCreateChild: (collectionId: string) => void;
+  readonly onSelectCollection: (collectionId: string | null) => void;
+  readonly onStartRename: (collectionId: string) => void;
+  readonly onToggleExpanded: (collectionId: string) => void;
+  readonly renamingIds: ReadonlySet<string>;
+}
+
+const CollectionBranch = ({
+  activeCollectionId,
+  collection,
+  creatingIds,
+  expandedIds,
+  onCancelCreate,
+  onCancelRename,
+  onCommitCreate,
+  onCommitRename,
+  onCreateChild,
+  onSelectCollection,
+  onStartRename,
+  onToggleExpanded,
+  renamingIds,
+}: CollectionBranchProps) => {
+  if (renamingIds.has(collection.id)) {
+    return (
+      <CollectionForm
+        data-id={`collection-form-${collection.id}`}
+        depth={0}
+        initial={collection.title}
+        label={`Rename collection ${titleOf(collection.title)}`}
+        onCancel={() => {
+          onCancelRename(collection.id);
+        }}
+        onCommit={(title) => {
+          onCommitRename(collection.id, title);
+        }}
+      />
+    );
+  }
+  const expanded = expandedIds.has(collection.id);
+  const creatingHere = creatingIds.has(collection.id);
+  const showChildren =
+    creatingHere || (expanded && collection.children.length > 0);
+  return (
+    <div className="flex flex-col gap-0.5">
+      <CollectionDropRow
+        active={activeCollectionId === collection.id}
+        collection={collection}
+        data-id={`collection-${collection.id}`}
+        expanded={expanded}
+        onCreateChild={() => {
+          onCreateChild(collection.id);
+        }}
+        onRename={() => {
+          onStartRename(collection.id);
+        }}
+        onSelect={() => {
+          onSelectCollection(collection.id);
+        }}
+        onToggle={() => {
+          onToggleExpanded(collection.id);
+        }}
+      />
+      {showChildren ? (
+        <div className="border-line/85 ml-3 flex flex-col gap-0.5 border-l pl-2">
+          {creatingHere ? (
+            <CollectionForm
+              data-id={`collection-form-${collection.id}`}
+              depth={0}
+              label={`New collection inside ${titleOf(collection.title)}`}
+              onCancel={() => {
+                onCancelCreate(collection.id);
+              }}
+              onCommit={(title) => {
+                onCommitCreate(collection.id, title);
+              }}
+            />
+          ) : null}
+          {expanded
+            ? collection.children.map((child) => (
+                <CollectionBranch
+                  activeCollectionId={activeCollectionId}
+                  collection={child}
+                  creatingIds={creatingIds}
+                  expandedIds={expandedIds}
+                  key={child.id}
+                  onCancelCreate={onCancelCreate}
+                  onCancelRename={onCancelRename}
+                  onCommitCreate={onCommitCreate}
+                  onCommitRename={onCommitRename}
+                  onCreateChild={onCreateChild}
+                  onSelectCollection={onSelectCollection}
+                  onStartRename={onStartRename}
+                  onToggleExpanded={onToggleExpanded}
+                  renamingIds={renamingIds}
+                />
+              ))
+            : null}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+const COLLECTIONS_OPEN_PREF_KEY = "bookmark.sidebar.collectionsOpen";
 
 export const CollectionSection = ({
   activeCollectionId,
@@ -278,21 +339,6 @@ export const CollectionSection = ({
     }
   }, [collections, onPendingRenameChange, pendingRenameId]);
 
-  const rootEntries = collections.flatMap((collection) =>
-    entriesOf(collection, creatingIds, 0, expandedIds, renamingIds)
-  );
-  const entries: CollectionEntry[] = rootCreateOpen
-    ? [
-        {
-          depth: 0,
-          kind: "create-form",
-          parentId: null,
-          parentTitle: "",
-        },
-        ...rootEntries,
-      ]
-    : rootEntries;
-
   /** Expands/collapses one node and persists the resulting set. */
   const toggleExpanded = (id: string): void => {
     setExpandedIds((previous) => {
@@ -325,97 +371,65 @@ export const CollectionSection = ({
         trailing={
           <button
             aria-label="New collection"
-            className="app-no-drag text-ink-faint hover:bg-ink/5 hover:text-ink rounded-md p-1"
+            className="app-no-drag text-ink-faint hover:bg-ink/8 hover:text-ink flex size-5 items-center justify-center rounded-[5px]"
             onClick={() => {
               setOpen(true);
               onRootCreateChange(true);
             }}
             type="button"
           >
-            <Plus className="size-3" />
+            <Plus className="size-3" strokeWidth={1.8} />
           </button>
         }
       />
       {open ? (
         <div className="flex flex-col gap-0.5">
-          {entries.map((entry) => {
-            if (entry.kind === "rename-form") {
-              const { collection, depth } = entry;
-              return (
-                <CollectionForm
-                  key={`rename-${collection.id}`}
-                  data-id={`collection-form-${collection.id}`}
-                  depth={depth}
-                  initial={collection.title}
-                  label={`Rename collection ${titleOf(collection.title)}`}
-                  onCancel={() => {
-                    toggleId(collection.id, setRenamingIds);
-                  }}
-                  onCommit={(title) => {
-                    toggleId(collection.id, setRenamingIds);
-                    onRenameCollection(collection.id, title);
-                  }}
-                />
-              );
-            }
-            if (entry.kind === "create-form") {
-              return (
-                <CollectionForm
-                  key={`create-${entry.parentId ?? "root"}`}
-                  data-id={
-                    entry.parentId === null
-                      ? "collection-form-root"
-                      : `collection-form-${entry.parentId}`
-                  }
-                  depth={entry.depth}
-                  label={
-                    entry.parentId === null
-                      ? "New collection"
-                      : `New collection inside ${titleOf(entry.parentTitle)}`
-                  }
-                  onCancel={() => {
-                    if (entry.parentId === null) {
-                      onRootCreateChange(false);
-                    } else {
-                      toggleId(entry.parentId, setCreatingIds);
-                    }
-                  }}
-                  onCommit={(title) => {
-                    if (entry.parentId === null) {
-                      onRootCreateChange(false);
-                      onCreateCollection(null, title);
-                    } else {
-                      toggleId(entry.parentId, setCreatingIds);
-                      onCreateCollection(entry.parentId, title);
-                    }
-                  }}
-                />
-              );
-            }
-            const { collection, depth } = entry;
-            return (
-              <CollectionDropRow
-                key={collection.id}
-                active={activeCollectionId === collection.id}
-                collection={collection}
-                data-id={`collection-${collection.id}`}
-                depth={depth}
-                expanded={expandedIds.has(collection.id)}
-                onCreateChild={() => {
-                  toggleId(collection.id, setCreatingIds);
-                }}
-                onRename={() => {
-                  toggleId(collection.id, setRenamingIds);
-                }}
-                onSelect={() => {
-                  onSelectCollection(collection.id);
-                }}
-                onToggle={() => {
-                  toggleExpanded(collection.id);
-                }}
-              />
-            );
-          })}
+          {rootCreateOpen ? (
+            <CollectionForm
+              data-id="collection-form-root"
+              depth={0}
+              label="New collection"
+              onCancel={() => {
+                onRootCreateChange(false);
+              }}
+              onCommit={(title) => {
+                onRootCreateChange(false);
+                onCreateCollection(null, title);
+              }}
+            />
+          ) : null}
+          {collections.map((collection) => (
+            <CollectionBranch
+              activeCollectionId={activeCollectionId}
+              collection={collection}
+              creatingIds={creatingIds}
+              expandedIds={expandedIds}
+              key={collection.id}
+              onCancelCreate={(parentId) => {
+                toggleId(parentId, setCreatingIds);
+              }}
+              onCancelRename={(collectionId) => {
+                toggleId(collectionId, setRenamingIds);
+              }}
+              onCommitCreate={(parentId, title) => {
+                toggleId(parentId, setCreatingIds);
+                onCreateCollection(parentId, title);
+              }}
+              onCommitRename={(collectionId, title) => {
+                toggleId(collectionId, setRenamingIds);
+                onRenameCollection(collectionId, title);
+              }}
+              onCreateChild={(collectionId) => {
+                toggleId(collectionId, setCreatingIds);
+              }}
+              onSelectCollection={onSelectCollection}
+              onStartRename={(collectionId) => {
+                toggleId(collectionId, setRenamingIds);
+              }}
+              onToggleExpanded={toggleExpanded}
+              renamingIds={renamingIds}
+            />
+          ))}
           {collections.length === 0 && !rootCreateOpen ? (
             <p className="text-ink-faint px-2.5 py-1 text-[11px]">
               No collections yet.

@@ -33,14 +33,6 @@
   --color-sunk: #e9ebef;
   --color-ink-2: #565b66;
   --color-ink-3: #6b7280;
-  --color-tone-1: #6366f1;
-  --color-tone-2: #149e9c;
-  --color-tone-3: #c99717;
-  --color-tone-4: #55a35a;
-  --color-tone-5: #d4556e;
-  --color-tone-6: #d97e35;
-  --color-tone-7: #9a6ae0;
-  --color-tone-root: #8a909a;
   --font-sans:
     "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system,
     BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -69,6 +61,19 @@
     0 1px 2px rgb(22 24 29 / 0.04), 0 8px 24px rgb(22 24 29 / 0.06);
   --shadow-float:
     0 2px 8px rgb(22 24 29 / 0.08), 0 12px 32px -8px rgb(22 24 29 / 0.2);
+}
+
+/* Referenced dynamically via var(--color-tone-N) in collection-palette.ts;
+ * `static` keeps Tailwind v4 from tree-shaking them out of :root. */
+@theme static {
+  --color-tone-1: #6366f1;
+  --color-tone-2: #149e9c;
+  --color-tone-3: #c99717;
+  --color-tone-4: #55a35a;
+  --color-tone-5: #d4556e;
+  --color-tone-6: #d97e35;
+  --color-tone-7: #9a6ae0;
+  --color-tone-root: #8a909a;
 }
 
 .dark {

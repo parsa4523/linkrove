@@ -28,10 +28,6 @@ export interface Navigation {
   readonly selectView: (view: LibraryView) => void;
 }
 
-const goToBookmarks = (args: NavigationArgs): void => {
-  args.setMainView("bookmarks");
-};
-
 export const useNavigation = (args: NavigationArgs): Navigation => {
   const {
     allBookmarkRows,
@@ -84,10 +80,17 @@ export const useNavigation = (args: NavigationArgs): Navigation => {
     (collectionId: string | null): void => {
       setCurrentCollectionId(collectionId);
       setLibraryView("all");
-      goToBookmarks(args);
+      setActiveTagId(null);
+      setMainView("bookmarks");
       resetViewState();
     },
-    [args, resetViewState, setCurrentCollectionId, setLibraryView]
+    [
+      resetViewState,
+      setActiveTagId,
+      setCurrentCollectionId,
+      setLibraryView,
+      setMainView,
+    ]
   );
 
   const selectTag = useCallback(

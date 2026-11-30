@@ -328,6 +328,14 @@ export const sources = {
 };
 
 export const tags = {
+  /** Every bookmarkTag join row incl. soft-removed (for synchronous sheet lookup). */
+  allBookmarkTags: () =>
+    createQuery((db) =>
+      db
+        .selectFrom("bookmarkTag")
+        .select(["id", "bookmarkId", "removedAt", "tagId"])
+    ),
+
   /** Every tag name incl. trashed, so trashed tags still reserve their name
    * for create/rename validation. */
   allNames: () => createQuery((db) => db.selectFrom("tag").selectAll()),

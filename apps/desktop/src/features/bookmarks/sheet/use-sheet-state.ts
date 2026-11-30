@@ -2,13 +2,11 @@
 // duplicate detection, tag/collection commits, and unsaved-draft guard so
 // SheetBody stays a lean layout shell.
 import type { PageMetadata } from "@bookmark/extension-protocol";
-import { tags as tagQueries } from "@bookmark/schema/queries";
 import type { NodeAspectValue } from "@bookmark/schema/schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useEvolu, useQuery } from "../../../evolu/store";
+import { useEvolu } from "../../../evolu/store";
 import type { AppEvolu } from "../../../evolu/store";
-import { asNodeId } from "../../../lib/library";
 import { useCover } from "../cards/use-cover";
 import { usePageMetadataState } from "../cards/use-page-metadata";
 import {
@@ -27,6 +25,7 @@ import {
 import type {
   DuplicateCandidateRow,
   NodeRow,
+  NodeTagRow,
   TagNameRow,
   TreeRow,
 } from "./commits";
@@ -134,11 +133,11 @@ const useSheetTags = (args: {
   readonly isEdit: boolean;
   readonly mode: "add" | "edit";
   readonly nodeId: string | null;
+  readonly nodeTagRows: readonly NodeTagRow[];
 }) => {
-  const { allNames, evolu, isEdit, mode, nodeId } = args;
+  const { allNames, evolu, isEdit, mode, nodeId, nodeTagRows } = args;
   const [error, setError] = useState<string | null>(null);
   const [pendingTags, setPendingTags] = useState<string[]>([]);
-  const nodeTagRows = useQuery(tagQueries.forNode(asNodeId(nodeId ?? "")));
 
   const availableTagNames = useMemo(
     () =>
@@ -434,9 +433,11 @@ const initNodeFields = (
 
 export interface UseSheetStateArgs {
   readonly allBookmarkRows: readonly DuplicateCandidateRow[];
+  readonly allNames: readonly TagNameRow[];
   readonly currentCollectionId: string | null;
   readonly mode: "add" | "edit";
   readonly node: NodeRow | null;
+  readonly nodeTagRows: readonly NodeTagRow[];
   readonly onAdded?: (nodeId: string) => void;
   readonly onClose: () => void;
   readonly onCommitEdit: (args: {
@@ -457,9 +458,11 @@ export interface UseSheetStateArgs {
 export const useSheetState = (args: UseSheetStateArgs) => {
   const {
     allBookmarkRows,
+    allNames,
     currentCollectionId,
     mode,
     node,
+    nodeTagRows,
     onAdded,
     onClose,
     onCommitEdit,
@@ -489,13 +492,13 @@ export const useSheetState = (args: UseSheetStateArgs) => {
 
   const { copied, copy } = useCopyFeedback();
   const clipboardOffer = useClipboardUrlOffer(!isEdit);
-  const allNames = useQuery(tagQueries.allNames());
   const tags = useSheetTags({
     allNames,
     evolu,
     isEdit,
     mode,
     nodeId: initial.nodeId,
+    nodeTagRows,
   });
 
   const normalizedUrl = useMemo(() => normalizeInputUrl(url), [url]);

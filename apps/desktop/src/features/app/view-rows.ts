@@ -61,16 +61,74 @@ export const toCardRow = (row: {
   url: row.url ?? "",
 });
 
+const EMPTY_TAG_IDS: ReadonlySet<string> = new Set();
+const UNIT_SEPARATOR = String.fromCodePoint(31);
+
+export interface BookmarkTagIndex {
+  readonly bookmarkIdsByTag: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly tagNamesByBookmark: ReadonlyMap<string, readonly string[]>;
+  readonly tagStringsByBookmark: ReadonlyMap<string, string>;
+}
+
+/** Builds tag lookup maps once from subscribed tag and usage rows so view
+ * switching and palette filtering stay synchronous with zero Suspense. */
+export const buildBookmarkTagIndex = (
+  tagRows: readonly {
+    readonly name: string | null;
+    readonly tagId: string;
+  }[],
+  usageRows: readonly {
+    readonly bookmarkId: string | null;
+    readonly tagId: string | null;
+  }[]
+): BookmarkTagIndex => {
+  const tagNameById = new Map<string, string>();
+  for (const tag of tagRows) {
+    if (tag.name !== null && tag.name !== "") {
+      tagNameById.set(tag.tagId, tag.name);
+    }
+  }
+  const tagNamesByBookmark = new Map<string, string[]>();
+  const bookmarkIdsByTag = new Map<string, Set<string>>();
+  for (const usage of usageRows) {
+    if (usage.bookmarkId === null || usage.tagId === null) {
+      continue;
+    }
+    const tagName = tagNameById.get(usage.tagId);
+    if (tagName === undefined) {
+      continue;
+    }
+    const names = tagNamesByBookmark.get(usage.bookmarkId);
+    if (names === undefined) {
+      tagNamesByBookmark.set(usage.bookmarkId, [tagName]);
+    } else {
+      names.push(tagName);
+    }
+    const ids = bookmarkIdsByTag.get(usage.tagId);
+    if (ids === undefined) {
+      bookmarkIdsByTag.set(usage.tagId, new Set([usage.bookmarkId]));
+    } else {
+      ids.add(usage.bookmarkId);
+    }
+  }
+  const tagStringsByBookmark = new Map<string, string>();
+  for (const [bookmarkId, names] of tagNamesByBookmark) {
+    tagStringsByBookmark.set(bookmarkId, names.join(UNIT_SEPARATOR));
+  }
+  return {
+    bookmarkIdsByTag,
+    tagNamesByBookmark,
+    tagStringsByBookmark,
+  };
+};
+
 export interface ViewRowsArgs {
   readonly activeTagId: string | null;
   readonly allBookmarkRows: readonly SimpleBookmarkRow[];
-  readonly collectionRows: readonly SimpleBookmarkRow[];
+  readonly bookmarkIdsByTag: ReadonlyMap<string, ReadonlySet<string>>;
   readonly currentCollectionId: string | null;
-  readonly favoriteRows: readonly SimpleBookmarkRow[];
   readonly libraryView: LibraryView;
   readonly liveBookmarks: readonly SimpleBookmarkRow[];
-  readonly tagFlatRows: readonly SimpleBookmarkRow[];
-  readonly unsortedRows: readonly SimpleBookmarkRow[];
 }
 
 // View row selection: archive = trashed everywhere; favorites = flat;
@@ -83,16 +141,23 @@ export const selectViewRows = (args: ViewRowsArgs): CardRow[] => {
       .map(toCardRow);
   }
   if (args.libraryView === "favorites") {
-    return args.favoriteRows.map(toCardRow);
+    return args.liveBookmarks
+      .filter((row) => (row.favoritedAt ?? null) !== null)
+      .map(toCardRow);
   }
   if (args.libraryView === "unsorted") {
-    return args.unsortedRows.map(toCardRow);
+    return args.liveBookmarks
+      .filter((row) => row.parentId === null)
+      .map(toCardRow);
   }
   if (args.activeTagId !== null) {
-    return args.tagFlatRows.map(toCardRow);
+    const ids = args.bookmarkIdsByTag.get(args.activeTagId) ?? EMPTY_TAG_IDS;
+    return args.liveBookmarks.filter((row) => ids.has(row.id)).map(toCardRow);
   }
   if (args.currentCollectionId !== null) {
-    return args.collectionRows.map(toCardRow);
+    return args.liveBookmarks
+      .filter((row) => row.parentId === args.currentCollectionId)
+      .map(toCardRow);
   }
   return args.liveBookmarks.map(toCardRow);
 };

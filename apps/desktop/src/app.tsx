@@ -28,7 +28,11 @@ import {
 } from "./features/app/use-library-actions";
 import { useNavigation } from "./features/app/use-navigation";
 import { useViewDerivation } from "./features/app/use-view-derivation";
-import { selectViewRows, viewTitleOf } from "./features/app/view-rows";
+import {
+  buildBookmarkTagIndex,
+  selectViewRows,
+  viewTitleOf,
+} from "./features/app/view-rows";
 import { BookmarkSheet } from "./features/bookmarks/bookmark-sheet";
 import type { SheetRequest } from "./features/bookmarks/bookmark-sheet";
 import { BookmarksView } from "./features/bookmarks/bookmarks-view";
@@ -49,13 +53,7 @@ import { useTheme } from "./features/theme/use-theme";
 import type { ActuatorTarget } from "./lib/actuator";
 import { reconcileBrowsers } from "./lib/actuator";
 import { SENSOR_PROFILE } from "./lib/diff-apply";
-import {
-  asNodeId,
-  asTagId,
-  liteOfBookmark,
-  liteOfCollection,
-  sourceViewOf,
-} from "./lib/library";
+import { liteOfBookmark, liteOfCollection, sourceViewOf } from "./lib/library";
 import { prefsOf, writePrefs } from "./lib/ui-prefs";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 
@@ -119,7 +117,6 @@ export default function App() {
   const tagRows = useQuery(tagQueries.listWithCounts());
   const usageRows = useQuery(tagQueries.usage());
   const [countsRow] = useQuery(bookmarkQueries.libraryCounts());
-  const favoriteRows = useQuery(bookmarkQueries.favorites());
   const [prefsRow] = useQuery(prefQueries.current());
   const [activeTagId, setActiveTagId] = useState<string | null>(null);
   const [currentCollectionId, setCurrentCollectionId] = useState<string | null>(
@@ -136,20 +133,23 @@ export default function App() {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     new Set()
   );
-  const collectionRows = useQuery(
-    bookmarkQueries.inCollection(asNodeId(currentCollectionId ?? ""))
-  );
-  const tagFlatRows = useQuery(
-    bookmarkQueries.inTag(asTagId(activeTagId ?? ""))
-  );
-  const unsortedRows = useQuery(bookmarkQueries.inCollection(null));
   useTheme();
   const { deviceName } = useIngestBridge(evolu);
 
   const prefs = prefsOf(prefsRow);
+  const tagIndex = useMemo(
+    () => buildBookmarkTagIndex(tagRows, usageRows),
+    [tagRows, usageRows]
+  );
   const allBookmarkRows = useMemo(
-    () => rawBookmarkRows.filter((row) => row.isDeleted !== 1),
-    [rawBookmarkRows]
+    () =>
+      rawBookmarkRows
+        .filter((row) => row.isDeleted !== 1)
+        .map((row) => ({
+          ...row,
+          tagNames: tagIndex.tagStringsByBookmark.get(row.id) ?? null,
+        })),
+    [rawBookmarkRows, tagIndex.tagStringsByBookmark]
   );
   const liveBookmarks = useMemo(
     () => allBookmarkRows.filter((row) => row.deletedAt === null),
@@ -324,67 +324,46 @@ export default function App() {
       setMainView,
     });
 
-  const paletteBookmarks = useMemo<PaletteBookmarkInput[]>(() => {
-    const tagNameById = new Map<string, string>();
-    for (const tag of tagRows) {
-      if (tag.name !== null && tag.name !== "") {
-        tagNameById.set(tag.tagId, tag.name);
-      }
-    }
-    const tagsByBookmark = new Map<string, string[]>();
-    for (const usage of usageRows) {
-      if (usage.bookmarkId === null || usage.tagId === null) {
-        continue;
-      }
-      const tagName = tagNameById.get(usage.tagId);
-      if (tagName === undefined) {
-        continue;
-      }
-      const list = tagsByBookmark.get(usage.bookmarkId);
-      if (list === undefined) {
-        tagsByBookmark.set(usage.bookmarkId, [tagName]);
-      } else {
-        list.push(tagName);
-      }
-    }
-    return liveBookmarks.map((row) => ({
-      collectionName:
-        row.parentId !== null && liveCollectionIds.has(row.parentId)
-          ? collectionNameOf(row.parentId)
-          : null,
-      createdAt: row.createdAt,
-      favorite: row.favoritedAt !== null,
-      id: row.id,
-      tags: tagsByBookmark.get(row.id) ?? [],
-      title: row.title ?? "",
-      url: row.url ?? "",
-      urlNormalized: row.urlNormalized ?? "",
-    }));
-  }, [collectionNameOf, liveBookmarks, liveCollectionIds, tagRows, usageRows]);
+  const paletteBookmarks = useMemo<PaletteBookmarkInput[]>(
+    () =>
+      liveBookmarks.map((row) => ({
+        collectionName:
+          row.parentId !== null && liveCollectionIds.has(row.parentId)
+            ? collectionNameOf(row.parentId)
+            : null,
+        createdAt: row.createdAt,
+        favorite: row.favoritedAt !== null,
+        id: row.id,
+        tags: tagIndex.tagNamesByBookmark.get(row.id) ?? [],
+        title: row.title ?? "",
+        url: row.url ?? "",
+        urlNormalized: row.urlNormalized ?? "",
+      })),
+    [
+      collectionNameOf,
+      liveBookmarks,
+      liveCollectionIds,
+      tagIndex.tagNamesByBookmark,
+    ]
+  );
 
   const rawRows: readonly CardRow[] = useMemo(
     () =>
       selectViewRows({
         activeTagId,
         allBookmarkRows,
-        collectionRows,
+        bookmarkIdsByTag: tagIndex.bookmarkIdsByTag,
         currentCollectionId,
-        favoriteRows,
         libraryView,
         liveBookmarks,
-        tagFlatRows,
-        unsortedRows,
       }),
     [
       activeTagId,
       allBookmarkRows,
-      collectionRows,
       currentCollectionId,
-      favoriteRows,
       libraryView,
       liveBookmarks,
-      tagFlatRows,
-      unsortedRows,
+      tagIndex.bookmarkIdsByTag,
     ]
   );
   const {
@@ -407,11 +386,15 @@ export default function App() {
     sortMode,
   });
 
+  const unsortedCount = useMemo(
+    () => liveBookmarks.filter((row) => row.parentId === null).length,
+    [liveBookmarks]
+  );
   const counts = {
     favorited: countsRow?.favorited ?? 0,
     live: countsRow?.live ?? 0,
     trashed: countsRow?.trashed ?? 0,
-    unsorted: unsortedRows.length,
+    unsorted: unsortedCount,
   };
 
   const emptyNode = emptyStateOf({

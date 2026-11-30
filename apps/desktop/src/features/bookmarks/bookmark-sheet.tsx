@@ -4,6 +4,7 @@ import type { PageMetadata } from "@bookmark/extension-protocol";
 import {
   bookmarks as bookmarkQueries,
   collections as collectionQueries,
+  tags as tagQueries,
 } from "@bookmark/schema/queries";
 import { Star } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -11,7 +12,6 @@ import { useMemo } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "../../evolu/store";
-import { asNodeId } from "../../lib/library";
 import { detectSite } from "../../lib/site-detect";
 import { AspectRatioPicker } from "../../ui/aspect-ratio";
 import { ConfirmDialog } from "../../ui/confirm-dialog";
@@ -23,7 +23,13 @@ import { Favicon } from "./cards/favicon";
 import { buildCollectionTree } from "./collection-model";
 import { CollectionField } from "./sheet/collection-field";
 import { displayUrlOf } from "./sheet/commits";
-import type { DuplicateCandidateRow, NodeRow, TreeRow } from "./sheet/commits";
+import type {
+  DuplicateCandidateRow,
+  NodeRow,
+  NodeTagRow,
+  TagNameRow,
+  TreeRow,
+} from "./sheet/commits";
 import { SheetBanners } from "./sheet/sheet-banners";
 import { SheetFields, SheetMeta } from "./sheet/sheet-fields";
 import { SheetFooter } from "./sheet/sheet-footer";
@@ -170,9 +176,11 @@ interface BookmarkSheetProps {
 
 interface SheetBodyProps {
   readonly allBookmarkRows: readonly DuplicateCandidateRow[];
+  readonly allNames: readonly TagNameRow[];
   readonly collections: ReturnType<typeof buildCollectionTree>;
   readonly currentCollectionId: string | null;
   readonly node: NodeRow | null;
+  readonly nodeTagRows: readonly NodeTagRow[];
   readonly onAdded?: (nodeId: string) => void;
   readonly onClose: () => void;
   readonly onCommitEdit: (args: {
@@ -196,9 +204,11 @@ interface SheetBodyProps {
 
 export const SheetBody = ({
   allBookmarkRows,
+  allNames,
   collections,
   currentCollectionId,
   node,
+  nodeTagRows,
   onAdded,
   onClose,
   onCommitEdit,
@@ -213,9 +223,11 @@ export const SheetBody = ({
 }: SheetBodyProps) => {
   const s = useSheetState({
     allBookmarkRows,
+    allNames,
     currentCollectionId,
     mode: request.mode,
     node,
+    nodeTagRows,
     onAdded,
     onClose,
     onCommitEdit,
@@ -385,17 +397,14 @@ export const BookmarkSheet = ({
   onTrash,
   request,
 }: BookmarkSheetProps) => {
-  const [row] = useQuery(
-    bookmarkQueries.byId(
-      asNodeId(request?.mode === "edit" ? request.nodeId : "")
-    )
-  );
   const allBookmarkRowsRaw = useQuery(bookmarkQueries.allIncludingTrashed());
   const allBookmarkRows = useMemo(
     () => allBookmarkRowsRaw.filter((item) => item.isDeleted !== 1),
     [allBookmarkRowsRaw]
   );
   const collectionRows = useQuery(collectionQueries.tree());
+  const allNames = useQuery(tagQueries.allNames());
+  const allBookmarkTags = useQuery(tagQueries.allBookmarkTags());
   const treeRows = useMemo(
     () =>
       collectionRows.map((row2) => ({
@@ -407,6 +416,43 @@ export const BookmarkSheet = ({
   );
   const collections = useMemo(() => buildCollectionTree(treeRows), [treeRows]);
 
+  const editNodeId = request?.mode === "edit" ? request.nodeId : null;
+  const row = useMemo(
+    () =>
+      editNodeId === null
+        ? undefined
+        : allBookmarkRows.find((item) => item.id === editNodeId),
+    [allBookmarkRows, editNodeId]
+  );
+  const nodeTagRows = useMemo<NodeTagRow[]>(() => {
+    if (editNodeId === null) {
+      return [];
+    }
+    const liveTagNameById = new Map<string, string | null>();
+    for (const tag of allNames) {
+      if (tag.deletedAt === null) {
+        liveTagNameById.set(tag.id, tag.name);
+      }
+    }
+    const result: NodeTagRow[] = [];
+    for (const joinRow of allBookmarkTags) {
+      if (joinRow.bookmarkId !== editNodeId || joinRow.tagId === null) {
+        continue;
+      }
+      const tagName = liveTagNameById.get(joinRow.tagId);
+      if (tagName === undefined) {
+        continue;
+      }
+      result.push({
+        id: joinRow.id,
+        name: tagName,
+        removedAt: joinRow.removedAt,
+        tagId: joinRow.tagId,
+      });
+    }
+    return result;
+  }, [allBookmarkTags, allNames, editNodeId]);
+
   const mounted =
     request !== null &&
     (request.mode === "add" || (request.nodeId !== "" && row !== undefined));
@@ -416,10 +462,12 @@ export const BookmarkSheet = ({
       {mounted ? (
         <SheetBody
           allBookmarkRows={allBookmarkRows}
+          allNames={allNames}
           collections={collections}
           currentCollectionId={currentCollectionId}
           key={request.mode === "edit" ? request.nodeId : "add"}
           node={request.mode === "edit" ? sheetNodeOf(row) : null}
+          nodeTagRows={nodeTagRows}
           onAdded={onAdded}
           onClose={onClose}
           onCommitEdit={onCommitEdit}

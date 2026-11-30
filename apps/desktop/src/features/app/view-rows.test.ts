@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { CardRow } from "../bookmarks/cards/save-card";
-import { childCollectionsOf, crumbsOf, filterRowsByTerm } from "./view-rows";
+import {
+  buildBookmarkTagIndex,
+  childCollectionsOf,
+  crumbsOf,
+  filterRowsByTerm,
+  selectViewRows,
+} from "./view-rows";
 
 const rowOf = (over: Partial<CardRow>): CardRow => ({
   aspect: null,
@@ -103,5 +109,87 @@ describe("childCollectionsOf", () => {
   it("root children come from a null parent", () => {
     const children = childCollectionsOf(null, collections, new Map());
     expect(children.map((c) => c.id)).toEqual(["a"]);
+  });
+});
+
+describe("buildBookmarkTagIndex & selectViewRows", () => {
+  const sampleBookmarks = [
+    {
+      aspect: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      deletedAt: null,
+      favoritedAt: "2026-01-02T00:00:00.000Z",
+      id: "b1",
+      lastSeenAt: null,
+      parentId: "c1",
+      title: "One",
+      url: "https://one.example",
+    },
+    {
+      aspect: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      deletedAt: null,
+      favoritedAt: null,
+      id: "b2",
+      lastSeenAt: null,
+      parentId: null,
+      title: "Two",
+      url: "https://two.example",
+    },
+    {
+      aspect: null,
+      createdAt: "2026-01-01T00:00:00.000Z",
+      deletedAt: "2026-01-03T00:00:00.000Z",
+      favoritedAt: null,
+      id: "b3",
+      lastSeenAt: null,
+      parentId: "c1",
+      title: "Three",
+      url: "https://three.example",
+    },
+  ];
+  const liveBookmarks = sampleBookmarks.filter((b) => b.deletedAt === null);
+
+  it("indexes active tags and skips unknown/deleted tags", () => {
+    const index = buildBookmarkTagIndex(
+      [
+        { name: "work", tagId: "t1" },
+        { name: "", tagId: "t2" },
+      ],
+      [
+        { bookmarkId: "b1", tagId: "t1" },
+        { bookmarkId: "b2", tagId: "t1" },
+        { bookmarkId: "b1", tagId: "t-deleted" },
+        { bookmarkId: "b2", tagId: "t2" },
+      ]
+    );
+    expect([...(index.bookmarkIdsByTag.get("t1") ?? [])]).toEqual(["b1", "b2"]);
+    expect(index.tagNamesByBookmark.get("b1")).toEqual(["work"]);
+    expect(index.tagStringsByBookmark.get("b1")).toBe("work");
+    expect(index.bookmarkIdsByTag.has("t-deleted")).toBe(false);
+  });
+
+  it("selects rows for every view synchronously", () => {
+    const { bookmarkIdsByTag } = buildBookmarkTagIndex(
+      [{ name: "work", tagId: "t1" }],
+      [{ bookmarkId: "b2", tagId: "t1" }]
+    );
+    const ids = (args: Partial<Parameters<typeof selectViewRows>[0]>) =>
+      selectViewRows({
+        activeTagId: null,
+        allBookmarkRows: sampleBookmarks,
+        bookmarkIdsByTag,
+        currentCollectionId: null,
+        libraryView: "all",
+        liveBookmarks,
+        ...args,
+      }).map((row) => row.id);
+
+    expect(ids({})).toEqual(["b1", "b2"]);
+    expect(ids({ currentCollectionId: "c1" })).toEqual(["b1"]);
+    expect(ids({ activeTagId: "t1" })).toEqual(["b2"]);
+    expect(ids({ libraryView: "favorites" })).toEqual(["b1"]);
+    expect(ids({ libraryView: "unsorted" })).toEqual(["b2"]);
+    expect(ids({ libraryView: "archive" })).toEqual(["b3"]);
   });
 });
