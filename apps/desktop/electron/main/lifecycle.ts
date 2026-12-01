@@ -16,6 +16,7 @@ import type {
 import type { AppServices } from "@bookmark/server-core/layers";
 import { Logger } from "@bookmark/server-core/logger";
 import { SqlClient } from "@bookmark/server-core/sql";
+import { SyncCoordinator } from "@bookmark/server-core/sync-coordinator";
 import { Effect } from "effect";
 import type { ManagedRuntime } from "effect";
 import { BrowserWindow, Menu, Tray, app, nativeImage, shell } from "electron";
@@ -53,6 +54,7 @@ interface LifecycleDeps {
   readonly logger: Logger["Service"];
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
   readonly sql: SqlClient["Service"];
+  readonly syncCoordinator: SyncCoordinator["Service"];
 }
 
 let win: BrowserWindow | null = null;
@@ -178,7 +180,15 @@ export const createTray = (): void => {
 };
 
 const registerIpcHandlers = (deps: LifecycleDeps): void => {
-  const { captureStore, config, evoluRelay, gateway, runtime, sql } = deps;
+  const {
+    captureStore,
+    config,
+    evoluRelay,
+    gateway,
+    runtime,
+    sql,
+    syncCoordinator,
+  } = deps;
   const capturePipeline = makeCapturePipeline({
     captureStore,
     runtime,
@@ -191,6 +201,7 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
     gateway,
     runtime,
     sql,
+    syncCoordinator,
   });
 };
 
@@ -204,6 +215,7 @@ export const bootstrap = (
     const gateway = yield* ExtensionGateway;
     const logger = yield* Logger;
     const sql = yield* SqlClient;
+    const syncCoordinator = yield* SyncCoordinator;
 
     const gatewayBridge: GatewayBridge = {
       onExtensionStatus: (status) => {
@@ -215,6 +227,15 @@ export const bootstrap = (
     };
     gateway.setRendererBridge(gatewayBridge);
 
+    syncCoordinator.setEventSink({
+      onPairingCompleted: (event) => {
+        sendToAllWindows(CHANNELS.syncPairingCompleted, event);
+      },
+      onSnapshot: (snapshot) => {
+        sendToAllWindows(CHANNELS.syncState, snapshot);
+      },
+    });
+
     yield* gateway.start();
 
     const deps: LifecycleDeps = {
@@ -225,6 +246,7 @@ export const bootstrap = (
       logger,
       runtime,
       sql,
+      syncCoordinator,
     };
     registerIpcHandlers(deps);
     createWindow();

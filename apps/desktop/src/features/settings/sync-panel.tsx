@@ -1,150 +1,364 @@
-// Sync panel: Evolu owner sync status via useOwnerSyncStatus, the recovery
-// phrase (the app owner's mnemonic), and restore-from-phrase via app.add.
+// Sync panel: unified mDNS + Tailscale + custom relay sync UI, QR/code
+// pairing drawer, incoming pairing approvals, paired device allowlist, and
+// collapsible recovery phrase backup/restore.
 import { Mnemonic, mnemonicToOwnerSecret } from "@evolu/common";
 import type { OwnerSyncStatus } from "@evolu/common/local-first";
+import { QrCode as QrIcon } from "lucide-react";
 import { useState } from "react";
 
-import { useEvolu, useEvoluApp, useOwnerSyncStatus } from "../../evolu/store";
+import {
+  useEvolu,
+  useEvoluApp,
+  useOwnerSyncStatus,
+  useSyncSnapshot,
+} from "../../evolu/store";
+import { bookmarkBridge } from "../../lib/bridge";
+import type { SyncSnapshot } from "../../lib/bridge";
 import { Button } from "../../ui/button";
+import {
+  IncomingRequestsList,
+  NearbyDevicesList,
+  PairDrawer,
+  PairedDevicesList,
+  RecoverySection,
+  TransportCards,
+} from "./sync-panel-parts";
 
-interface StatusLine {
+interface StatusSummary {
   readonly label: string;
-  readonly tone: "ok" | "warn" | "bad";
+  readonly tone: "ok" | "warn" | "bad" | "idle";
 }
 
-const dotClassOf = (tone: StatusLine["tone"]): string => {
+const dotClassOf = (tone: StatusSummary["tone"]): string => {
   if (tone === "ok") {
     return "bg-[var(--color-fresh)]";
   }
-  return tone === "bad" ? "bg-[var(--color-danger)]" : "bg-[var(--color-warn)]";
+  if (tone === "bad") {
+    return "bg-[var(--color-danger)]";
+  }
+  if (tone === "idle") {
+    return "bg-[var(--color-dot)]";
+  }
+  return "bg-[var(--color-warn)]";
 };
 
-const statusLineOf = (status: OwnerSyncStatus): StatusLine => {
-  switch (status.type) {
-    case "Synced": {
-      return { label: "Synced", tone: "ok" };
-    }
-    case "Syncing":
-    case "NoRelays": {
-      return { label: "Syncing", tone: "warn" };
-    }
-    case "Disconnected": {
-      return {
-        label: "Reconnecting — changes wait on this device",
-        tone: "warn",
-      };
-    }
-    case "Error": {
-      return {
-        label: `Sync error: ${status.error.type}`,
-        tone: "bad",
-      };
-    }
-    default: {
-      return { label: "Syncing", tone: "warn" };
-    }
+const summarizeSyncStatus = (
+  status: OwnerSyncStatus,
+  snapshot: SyncSnapshot
+): StatusSummary => {
+  const connectedPeers = snapshot.pairedPeers.filter((peer) => peer.connected);
+  if (status.type === "Error") {
+    return { label: `Sync error: ${status.error.type}`, tone: "bad" };
   }
+  if (connectedPeers.length > 0) {
+    const viaParts: string[] = [];
+    if (connectedPeers.some((peer) => peer.activeTransport === "lan")) {
+      viaParts.push("Wi-Fi");
+    }
+    if (connectedPeers.some((peer) => peer.activeTransport === "tailscale")) {
+      viaParts.push("Tailscale");
+    }
+    const via = viaParts.length > 0 ? ` (${viaParts.join(" + ")})` : "";
+    const countLabel =
+      connectedPeers.length === 1
+        ? "1 device reachable"
+        : `${String(connectedPeers.length)} devices reachable`;
+    const prefix = status.type === "Syncing" ? "Syncing" : "Synced";
+    return {
+      label: `${prefix} · ${countLabel}${via}`,
+      tone: status.type === "Syncing" ? "warn" : "ok",
+    };
+  }
+  if (snapshot.activePairingSession !== null) {
+    return {
+      label: "Ready to pair · broadcasting on Wi-Fi & Tailscale",
+      tone: "ok",
+    };
+  }
+  if (snapshot.pairedPeers.length > 0 || snapshot.customRelays.length > 0) {
+    return status.type === "Synced"
+      ? { label: "Synced · local relay ready", tone: "ok" }
+      : { label: "Reconnecting to paired devices…", tone: "warn" };
+  }
+  return {
+    label: "This device only · pair a device or connect over Tailscale",
+    tone: "idle",
+  };
 };
 
 export const SyncPanel = () => {
   const evolu = useEvolu();
   const app = useEvoluApp();
   const status = useOwnerSyncStatus();
-  const line = statusLineOf(status);
-  const [phrase, setPhrase] = useState<string | null>(null);
-  const [draft, setDraft] = useState("");
-  const [restoreError, setRestoreError] = useState<string | null>(null);
-  const [restoreState, setRestoreState] = useState<
-    "idle" | "restoring" | "done"
-  >("idle");
+  const snapshot = useSyncSnapshot();
+  const summary = summarizeSyncStatus(status, snapshot);
 
-  const restore = async (): Promise<void> => {
-    setRestoreError(null);
-    const parsed = Mnemonic.fromUnknown(draft.trim());
-    if (!parsed.ok) {
-      setRestoreError("That is not a valid recovery phrase.");
+  const [drawer, setDrawer] = useState<"none" | "pair" | "join">("none");
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [joinInput, setJoinInput] = useState("");
+  const [joinBusy, setJoinBusy] = useState(false);
+  const [joinFeedback, setJoinFeedback] = useState<{
+    readonly text: string;
+    readonly tone: "ok" | "error";
+  } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const bridge = bookmarkBridge();
+
+  const flashCopy = (key: string, value: string): void => {
+    void navigator.clipboard.writeText(value);
+    setCopiedKey(key);
+    window.setTimeout(() => {
+      setCopiedKey((current) => (current === key ? null : current));
+    }, 1400);
+  };
+
+  const switchToLibrary = async (
+    ownerId: string,
+    ownerMnemonic: string
+  ): Promise<void> => {
+    if (ownerId === evolu.appOwner.id) {
       return;
     }
-    setRestoreState("restoring");
-    const secret = mnemonicToOwnerSecret(parsed.value);
-    const added = await app.add(secret);
-    if (added.ok) {
-      setRestoreState("done");
-      setDraft("");
-    } else {
-      setRestoreState("idle");
-      setRestoreError("Restore failed. Check the phrase and try again.");
+    const parsed = Mnemonic.fromUnknown(ownerMnemonic);
+    if (parsed.ok) {
+      await app.add(mnemonicToOwnerSecret(parsed.value));
+    }
+  };
+
+  const togglePairDrawer = async (): Promise<void> => {
+    if (drawer === "pair") {
+      setDrawer("none");
+      await bridge.syncCancelPairingSession();
+      return;
+    }
+    setDrawer("pair");
+    await bridge.syncStartPairingSession({
+      ownerId: evolu.appOwner.id,
+      ownerMnemonic: evolu.appOwner.mnemonic,
+    });
+  };
+
+  const handleJoinSubmit = async (): Promise<void> => {
+    const trimmed = joinInput.trim();
+    if (trimmed === "") {
+      return;
+    }
+    setJoinBusy(true);
+    setJoinFeedback(null);
+    try {
+      const res = await bridge.syncJoinLibrary(trimmed);
+      if (!res.ok) {
+        setJoinFeedback({ text: res.error, tone: "error" });
+        return;
+      }
+      setJoinInput("");
+      const outcome = res.value;
+      if (outcome.kind === "paired") {
+        await switchToLibrary(outcome.ownerId, outcome.ownerMnemonic);
+        setJoinFeedback({
+          text: `Paired with ${outcome.deviceName}. Syncing library…`,
+          tone: "ok",
+        });
+      } else if (outcome.kind === "pendingApproval") {
+        setJoinFeedback({
+          text: `Confirm code ${outcome.sasCode} on ${outcome.deviceName} to complete pairing.`,
+          tone: "ok",
+        });
+      } else {
+        setJoinFeedback({
+          text: `Added relay ${outcome.relay.url}`,
+          tone: "ok",
+        });
+      }
+    } finally {
+      setJoinBusy(false);
+    }
+  };
+
+  const handleAddTailscaleOrRelay = async (
+    url: string
+  ): Promise<{ readonly error: string | null }> => {
+    const res = await bridge.syncJoinLibrary(url);
+    if (!res.ok) {
+      return { error: res.error };
+    }
+    const outcome = res.value;
+    if (outcome.kind === "pendingApproval") {
+      setJoinFeedback({
+        text: `Confirm code ${outcome.sasCode} on ${outcome.deviceName} to complete pairing.`,
+        tone: "ok",
+      });
+    } else if (outcome.kind === "paired") {
+      await switchToLibrary(outcome.ownerId, outcome.ownerMnemonic);
+    }
+    return { error: null };
+  };
+
+  const handlePairNearby = async (peerId: string): Promise<void> => {
+    const res = await bridge.syncPairNearby(peerId);
+    if (!res.ok) {
+      setJoinFeedback({ text: res.error, tone: "error" });
+    }
+  };
+
+  const handleRefresh = async (): Promise<void> => {
+    setRefreshing(true);
+    try {
+      await bridge.syncRefresh();
+    } finally {
+      setRefreshing(false);
     }
   };
 
   return (
     <section className="flex flex-col gap-4">
-      <header className="flex flex-col gap-1">
-        <h2 className="text-ink text-[15px] font-semibold">Sync</h2>
-        <p className="text-ink-soft flex items-center gap-2 text-xs">
-          <span
-            className={`inline-block size-2 rounded-full ${dotClassOf(line.tone)}`}
-          />
-          {line.label}
-        </p>
-      </header>
-      <div className="flex flex-col gap-2">
-        {phrase === null ? (
-          <Button
-            className="w-fit"
-            onClick={() => {
-              setPhrase(evolu.appOwner.mnemonic);
-            }}
-            shape="pill"
-            size="sm"
-            variant="soft"
-          >
-            Show recovery phrase
-          </Button>
-        ) : (
-          <p className="bg-surface-muted rounded-xl px-3 py-2 font-mono text-xs">
-            {phrase}
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="text-ink text-[15px] font-semibold">Sync</h2>
+          <p className="text-ink-soft flex items-center gap-2 text-xs">
+            <span
+              className={`inline-block size-2 shrink-0 rounded-full ${dotClassOf(summary.tone)}`}
+            />
+            <span>{summary.label}</span>
           </p>
-        )}
-        <p className="text-ink-faint text-[11px]">
-          The phrase restores this library on another device or after a wipe.
-          Keep it private.
-        </p>
-      </div>
-      <div className="flex flex-col gap-2">
-        <p className="text-ink-soft text-xs font-medium">Restore from phrase</p>
-        <textarea
-          className="border-line bg-surface text-ink placeholder-ink-faint rounded-xl border px-3 py-2 text-xs outline-none"
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setRestoreError(null);
-          }}
-          placeholder="Paste a 12/15/18/21/24-word phrase"
-          rows={2}
-          value={draft}
-        />
-        {restoreError === null ? null : (
-          <p className="text-danger text-xs" role="alert">
-            {restoreError}
-          </p>
-        )}
-        <div className="flex items-center gap-2">
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            disabled={draft.trim() === "" || restoreState === "restoring"}
+            icon={<QrIcon className="size-3.5" />}
             onClick={() => {
-              void restore();
+              void togglePairDrawer();
             }}
             shape="pill"
             size="sm"
             variant="accent"
           >
-            {restoreState === "restoring" ? "Restoring…" : "Restore"}
+            {drawer === "pair" ? "Close pairing" : "Pair another device"}
           </Button>
-          {restoreState === "done" ? (
-            <span className="text-fresh text-xs">Restored.</span>
-          ) : null}
+          <Button
+            onClick={() => {
+              setJoinFeedback(null);
+              setDrawer((prev) => (prev === "join" ? "none" : "join"));
+            }}
+            shape="pill"
+            size="sm"
+            variant="soft"
+          >
+            Join existing library
+          </Button>
         </div>
-      </div>
+      </header>
+
+      <IncomingRequestsList
+        onApprove={(requestId) => {
+          void bridge.syncApprovePairingRequest({
+            ownerId: evolu.appOwner.id,
+            ownerMnemonic: evolu.appOwner.mnemonic,
+            requestId,
+          });
+        }}
+        onDecline={(requestId) => {
+          void bridge.syncDeclinePairingRequest(requestId);
+        }}
+        requests={snapshot.incomingRequests}
+      />
+
+      {drawer === "pair" && snapshot.activePairingSession !== null ? (
+        <PairDrawer
+          copied={copiedKey === "pairing-link"}
+          onCopyLink={(link) => {
+            flashCopy("pairing-link", link);
+          }}
+          session={snapshot.activePairingSession}
+        />
+      ) : null}
+
+      {drawer === "join" ? (
+        <div className="bg-surface-muted flex flex-col gap-2 rounded-xl p-4">
+          <p className="text-ink text-xs font-semibold">
+            Connect to an existing library
+          </p>
+          <div className="flex gap-2">
+            <input
+              className="border-line bg-surface text-ink placeholder-ink-faint focus:border-accent min-w-0 flex-1 rounded-lg border px-3 py-1.5 font-mono text-xs outline-none"
+              onChange={(event) => {
+                setJoinInput(event.target.value);
+                setJoinFeedback(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  void handleJoinSubmit();
+                }
+              }}
+              placeholder="Paste pairing link, 8-digit code, or Tailscale wss://… URL"
+              type="text"
+              value={joinInput}
+            />
+            <Button
+              disabled={joinInput.trim() === "" || joinBusy}
+              onClick={() => {
+                void handleJoinSubmit();
+              }}
+              shape="pill"
+              size="sm"
+              variant="accent"
+            >
+              {joinBusy ? "Connecting…" : "Connect"}
+            </Button>
+          </div>
+          {joinFeedback === null ? null : (
+            <p
+              className={
+                joinFeedback.tone === "error"
+                  ? "text-danger text-xs"
+                  : "text-fresh text-xs"
+              }
+              role="status"
+            >
+              {joinFeedback.text}
+            </p>
+          )}
+          <p className="text-ink-faint text-[11px]">
+            If the other computer is on your Wi-Fi, it will also appear
+            automatically under <strong>Nearby on Wi-Fi</strong> below.
+          </p>
+        </div>
+      ) : null}
+
+      <PairedDevicesList
+        onRemove={(peerId) => {
+          void bridge.syncRemovePairedPeer(peerId);
+        }}
+        peers={snapshot.pairedPeers}
+      />
+
+      <NearbyDevicesList
+        mdnsEnabled={snapshot.mdnsEnabled}
+        onPair={(peerId) => {
+          void handlePairNearby(peerId);
+        }}
+        peers={snapshot.nearbyPeers}
+      />
+
+      <TransportCards
+        copiedKey={copiedKey}
+        onAddPeerOrRelay={handleAddTailscaleOrRelay}
+        onCopyTsAddress={(address) => {
+          flashCopy("ts-addr", address);
+        }}
+        onRefresh={() => {
+          void handleRefresh();
+        }}
+        refreshing={refreshing}
+        snapshot={snapshot}
+      />
+
+      <RecoverySection
+        copiedMnemonic={copiedKey === "mnemonic"}
+        onCopyMnemonic={(mnemonic) => {
+          flashCopy("mnemonic", mnemonic);
+        }}
+      />
     </section>
   );
 };

@@ -8,15 +8,37 @@ import type {
   SensorBatchAckMessage,
   SensorBatchMessage,
 } from "@bookmark/extension-protocol";
+import type {
+  ActivePairingSessionView,
+  InitiateNearbyPairingResult,
+  JoinLibraryResult,
+  PairingCompletedEvent,
+  SyncSnapshot,
+} from "@bookmark/server-core/sync-coordinator";
+import type { CustomRelayRecord } from "@bookmark/server-core/sync-identity";
 
 export type {
   SensorBatchAckMessage,
   SensorBatchMessage,
 } from "@bookmark/extension-protocol";
+export type {
+  ActivePairingSessionView,
+  IncomingPairingRequestView,
+  InitiateNearbyPairingResult,
+  JoinLibraryResult,
+  NearbyPeerView,
+  PairedPeerView,
+  PairingCompletedEvent,
+  PeerTransportKind,
+  SyncSnapshot,
+} from "@bookmark/server-core/sync-coordinator";
+export type { CustomRelayRecord } from "@bookmark/server-core/sync-identity";
+export type { TailscaleInfo } from "@bookmark/server-core/tailscale";
 
 export interface BridgeConfig {
   deviceName: string;
   extensionPort: number;
+  localRelayPort: number;
   relayEnabled: boolean;
   relayPort: number;
 }
@@ -46,6 +68,10 @@ export interface ResolveFaviconRequest {
   readonly pageUrl?: string | null;
 }
 
+export type BridgeActionResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly error: string; readonly ok: false };
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkBridge {
@@ -58,12 +84,68 @@ export interface BookmarkBridge {
     handler: (status: ExtensionStatus) => void
   ) => Unsubscribe;
   onSensorBatch: (handler: (batch: SensorBatchMessage) => void) => Unsubscribe;
+  onSyncPairingCompleted: (
+    handler: (event: PairingCompletedEvent) => void
+  ) => Unsubscribe;
+  onSyncState: (handler: (snapshot: SyncSnapshot) => void) => Unsubscribe;
   registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   resolveFavicon: (input: ResolveFaviconRequest) => Promise<string | null>;
   sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
   setThemeSource: (theme: "dark" | "light" | "system") => Promise<void>;
+  syncAddCustomRelay: (
+    url: string
+  ) => Promise<BridgeActionResult<CustomRelayRecord>>;
+  syncApprovePairingRequest: (input: {
+    readonly ownerId: string;
+    readonly ownerMnemonic: string;
+    readonly requestId: string;
+  }) => Promise<boolean>;
+  syncCancelPairingSession: () => Promise<void>;
+  syncDeclinePairingRequest: (requestId: string) => Promise<void>;
+  syncGetState: () => Promise<SyncSnapshot>;
+  syncJoinLibrary: (
+    input: string
+  ) => Promise<BridgeActionResult<JoinLibraryResult>>;
+  syncPairNearby: (
+    peerId: string
+  ) => Promise<BridgeActionResult<InitiateNearbyPairingResult>>;
+  syncRefresh: () => Promise<SyncSnapshot>;
+  syncRemoveCustomRelay: (id: string) => Promise<void>;
+  syncRemovePairedPeer: (peerId: string) => Promise<void>;
+  syncSetMdnsEnabled: (enabled: boolean) => Promise<void>;
+  syncSetTailscaleEnabled: (enabled: boolean) => Promise<void>;
+  syncStartPairingSession: (input: {
+    readonly ownerId: string;
+    readonly ownerMnemonic: string;
+  }) => Promise<ActivePairingSessionView>;
 }
+
+export const EMPTY_SYNC_SNAPSHOT: SyncSnapshot = {
+  activePairingSession: null,
+  bridgePort: 0,
+  customRelays: [],
+  desiredRelayUrls: [],
+  deviceName: "browser-dev",
+  fingerprint: "",
+  incomingRequests: [],
+  localRelayUrl: "",
+  mdnsActive: false,
+  mdnsEnabled: true,
+  mdnsError: null,
+  nearbyPeers: [],
+  pairedPeers: [],
+  peerId: "browser-dev",
+  relayPort: RELAY_PORT,
+  tailscale: {
+    dnsName: null,
+    installed: false,
+    peers: [],
+    running: false,
+    tailscaleIp: null,
+  },
+  tailscaleEnabled: true,
+};
 
 // oxlint-disable-next-line no-empty-function -- intentional no-op unsubscribe (dev stub)
 const noop: Unsubscribe = () => {};
@@ -75,6 +157,7 @@ const devStub: BookmarkBridge = {
     Promise.resolve({
       deviceName: "browser-dev",
       extensionPort: EXTENSION_WS_PORT,
+      localRelayPort: 0,
       relayEnabled: false,
       relayPort: RELAY_PORT,
     }),
@@ -82,11 +165,34 @@ const devStub: BookmarkBridge = {
   markIngestReady: () => Promise.resolve(),
   onExtensionStatus: () => noop,
   onSensorBatch: () => noop,
+  onSyncPairingCompleted: () => noop,
+  onSyncState: () => noop,
   registerEvoluOwnerId: () => Promise.resolve(),
   resolveCover: () => Promise.resolve(null),
   resolveFavicon: () => Promise.resolve(null),
   sendSensorBatchAck: () => Promise.resolve(),
   setThemeSource: () => Promise.resolve(),
+  syncAddCustomRelay: () =>
+    Promise.resolve({ error: "Available in desktop app only.", ok: false }),
+  syncApprovePairingRequest: () => Promise.resolve(false),
+  syncCancelPairingSession: () => Promise.resolve(),
+  syncDeclinePairingRequest: () => Promise.resolve(),
+  syncGetState: () => Promise.resolve(EMPTY_SYNC_SNAPSHOT),
+  syncJoinLibrary: () =>
+    Promise.resolve({ error: "Available in desktop app only.", ok: false }),
+  syncPairNearby: () =>
+    Promise.resolve({ error: "Available in desktop app only.", ok: false }),
+  syncRefresh: () => Promise.resolve(EMPTY_SYNC_SNAPSHOT),
+  syncRemoveCustomRelay: () => Promise.resolve(),
+  syncRemovePairedPeer: () => Promise.resolve(),
+  syncSetMdnsEnabled: () => Promise.resolve(),
+  syncSetTailscaleEnabled: () => Promise.resolve(),
+  syncStartPairingSession: () =>
+    Promise.resolve({
+      code: "0000 · 0000",
+      expiresAt: new Date().toISOString(),
+      pairingLink: "",
+    }),
 };
 
 const BRIDGE_METHODS = [
@@ -97,11 +203,26 @@ const BRIDGE_METHODS = [
   "markIngestReady",
   "onExtensionStatus",
   "onSensorBatch",
+  "onSyncPairingCompleted",
+  "onSyncState",
   "registerEvoluOwnerId",
   "resolveCover",
   "resolveFavicon",
   "sendSensorBatchAck",
   "setThemeSource",
+  "syncAddCustomRelay",
+  "syncApprovePairingRequest",
+  "syncCancelPairingSession",
+  "syncDeclinePairingRequest",
+  "syncGetState",
+  "syncJoinLibrary",
+  "syncPairNearby",
+  "syncRefresh",
+  "syncRemoveCustomRelay",
+  "syncRemovePairedPeer",
+  "syncSetMdnsEnabled",
+  "syncSetTailscaleEnabled",
+  "syncStartPairingSession",
 ] as const;
 
 const isBookmarkBridge = (value: unknown): value is BookmarkBridge => {

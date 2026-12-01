@@ -13,7 +13,7 @@ import { MotionConfig } from "motion/react";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { collectionsAllIncludingTrashed } from "./evolu/queries";
-import { useEvolu, useQuery } from "./evolu/store";
+import { useEvolu, useQuery, useSyncSnapshot } from "./evolu/store";
 import { buildConfirmSpec } from "./features/app/confirm-specs";
 import type { ConfirmSpec } from "./features/app/confirm-specs";
 import { emptyStateOf } from "./features/app/empty-state-of";
@@ -46,6 +46,7 @@ import { toneColorOf } from "./features/sidebar/collection-palette";
 import type { LibraryView } from "./features/sidebar/library-section";
 import { Sidebar } from "./features/sidebar/sidebar";
 import { useTheme } from "./features/theme/use-theme";
+import { bookmarkBridge } from "./lib/bridge";
 import { liteOfBookmark, liteOfCollection, sourceViewOf } from "./lib/library";
 import { prefsOf, writePrefs } from "./lib/ui-prefs";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -106,6 +107,7 @@ export default function App() {
   );
   useTheme();
   const { deviceName, extensionStatus } = useIngestBridge(evolu);
+  const syncSnapshot = useSyncSnapshot();
   const connectedClientIds = useMemo(
     () =>
       new Set(extensionStatus.clients.map((client) => client.browserClientId)),
@@ -233,6 +235,13 @@ export default function App() {
   } = actions;
 
   const { dismissToast, showToast, toast } = useToast();
+
+  useEffect(() => {
+    const bridge = bookmarkBridge();
+    return bridge.onSyncPairingCompleted((event) => {
+      showToast({ message: `Synced with ${event.deviceName}` });
+    });
+  }, [showToast]);
 
   const {
     archivedBookmarkIds,
@@ -508,6 +517,51 @@ export default function App() {
           />
           <main className="bg-canvas flex min-w-0 flex-1 flex-col pt-2 pr-2 pb-2">
             <div className="border-line bg-surface shadow-card flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border">
+              {mainView === "bookmarks" &&
+              syncSnapshot.incomingRequests.length > 0 ? (
+                <div className="border-line bg-accent-soft/60 app-no-drag flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs">
+                  {syncSnapshot.incomingRequests.slice(0, 1).map((req) => (
+                    <div
+                      className="flex w-full flex-wrap items-center justify-between gap-2"
+                      key={req.requestId}
+                    >
+                      <span className="text-ink">
+                        <strong>{req.deviceName}</strong> wants to sync with
+                        this library — confirm code{" "}
+                        <span className="font-mono font-semibold tracking-wider">
+                          {req.sasCode}
+                        </span>
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          className="bg-accent text-on-accent rounded-full px-3 py-1 text-[11px] font-medium"
+                          onClick={() => {
+                            void bookmarkBridge().syncApprovePairingRequest({
+                              ownerId: evolu.appOwner.id,
+                              ownerMnemonic: evolu.appOwner.mnemonic,
+                              requestId: req.requestId,
+                            });
+                          }}
+                          type="button"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          className="border-line bg-surface text-ink rounded-full border px-3 py-1 text-[11px] font-medium"
+                          onClick={() => {
+                            void bookmarkBridge().syncDeclinePairingRequest(
+                              req.requestId
+                            );
+                          }}
+                          type="button"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               {mainView === "bookmarks" ? (
                 <BookmarksView
                   activeTagName={activeTag?.name ?? null}

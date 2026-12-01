@@ -17,6 +17,7 @@ export interface ConfigPaths {
   readonly capturesDir: string;
   readonly logsDir: string;
   readonly pairedClientsPath: string;
+  readonly syncStatePath: string;
   readonly userDataDir: string;
 }
 
@@ -66,6 +67,7 @@ export const makeConfigLayer = (args: ConfigLayerArgs): Layer.Layer<Config> =>
         capturesDir,
         logsDir,
         pairedClientsPath: path.join(args.userDataDir, "paired-clients.json"),
+        syncStatePath: path.join(args.userDataDir, "sync-state.json"),
         userDataDir: args.userDataDir,
       };
       const ports: ConfigPorts = {

@@ -1,12 +1,20 @@
 // Preload: exposes the typed `window.bookmark` API. Wire payload types come
-// from @bookmark/extension-protocol via type-only imports (erased at compile,
-// so the bundle stays runtime-dependency-free).
+// from @bookmark/extension-protocol and @bookmark/server-core via type-only
+// imports (erased at compile, so the bundle stays runtime-dependency-free).
 import type {
   Browser,
   PageMetadata,
   SensorBatchAckMessage,
   SensorBatchMessage,
 } from "@bookmark/extension-protocol";
+import type {
+  ActivePairingSessionView,
+  InitiateNearbyPairingResult,
+  JoinLibraryResult,
+  PairingCompletedEvent,
+  SyncSnapshot,
+} from "@bookmark/server-core/sync-coordinator";
+import type { CustomRelayRecord } from "@bookmark/server-core/sync-identity";
 import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 
@@ -26,6 +34,7 @@ export interface ExtensionStatus {
 export interface BookmarkConfigInfo {
   readonly deviceName: string;
   readonly extensionPort: number;
+  readonly localRelayPort: number;
   readonly relayEnabled: boolean;
   readonly relayPort: number;
 }
@@ -45,6 +54,10 @@ export interface ResolveFaviconRequest {
   readonly pageUrl?: string | null;
 }
 
+export type IpcActionResult<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly error: string; readonly ok: false };
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkPreload {
@@ -59,6 +72,12 @@ export interface BookmarkPreload {
   readonly onSensorBatch: (
     handler: (batch: SensorBatchMessage) => void
   ) => Unsubscribe;
+  readonly onSyncPairingCompleted: (
+    handler: (event: PairingCompletedEvent) => void
+  ) => Unsubscribe;
+  readonly onSyncState: (
+    handler: (snapshot: SyncSnapshot) => void
+  ) => Unsubscribe;
   readonly registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   readonly resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   readonly resolveFavicon: (
@@ -68,6 +87,32 @@ export interface BookmarkPreload {
   readonly setThemeSource: (
     theme: "dark" | "light" | "system"
   ) => Promise<void>;
+  readonly syncAddCustomRelay: (
+    url: string
+  ) => Promise<IpcActionResult<CustomRelayRecord>>;
+  readonly syncApprovePairingRequest: (input: {
+    readonly ownerId: string;
+    readonly ownerMnemonic: string;
+    readonly requestId: string;
+  }) => Promise<boolean>;
+  readonly syncCancelPairingSession: () => Promise<void>;
+  readonly syncDeclinePairingRequest: (requestId: string) => Promise<void>;
+  readonly syncGetState: () => Promise<SyncSnapshot>;
+  readonly syncJoinLibrary: (
+    input: string
+  ) => Promise<IpcActionResult<JoinLibraryResult>>;
+  readonly syncPairNearby: (
+    peerId: string
+  ) => Promise<IpcActionResult<InitiateNearbyPairingResult>>;
+  readonly syncRefresh: () => Promise<SyncSnapshot>;
+  readonly syncRemoveCustomRelay: (id: string) => Promise<void>;
+  readonly syncRemovePairedPeer: (peerId: string) => Promise<void>;
+  readonly syncSetMdnsEnabled: (enabled: boolean) => Promise<void>;
+  readonly syncSetTailscaleEnabled: (enabled: boolean) => Promise<void>;
+  readonly syncStartPairingSession: (input: {
+    readonly ownerId: string;
+    readonly ownerMnemonic: string;
+  }) => Promise<ActivePairingSessionView>;
 }
 
 const subscribe = <T>(
@@ -104,6 +149,9 @@ const api: BookmarkPreload = {
   onExtensionStatus: (handler) =>
     subscribe(IPC_CHANNELS.extensionStatus, handler),
   onSensorBatch: (handler) => subscribe(IPC_CHANNELS.sensorBatch, handler),
+  onSyncPairingCompleted: (handler) =>
+    subscribe(IPC_CHANNELS.syncPairingCompleted, handler),
+  onSyncState: (handler) => subscribe(IPC_CHANNELS.syncState, handler),
   registerEvoluOwnerId: (ownerId) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.registerEvoluOwnerId,
@@ -122,6 +170,56 @@ const api: BookmarkPreload = {
     ipcRenderer.invoke(IPC_CHANNELS.sendSensorBatchAck, ack) as Promise<void>,
   setThemeSource: (theme) =>
     ipcRenderer.invoke(IPC_CHANNELS.setThemeSource, theme) as Promise<void>,
+  syncAddCustomRelay: (url) =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncAddCustomRelay, url) as Promise<
+      IpcActionResult<CustomRelayRecord>
+    >,
+  syncApprovePairingRequest: (input) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.syncApprovePairingRequest,
+      input
+    ) as Promise<boolean>,
+  syncCancelPairingSession: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncCancelPairingSession) as Promise<void>,
+  syncDeclinePairingRequest: (requestId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.syncDeclinePairingRequest,
+      requestId
+    ) as Promise<void>,
+  syncGetState: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncGetState) as Promise<SyncSnapshot>,
+  syncJoinLibrary: (input) =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncJoinLibrary, input) as Promise<
+      IpcActionResult<JoinLibraryResult>
+    >,
+  syncPairNearby: (peerId) =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncPairNearby, peerId) as Promise<
+      IpcActionResult<InitiateNearbyPairingResult>
+    >,
+  syncRefresh: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncRefresh) as Promise<SyncSnapshot>,
+  syncRemoveCustomRelay: (id) =>
+    ipcRenderer.invoke(IPC_CHANNELS.syncRemoveCustomRelay, id) as Promise<void>,
+  syncRemovePairedPeer: (peerId) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.syncRemovePairedPeer,
+      peerId
+    ) as Promise<void>,
+  syncSetMdnsEnabled: (enabled) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.syncSetMdnsEnabled,
+      enabled
+    ) as Promise<void>,
+  syncSetTailscaleEnabled: (enabled) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.syncSetTailscaleEnabled,
+      enabled
+    ) as Promise<void>,
+  syncStartPairingSession: (input) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.syncStartPairingSession,
+      input
+    ) as Promise<ActivePairingSessionView>,
 };
 
 contextBridge.exposeInMainWorld("bookmark", api);

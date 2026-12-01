@@ -9,6 +9,10 @@
   "files": ["dist-electron", "dist"],
   "mac": {
     "artifactName": "${productName}_${version}.${ext}",
+    "extendInfo": {
+      "NSBonjourServices": ["_bookmark._tcp"],
+      "NSLocalNetworkUsageDescription": "Bookmark uses local network discovery to find and sync with your other devices on the same Wi-Fi."
+    },
     "target": ["dmg", "zip"]
   },
   "win": {

@@ -1,27 +1,33 @@
-// Embedded Evolu relay for the Electron main process: createRelay from
-// @evolu/nodejs serves ws://<all-interfaces>:<port>/ (tailnet-reachable) and
-// stores only end-to-end-encrypted blobs in <userData>/evolu-relay.db. It
-// boots unconditionally with the app and admits exactly the owners the
-// renderer registers over IPC; before any registration every WS upgrade is
-// rejected, so foreign owners cannot squat the relay.
+// Loopback-only embedded Evolu relay for the Electron main process: binds
+// strictly to 127.0.0.1 on an ephemeral (or test-specified) port and stores
+// only end-to-end-encrypted blobs in <userData>/evolu-relay.db. Remote peers
+// never connect directly here; they connect through SyncCoordinator's
+// TLS + per-peer-token gateway on :49872 which proxies authorized sockets.
 //
 // All Evolu imports stay dynamic: installEvoluNodePolyfills() must run before
 // any Evolu module loads, because Electron main's node 24.19 lacks
 // Map.prototype.getOrInsertComputed (scripts/evolu-spike REPORT gotcha 1).
-import { mkdirSync } from "node:fs";
+import { once } from "node:events";
+import { existsSync, mkdirSync } from "node:fs";
+import http from "node:http";
 import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
+import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 
-import { RELAY_PORT } from "@bookmark/extension-protocol";
 import { installEvoluNodePolyfills } from "@bookmark/schema/polyfill";
 import type {
   CreateSqliteDriver,
   NativeSqlite,
+  Run,
   SqliteDriver,
 } from "@evolu/common";
 import { ok } from "@evolu/common";
-import { Context, Effect, Fiber, Layer } from "effect";
+import type { RelayStorageDep } from "@evolu/common/local-first";
+import { Context, Duration, Effect, Fiber, Layer } from "effect";
+import { WebSocket, WebSocketServer } from "ws";
 
 import { Config } from "./config.ts";
 import { Logger } from "./logger.ts";
@@ -38,6 +44,12 @@ export const RELAY_START_ATTEMPTS = 5;
  */
 const OWNER_ID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/u;
 
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const MAX_UNSENT_BROADCAST_BYTES = 16 * 1024 * 1024;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_UNAUTHORIZED = 401;
+const HTTP_UPGRADE_REQUIRED = 426;
+
 /**
  * What the start fiber leaves behind. Typed structurally so this module never
  * statically imports Evolu.
@@ -53,6 +65,7 @@ export interface RelayResources {
 }
 
 export interface EvoluRelayService {
+  readonly hasOwner: (ownerId: string) => boolean;
   readonly isRunning: () => boolean;
   readonly port: number;
   /**
@@ -129,10 +142,22 @@ const tolerateDriver = (driver: SqliteDriver): SqliteDriver => ({
   },
 });
 
+const respondAndDestroy = (
+  socket: Duplex,
+  statusCode: number,
+  reason: string
+): void => {
+  if (socket.destroyed) {
+    return;
+  }
+  socket.write(`HTTP/1.1 ${String(statusCode)} ${reason}\r\n\r\n`);
+  socket.destroy();
+};
+
 /**
- * Creates the relay resources (polyfill -> dynamic Evolu imports -> pinned
- * sqlite driver -> createRun -> createRelay). Throws on failure so the
- * supervised loop can retry.
+ * Creates the loopback-only Evolu relay resources (polyfill -> dynamic Evolu
+ * imports -> pinned sqlite driver -> createRun -> loopback HTTP/WS server).
+ * Throws on failure so the supervised loop can retry.
  */
 const createRelayResources = async (
   args: StartArgs
@@ -140,15 +165,35 @@ const createRelayResources = async (
   installEvoluNodePolyfills();
 
   const require = createRequire(import.meta.url);
-  const [{ createRelay, createRelayDeps }, evolu, nodejsDistDir] =
+  const [{ createRelayDeps }, evolu, localFirst, nodejsDistDir] =
     await Promise.all([
       import("@evolu/nodejs"),
       import("@evolu/common"),
+      import("@evolu/common/local-first"),
       path.dirname(require.resolve("@evolu/nodejs")),
     ]);
 
-  const { createNativeSqliteDriver, createRun, emptyPrototype, Name, Port } =
-    evolu;
+  const {
+    Name,
+    Uint8Array: EvoluUint8Array,
+    createNativeSqliteDriver,
+    createRelation,
+    createRun,
+    createSqlite,
+    emptyPrototype,
+    sql,
+    trySync,
+    yieldNow,
+  } = evolu;
+
+  const {
+    applyProtocolMessageAsRelay,
+    createBaseSqliteStorageTables,
+    createRelaySqliteStorage,
+    createRelayStorageTables,
+    defaultProtocolMessageMaxSize,
+    parseOwnerIdFromOwnerWebSocketTransportUrl,
+  } = localFirst;
 
   // @evolu/nodejs ships loadNativeSqlite without a subpath export; deep-import
   // the dist file next to the resolved entry point (spike pinned-sqlite.ts).
@@ -173,15 +218,221 @@ const createRelayResources = async (
 
   const run = createRun({ ...createRelayDeps(), createSqliteDriver });
   try {
-    const relay = await run.ok(
-      createRelay({
-        isOwnerAllowed: (ownerId, { signal }) =>
-          !signal.aborted && args.allowedOwners.has(ownerId),
-        isOwnerWithinQuota: () => true,
-        name: Name.orThrow(RELAY_DB_NAME),
-        port: Port.orThrow(args.port),
-      })
-    );
+    const dbPath = path.resolve(args.dbDir, `${RELAY_DB_NAME}.db`);
+    const dbFileExists = existsSync(dbPath);
+    const sqlite = await run.ok(createSqlite(Name.orThrow(RELAY_DB_NAME)));
+    const storageDeps = { ...run.deps, sqlite };
+    if (!dbFileExists) {
+      createBaseSqliteStorageTables(storageDeps);
+      createRelayStorageTables(storageDeps);
+    }
+
+    const storage = createRelaySqliteStorage(storageDeps)({
+      isOwnerWithinQuota: () => true,
+    });
+    const relayRun = run.create({ storage });
+    const ownerSocketRelation = createRelation<string, WebSocket>();
+    const activeSockets = new WeakSet<WebSocket>();
+    const unsentBroadcastBytes = new WeakMap<WebSocket, number>();
+    let isDisposing = false;
+
+    const server = http.createServer((request, response) => {
+      const reqPath = request.url?.split("?")[0];
+      if (
+        reqPath === "/health" &&
+        (request.method === "GET" || request.method === "HEAD")
+      ) {
+        const check = trySync(() =>
+          sqlite.exec(sql`select count(*) from sqlite_schema;`)
+        );
+        response.writeHead(check.ok ? 200 : 503, {
+          "content-type": "application/json",
+        });
+        response.end(JSON.stringify({ status: check.ok ? "ok" : "error" }));
+        return;
+      }
+      response.writeHead(HTTP_UPGRADE_REQUIRED, {
+        connection: "Upgrade",
+        upgrade: "websocket",
+      });
+      response.end();
+    });
+
+    const wss = new WebSocketServer({
+      maxPayload: defaultProtocolMessageMaxSize,
+      noServer: true,
+    });
+
+    const pingTimer = setInterval(() => {
+      for (const client of wss.clients) {
+        if (client.readyState !== WebSocket.OPEN) {
+          continue;
+        }
+        if (client.bufferedAmount > 0 || client.isPaused) {
+          continue;
+        }
+        if (!activeSockets.has(client)) {
+          client.terminate();
+          continue;
+        }
+        activeSockets.delete(client);
+        client.ping();
+        client.send("");
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+
+    server.on("upgrade", (request, socket, head) => {
+      if (isDisposing) {
+        socket.destroy();
+        return;
+      }
+      const ownerId =
+        request.url === undefined
+          ? null
+          : parseOwnerIdFromOwnerWebSocketTransportUrl(request.url);
+      if (ownerId === null) {
+        respondAndDestroy(socket, HTTP_BAD_REQUEST, "Bad Request");
+        return;
+      }
+      if (!args.allowedOwners.has(ownerId)) {
+        respondAndDestroy(socket, HTTP_UNAUTHORIZED, "Unauthorized");
+        return;
+      }
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit("connection", ws, request);
+      });
+    });
+
+    wss.on("connection", (ws, request) => {
+      ws.send("");
+      activeSockets.add(ws);
+      request.socket.on("data", () => {
+        activeSockets.add(ws);
+      });
+
+      const options = {
+        broadcast: (ownerId: string, message: Uint8Array) => {
+          for (const socket of ownerSocketRelation.iterateB(ownerId)) {
+            if (socket === ws || socket.readyState !== WebSocket.OPEN) {
+              continue;
+            }
+            const unsent =
+              (unsentBroadcastBytes.get(socket) ?? 0) + message.byteLength;
+            if (unsent > MAX_UNSENT_BROADCAST_BYTES) {
+              socket.terminate();
+              continue;
+            }
+            unsentBroadcastBytes.set(socket, unsent);
+            socket.send(message, { binary: true }, () => {
+              unsentBroadcastBytes.set(
+                socket,
+                Math.max(
+                  0,
+                  (unsentBroadcastBytes.get(socket) ?? 0) - message.byteLength
+                )
+              );
+            });
+          }
+        },
+        subscribe: (ownerId: string) => {
+          ownerSocketRelation.add(ownerId, ws);
+        },
+        unsubscribe: (ownerId: string) => {
+          ownerSocketRelation.remove(ownerId, ws);
+        },
+      };
+
+      const requests: Uint8Array[] = [];
+      const serveRequests = async (taskRun: Run<RelayStorageDep>) => {
+        try {
+          while (requests.length > 0) {
+            // oxlint-disable-next-line no-await-in-loop -- sequential per-socket queue
+            await taskRun.ok(yieldNow);
+            const nextRequest = requests.shift();
+            if (nextRequest === undefined) {
+              break;
+            }
+            // oxlint-disable-next-line no-await-in-loop -- sequential per-socket queue
+            const response = await taskRun.abortable(
+              applyProtocolMessageAsRelay(nextRequest, options)
+            );
+            if (!response.ok) {
+              if (response.error.type === "AbortError") {
+                break;
+              }
+              continue;
+            }
+            // oxlint-disable-next-line no-await-in-loop -- backpressure per Evolu relay contract
+            await taskRun.ok(async () => {
+              const sendBinary = promisify(
+                (
+                  data: Uint8Array,
+                  sendOpts: { readonly binary: boolean },
+                  done: (err?: Error) => void
+                ) => {
+                  ws.send(data, sendOpts, done);
+                }
+              );
+              await sendBinary(response.value.message, { binary: true });
+              return ok();
+            });
+          }
+        } finally {
+          ws.resume();
+        }
+        return ok();
+      };
+
+      ws.on("message", (message) => {
+        if (isDisposing || !EvoluUint8Array.is(message)) {
+          return;
+        }
+        requests.push(message);
+        if (ws.isPaused) {
+          return;
+        }
+        ws.pause();
+        void relayRun.abortable(serveRequests);
+      });
+
+      ws.on("close", () => {
+        ownerSocketRelation.removeByB(ws);
+        requests.length = 0;
+      });
+
+      // oxlint-disable-next-line no-empty-function -- swallow malformed ws frame errors
+      ws.on("error", () => {});
+    });
+
+    server.listen(args.port, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address() as AddressInfo | null;
+    if (address === null) {
+      throw new Error("Expected TCP address for loopback Evolu relay");
+    }
+
+    const relay = {
+      port: address.port,
+      [Symbol.asyncDispose]: async () => {
+        isDisposing = true;
+        clearInterval(pingTimer);
+        for (const client of wss.clients) {
+          if (client.readyState === WebSocket.OPEN) {
+            client.close(1000, "Evolu Relay shutting down");
+          }
+        }
+        await promisify((done: () => void) => {
+          wss.close(done);
+        })();
+        server.closeAllConnections();
+        await promisify((done: () => void) => {
+          server.close(done);
+        })();
+        await relayRun[Symbol.asyncDispose]();
+        await sqlite[Symbol.asyncDispose]();
+      },
+    };
+
     return { relay, run };
   } catch (error) {
     run[Symbol.dispose]();
@@ -190,7 +441,7 @@ const createRelayResources = async (
 };
 
 export interface EvoluRelayLayerArgs {
-  /** Override only for tests; defaults to config.ports.relay (RELAY_PORT). */
+  /** Override only for tests; defaults to 0 (ephemeral loopback port). */
   readonly port?: number;
 }
 
@@ -202,7 +453,7 @@ export const makeEvoluRelayLive = (
     Effect.gen(function* EvoluRelayLive() {
       const config = yield* Config;
       const logger = yield* Logger;
-      const port = args.port ?? config.ports.relay ?? RELAY_PORT;
+      const port = args.port ?? 0;
       const dbDir = config.paths.userDataDir;
       mkdirSync(dbDir, { recursive: true });
 
@@ -219,7 +470,7 @@ export const makeEvoluRelayLive = (
         resources = created;
         running = true;
         logger.info(
-          `evolu relay listening on port ${created.relay.port} (db: ${path.join(dbDir, `${RELAY_DB_NAME}.db`)})`
+          `evolu loopback relay listening on 127.0.0.1:${String(created.relay.port)} (db: ${path.join(dbDir, `${RELAY_DB_NAME}.db`)})`
         );
         yield* Effect.never;
       });
@@ -232,9 +483,9 @@ export const makeEvoluRelayLive = (
                 const message =
                   defect instanceof Error ? defect.message : String(defect);
                 logger.warn(
-                  `evolu relay start attempt ${attempt}/${RELAY_START_ATTEMPTS} failed: ${message}`
+                  `evolu relay start attempt ${String(attempt)}/${String(RELAY_START_ATTEMPTS)} failed: ${message}`
                 );
-                yield* Effect.sleep(`${2 ** (attempt - 1)} seconds`);
+                yield* Effect.sleep(Duration.seconds(2 ** (attempt - 1)));
               })
             )
           );
@@ -260,6 +511,7 @@ export const makeEvoluRelayLive = (
       );
 
       return EvoluRelay.of({
+        hasOwner: (ownerId) => allowedOwners.has(ownerId),
         isRunning: () => running,
         get port(): number {
           return resources?.relay.port ?? port;

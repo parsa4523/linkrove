@@ -1,5 +1,5 @@
 // Core renderer-facing IPC handlers (config, ingest readiness, sensor acks,
-// metadata, theme). Channel names come from IPC_CHANNELS only.
+// metadata, theme, peer sync). Channel names come from IPC_CHANNELS only.
 import { SensorBatchAck } from "@bookmark/extension-protocol";
 import type { PageMetadata } from "@bookmark/extension-protocol";
 import type { Config } from "@bookmark/server-core/config";
@@ -7,6 +7,7 @@ import type { EvoluRelay } from "@bookmark/server-core/evolu-relay";
 import type { ExtensionGateway } from "@bookmark/server-core/extension-gateway";
 import type { AppServices } from "@bookmark/server-core/layers";
 import type { SqlClient } from "@bookmark/server-core/sql";
+import type { SyncCoordinator } from "@bookmark/server-core/sync-coordinator";
 import { Effect, Schema } from "effect";
 import type { ManagedRuntime } from "effect";
 import { ipcMain, nativeTheme } from "electron";
@@ -24,10 +25,32 @@ interface IpcCoreDeps {
   readonly gateway: ExtensionGateway["Service"];
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
   readonly sql: SqlClient["Service"];
+  readonly syncCoordinator: SyncCoordinator["Service"];
 }
 
+const StartPairingSchema = Schema.Struct({
+  ownerId: Schema.String,
+  ownerMnemonic: Schema.String,
+});
+
+const ApproveRequestSchema = Schema.Struct({
+  ownerId: Schema.String,
+  ownerMnemonic: Schema.String,
+  requestId: Schema.String,
+});
+
+const errorText = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
 export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
-  const { capturePipeline, config, evoluRelay, gateway, runtime } = deps;
+  const {
+    capturePipeline,
+    config,
+    evoluRelay,
+    gateway,
+    runtime,
+    syncCoordinator,
+  } = deps;
   const {
     faviconResolver,
     manager,
@@ -44,6 +67,7 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
   ipcMain.handle(CHANNELS.getConfig, () => ({
     deviceName: config.deviceName,
     extensionPort: config.ports.extension,
+    localRelayPort: evoluRelay.port,
     relayEnabled: true,
     relayPort: config.ports.relay,
   }));
@@ -110,5 +134,132 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
     if (payload === "dark" || payload === "light" || payload === "system") {
       nativeTheme.themeSource = payload;
     }
+  });
+
+  // --- Peer Sync IPC handlers ---
+
+  ipcMain.handle(CHANNELS.syncGetState, () => syncCoordinator.getSnapshot());
+
+  ipcMain.handle(CHANNELS.syncRefresh, () =>
+    runtime.runPromise(syncCoordinator.refreshDiscovery())
+  );
+
+  ipcMain.handle(
+    CHANNELS.syncStartPairingSession,
+    (_event, payload: unknown) => {
+      const parsed = Schema.decodeUnknownSync(StartPairingSchema)(payload);
+      return runtime.runPromise(
+        syncCoordinator.startPairingSession(
+          parsed.ownerMnemonic,
+          parsed.ownerId
+        )
+      );
+    }
+  );
+
+  ipcMain.handle(CHANNELS.syncCancelPairingSession, () =>
+    runtime.runPromise(syncCoordinator.cancelPairingSession())
+  );
+
+  ipcMain.handle(
+    CHANNELS.syncApprovePairingRequest,
+    (_event, payload: unknown) => {
+      const parsed = Schema.decodeUnknownSync(ApproveRequestSchema)(payload);
+      return runtime.runPromise(
+        syncCoordinator.approveIncomingRequest(
+          parsed.requestId,
+          parsed.ownerMnemonic,
+          parsed.ownerId
+        )
+      );
+    }
+  );
+
+  ipcMain.handle(
+    CHANNELS.syncDeclinePairingRequest,
+    (_event, payload: unknown) => {
+      if (typeof payload !== "string") {
+        return Promise.resolve();
+      }
+      return runtime.runPromise(
+        syncCoordinator.declineIncomingRequest(payload)
+      );
+    }
+  );
+
+  ipcMain.handle(CHANNELS.syncPairNearby, async (_event, payload: unknown) => {
+    if (typeof payload !== "string") {
+      return { error: "Invalid peer id", ok: false as const };
+    }
+    try {
+      const value = await runtime.runPromise(
+        syncCoordinator.pairWithNearbyPeer(payload)
+      );
+      return { ok: true as const, value };
+    } catch (error) {
+      return { error: errorText(error), ok: false as const };
+    }
+  });
+
+  ipcMain.handle(CHANNELS.syncJoinLibrary, async (_event, payload: unknown) => {
+    if (typeof payload !== "string") {
+      return { error: "Invalid pairing input", ok: false as const };
+    }
+    try {
+      const value = await runtime.runPromise(
+        syncCoordinator.joinWithInput(payload)
+      );
+      return { ok: true as const, value };
+    } catch (error) {
+      return { error: errorText(error), ok: false as const };
+    }
+  });
+
+  ipcMain.handle(CHANNELS.syncRemovePairedPeer, (_event, payload: unknown) => {
+    if (typeof payload !== "string") {
+      return Promise.resolve();
+    }
+    return runtime.runPromise(syncCoordinator.removePairedPeer(payload));
+  });
+
+  ipcMain.handle(CHANNELS.syncSetMdnsEnabled, (_event, payload: unknown) => {
+    if (typeof payload !== "boolean") {
+      return Promise.resolve();
+    }
+    return runtime.runPromise(syncCoordinator.setMdnsEnabled(payload));
+  });
+
+  ipcMain.handle(
+    CHANNELS.syncSetTailscaleEnabled,
+    (_event, payload: unknown) => {
+      if (typeof payload !== "boolean") {
+        return Promise.resolve();
+      }
+      return runtime.runPromise(syncCoordinator.setTailscaleEnabled(payload));
+    }
+  );
+
+  ipcMain.handle(
+    CHANNELS.syncAddCustomRelay,
+    async (_event, payload: unknown) => {
+      if (typeof payload !== "string") {
+        return { error: "Invalid relay URL", ok: false as const };
+      }
+      try {
+        const value = await runtime.runPromise(
+          syncCoordinator.addCustomRelay(payload)
+        );
+        return { ok: true as const, value };
+      } catch (error) {
+        return { error: errorText(error), ok: false as const };
+      }
+    }
+  );
+
+  ipcMain.handle(CHANNELS.syncRemoveCustomRelay, (_event, payload: unknown) => {
+    if (typeof payload !== "string") {
+      return Promise.resolve();
+    }
+    return runtime.runPromise(syncCoordinator.removeCustomRelay(payload));
   });
 };

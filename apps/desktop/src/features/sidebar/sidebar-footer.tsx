@@ -3,7 +3,7 @@
 import { ChevronUp, Settings } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { useOwnerSyncStatus } from "../../evolu/store";
+import { useOwnerSyncStatus, useSyncSnapshot } from "../../evolu/store";
 import type { SourceView } from "../../lib/library";
 import {
   BrandIcon,
@@ -73,6 +73,7 @@ export const SidebarFooter = ({
   sourceRows,
 }: SidebarFooterProps) => {
   const status = useOwnerSyncStatus();
+  const syncSnapshot = useSyncSnapshot();
   const [popoverOpen, setPopoverOpen] = useState(false);
   const footerRef = useRef<HTMLDivElement>(null);
 
@@ -104,8 +105,15 @@ export const SidebarFooter = ({
   }, [popoverOpen]);
 
   const synced = status.type === "Synced";
+  const connectedPeers = syncSnapshot.pairedPeers.filter(
+    (peer) => peer.connected
+  ).length;
   const label = syncLabelOf(status.type);
-  const detail = syncDetailOf(status.type);
+  let detail = syncDetailOf(status.type);
+  if (connectedPeers > 0) {
+    detail =
+      connectedPeers === 1 ? "1 peer" : `${String(connectedPeers)} peers`;
+  }
   const sources = resolveBrowserSources(sourceRows, connectedClientIds);
   const name = deviceName ?? "This library";
 
