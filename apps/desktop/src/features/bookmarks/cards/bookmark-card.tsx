@@ -15,6 +15,7 @@ import { useDndEdge } from "../dnd-context";
 import type { DndEdge } from "../dnd-context";
 import type { WallSlot } from "../wall-layout";
 import { CardFace } from "./bookmark-card-face";
+import type { CardSize } from "./card-spec";
 import type { CardRow } from "./save-card";
 
 export type { CardRow } from "./save-card";
@@ -37,6 +38,7 @@ interface BookmarkCardProps {
   /** Selection state (wall cards participate in multi-select). */
   readonly selected?: boolean;
   readonly selectionMode?: boolean;
+  readonly sizeOverride?: CardSize | null;
   /** Slot width (the wall's column width); absent fills the container. */
   readonly width?: number;
 }
@@ -77,6 +79,7 @@ export const BookmarkCard = ({
   row,
   selected,
   selectionMode,
+  sizeOverride,
   slot,
   toneColor,
   width,
@@ -135,6 +138,7 @@ export const BookmarkCard = ({
         row={row}
         selected={selected}
         selectionMode={selectionMode}
+        sizeOverride={sizeOverride}
         toneColor={toneColor}
       />
     </motion.div>

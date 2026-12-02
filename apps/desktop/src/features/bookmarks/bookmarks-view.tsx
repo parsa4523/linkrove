@@ -3,6 +3,7 @@
 // Owns no data; App passes everything down.
 import type { ReactNode } from "react";
 
+import type { GridDensity } from "../../lib/ui-prefs";
 import { OnboardingCard } from "../app/onboarding-card";
 import { BookmarkGrid } from "./bookmark-grid";
 import { ListView } from "./list-view";
@@ -18,12 +19,14 @@ export interface BookmarksViewProps {
   readonly crumbs: readonly Crumb[];
   readonly empty: ReactNode;
   readonly filterTerm: string;
+  readonly gridDensity: GridDensity;
   readonly gridProps: Omit<React.ComponentProps<typeof BookmarkGrid>, "empty">;
   readonly listProps: Omit<React.ComponentProps<typeof ListView>, "empty">;
   readonly onClearTag: (() => void) | undefined;
   readonly onCreate: () => void;
   readonly onEmptyArchive?: () => void;
   readonly onFilterTerm: (term: string) => void;
+  readonly onGridDensity: (density: GridDensity) => void;
   readonly onOpenSettings: () => void;
   readonly onSelectCrumb: (collectionId: string | null) => void;
   readonly onSortMode: (mode: SortMode) => void;
@@ -44,12 +47,14 @@ export const BookmarksView = ({
   crumbs,
   empty,
   filterTerm,
+  gridDensity,
   gridProps,
   listProps,
   onClearTag,
   onCreate,
   onEmptyArchive,
   onFilterTerm,
+  onGridDensity,
   onOpenSettings,
   onSelectCrumb,
   onSortMode,
@@ -78,10 +83,12 @@ export const BookmarksView = ({
         countLabel={rowsCount.toLocaleString()}
         crumbs={crumbs}
         filterTerm={filterTerm}
+        gridDensity={gridDensity}
         onClearTag={onClearTag}
         onCreate={onCreate}
         onEmptyArchive={onEmptyArchive}
         onFilterTerm={onFilterTerm}
+        onGridDensity={onGridDensity}
         onSortMode={onSortMode}
         onSelectCrumb={onSelectCrumb}
         onViewMode={onViewMode}

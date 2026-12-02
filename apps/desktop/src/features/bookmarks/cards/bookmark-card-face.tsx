@@ -1,18 +1,20 @@
 // CardFace: the SaveCard article (cover, badges, meta, spotlight sheen) shared
-// by the wall slot and the drag-overlay clone. Handlers are optional — the drag
-// clone renders it inert. Hover uses a cursor-tracking spotlight sheen with
-// zero vertical lift.
+// by the wall slot, the drag-overlay clone, and the dev Card Gallery. CardFace
+// binds Evolu + IPC cover/metadata loaders; CardFaceView is pure presentation.
+import type { PageMetadata } from "@bookmark/extension-protocol";
 import { bookmarkPatch } from "@bookmark/schema/writes";
 import { useEffect, useRef } from "react";
 import type { PointerEvent } from "react";
 
 import { applyLibraryWrites } from "../../../evolu/apply";
 import { useEvolu } from "../../../evolu/store";
+import type { ResolvedCover } from "../../../lib/bridge";
 import { asNodeId } from "../../../lib/library";
 import { detectSite } from "../../../lib/site-detect";
 import { CardActions } from "./card-actions";
-import { SaveCard, isFresh, tagNamesOf } from "./save-card";
-import type { CardRow } from "./save-card";
+import type { CardRow, CardSize } from "./card-spec";
+import { isFresh, tagNamesOf } from "./card-spec";
+import { SaveCard } from "./save-card";
 import { useCover } from "./use-cover";
 import { usePageMetadata } from "./use-page-metadata";
 
@@ -21,8 +23,10 @@ const CARD_CLASS =
 
 const TRASHED_CLASS = " opacity-60 saturate-50";
 
-interface CardFaceProps {
+export interface CardFaceViewProps {
   readonly collectionName: string;
+  readonly cover: ResolvedCover | null;
+  readonly metadata: PageMetadata | null;
   readonly onEdit?: (nodeId: string) => void;
   readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
@@ -33,12 +37,15 @@ interface CardFaceProps {
   readonly row: CardRow;
   readonly selected?: boolean;
   readonly selectionMode?: boolean;
+  readonly sizeOverride?: CardSize | null;
   readonly toneColor: string;
 }
 
-/** The SaveCard article with its cover art and cursor spotlight sheen. */
-export const CardFace = ({
+/** Pure card article shell with cursor spotlight sheen, actions, and SaveCard. */
+export const CardFaceView = ({
   collectionName,
+  cover,
+  metadata,
   onEdit,
   onPermanentDelete,
   onRestore,
@@ -49,40 +56,13 @@ export const CardFace = ({
   row,
   selected,
   selectionMode,
+  sizeOverride,
   toneColor,
-}: CardFaceProps) => {
+}: CardFaceViewProps) => {
   const live = row.deletedAt === null;
-  const pageUrl = live && row.url !== null ? row.url : null;
   const site = detectSite(row.url ?? "");
-  const cover = useCover(pageUrl);
-  const metadata = usePageMetadata(pageUrl);
   const fresh = live && isFresh(row);
-  const evolu = useEvolu();
   const articleRef = useRef<HTMLElement | null>(null);
-
-  // One-time commit: the first resolve carrying dims writes them onto the
-  // node, so later sessions render the ratio without re-resolving.
-  const dimsCommitted = useRef(false);
-  const dimsToCommit =
-    row.coverWidth === null || row.coverHeight === null ? cover : null;
-  useEffect(() => {
-    if (
-      dimsCommitted.current ||
-      live === false ||
-      dimsToCommit === null ||
-      dimsToCommit.width === null ||
-      dimsToCommit.height === null
-    ) {
-      return;
-    }
-    dimsCommitted.current = true;
-    applyLibraryWrites(evolu, [
-      bookmarkPatch(asNodeId(row.id), {
-        coverHeight: dimsToCommit.height,
-        coverWidth: dimsToCommit.width,
-      }),
-    ]);
-  }, [dimsToCommit, evolu, live, row.id]);
 
   const handlePointerMove = (event: PointerEvent<HTMLElement>): void => {
     if (!live || articleRef.current === null) {
@@ -143,6 +123,7 @@ export const CardFace = ({
         onTagClick={onTagClick}
         row={row}
         site={site}
+        sizeOverride={sizeOverride}
         tags={tagNamesOf(row.tagNames)}
         toneColor={toneColor}
       />
@@ -153,5 +134,88 @@ export const CardFace = ({
         />
       ) : null}
     </article>
+  );
+};
+
+interface CardFaceProps {
+  readonly collectionName: string;
+  readonly onEdit?: (nodeId: string) => void;
+  readonly onPermanentDelete?: (nodeId: string) => void;
+  readonly onRestore: (nodeId: string) => void;
+  readonly onTagClick?: (tagName: string) => void;
+  readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
+  readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
+  readonly onTrash: (nodeId: string) => void;
+  readonly row: CardRow;
+  readonly selected?: boolean;
+  readonly selectionMode?: boolean;
+  readonly sizeOverride?: CardSize | null;
+  readonly toneColor: string;
+}
+
+/** Evolu-wired SaveCard article with cover/metadata resolution and dims commit. */
+export const CardFace = ({
+  collectionName,
+  onEdit,
+  onPermanentDelete,
+  onRestore,
+  onTagClick,
+  onToggleFavorite,
+  onToggleSelect,
+  onTrash,
+  row,
+  selected,
+  selectionMode,
+  sizeOverride,
+  toneColor,
+}: CardFaceProps) => {
+  const live = row.deletedAt === null;
+  const pageUrl = live && row.url !== null ? row.url : null;
+  const cover = useCover(pageUrl);
+  const metadata = usePageMetadata(pageUrl);
+  const evolu = useEvolu();
+
+  // One-time commit: the first resolve carrying dims writes them onto the
+  // node, so later sessions render the ratio without re-resolving.
+  const dimsCommitted = useRef(false);
+  const dimsToCommit =
+    row.coverWidth === null || row.coverHeight === null ? cover : null;
+  useEffect(() => {
+    if (
+      dimsCommitted.current ||
+      live === false ||
+      dimsToCommit === null ||
+      dimsToCommit.width === null ||
+      dimsToCommit.height === null
+    ) {
+      return;
+    }
+    dimsCommitted.current = true;
+    applyLibraryWrites(evolu, [
+      bookmarkPatch(asNodeId(row.id), {
+        coverHeight: dimsToCommit.height,
+        coverWidth: dimsToCommit.width,
+      }),
+    ]);
+  }, [dimsToCommit, evolu, live, row.id]);
+
+  return (
+    <CardFaceView
+      collectionName={collectionName}
+      cover={cover}
+      metadata={metadata}
+      onEdit={onEdit}
+      onPermanentDelete={onPermanentDelete}
+      onRestore={onRestore}
+      onTagClick={onTagClick}
+      onToggleFavorite={onToggleFavorite}
+      onToggleSelect={onToggleSelect}
+      onTrash={onTrash}
+      row={row}
+      selected={selected}
+      selectionMode={selectionMode}
+      sizeOverride={sizeOverride}
+      toneColor={toneColor}
+    />
   );
 };

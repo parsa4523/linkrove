@@ -10,7 +10,15 @@ import {
 // bridge to the ingest pipeline; dnd spans sidebar + wall. Reads and writes
 // go through the Evolu binding and the schema's write builders.
 import { MotionConfig } from "motion/react";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
 
 import { collectionsAllIncludingTrashed } from "./evolu/queries";
 import { useEvolu, useQuery, useSyncSnapshot } from "./evolu/store";
@@ -49,6 +57,7 @@ import { useTheme } from "./features/theme/use-theme";
 import { bookmarkBridge } from "./lib/bridge";
 import { liteOfBookmark, liteOfCollection, sourceViewOf } from "./lib/library";
 import { prefsOf, writePrefs } from "./lib/ui-prefs";
+import type { GridDensity } from "./lib/ui-prefs";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 
 const ConfirmModalSlot = ({
@@ -80,7 +89,67 @@ const ConfirmModalSlot = ({
   );
 };
 
-type MainView = "bookmarks" | "settings";
+type MainView = "bookmarks" | "gallery" | "settings";
+
+const DevCardGallery = import.meta.env.DEV
+  ? lazy(async () => {
+      const module = await import("./features/bookmarks/cards/card-gallery");
+      return { default: module.CardGallery };
+    })
+  : null;
+
+const useDevGalleryShortcut = (onToggle: () => void): void => {
+  useEffect(() => {
+    if (!import.meta.env.DEV) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.altKey &&
+        event.key.toLowerCase() === "g"
+      ) {
+        event.preventDefault();
+        onToggle();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [onToggle]);
+};
+
+const MainPanelSlot = ({
+  bookmarksSlot,
+  extensionStatus,
+  mainView,
+  onBackToBookmarks,
+}: {
+  readonly bookmarksSlot: ReactNode;
+  readonly extensionStatus: Parameters<
+    typeof SettingsView
+  >[0]["extensionStatus"];
+  readonly mainView: MainView;
+  readonly onBackToBookmarks: () => void;
+}) => {
+  if (mainView === "bookmarks") {
+    return bookmarksSlot;
+  }
+  if (mainView === "gallery" && DevCardGallery !== null) {
+    return (
+      <Suspense fallback={null}>
+        <DevCardGallery onBack={onBackToBookmarks} />
+      </Suspense>
+    );
+  }
+  return (
+    <SettingsView
+      extensionStatus={extensionStatus}
+      onBack={onBackToBookmarks}
+    />
+  );
+};
 
 export default function App() {
   const evolu = useEvolu();
@@ -200,7 +269,7 @@ export default function App() {
     [activeTagId, tagViews]
   );
   const sortMode: SortMode = prefs.sortMode;
-  const { viewMode } = prefs;
+  const { gridDensity, viewMode } = prefs;
 
   useEffect(() => {
     if (
@@ -430,6 +499,9 @@ export default function App() {
     toneColorOf,
   };
 
+  const setGridDensity = (density: GridDensity): void => {
+    writePrefs(evolu, prefs, { gridDensity: density });
+  };
   const setSortMode = (mode: SortMode): void => {
     writePrefs(evolu, prefs, { sortMode: mode });
   };
@@ -441,7 +513,7 @@ export default function App() {
     archiveSelection,
     clearSelection,
     createCollectionThenRename,
-    mainView,
+    mainView: mainView === "bookmarks" ? "bookmarks" : "settings",
     onAddBookmark: () => {
       setSheet({ mode: "add" });
     },
@@ -460,6 +532,14 @@ export default function App() {
       setViewMode(viewMode === "grid" ? "list" : "grid");
     },
   });
+
+  const toggleDevGallery = useCallback((): void => {
+    setMainView((previous) =>
+      previous === "gallery" ? "bookmarks" : "gallery"
+    );
+  }, []);
+
+  useDevGalleryShortcut(toggleDevGallery);
 
   const confirmModal = useMemo(
     () =>
@@ -562,67 +642,71 @@ export default function App() {
                   ))}
                 </div>
               ) : null}
-              {mainView === "bookmarks" ? (
-                <BookmarksView
-                  activeTagName={activeTag?.name ?? null}
-                  bookmarksLive={counts.live}
-                  crumbs={crumbs}
-                  empty={emptyNode}
-                  filterTerm={filterTerm}
-                  gridProps={{
-                    ...sharedViewProps,
-                    sectioned: sortMode === "added" && filterTerm === "",
-                  }}
-                  listProps={sharedViewProps}
-                  onClearTag={
-                    activeTag === null
-                      ? undefined
-                      : () => {
-                          setActiveTagId(null);
-                        }
-                  }
-                  onCreate={() => {
-                    setSheet({ mode: "add" });
-                  }}
-                  onEmptyArchive={
-                    libraryView === "archive" && archivedBookmarkIds.length > 0
-                      ? requestEmptyArchive
-                      : undefined
-                  }
-                  onFilterTerm={setFilterTerm}
-                  onOpenSettings={() => {
-                    setMainView("settings");
-                  }}
-                  onSelectCrumb={selectCollection}
-                  onSortMode={setSortMode}
-                  onViewMode={setViewMode}
-                  pairedBrowsers={Math.max(
-                    extensionStatus.connected,
-                    sourceRows.filter((row) => row.enabled === 1).length
-                  )}
-                  rowsCount={rows.length}
-                  showOnboarding={showOnboarding}
-                  showStrip={showStrip}
-                  sortMode={sortMode}
-                  subcollections={subcollections.map((child) => ({
-                    ...child,
-                    toneColor: toneColorOf(child.id),
-                  }))}
-                  title={viewTitleOf({
-                    collectionNameOf,
-                    currentCollectionId,
-                    libraryView,
-                  })}
-                  viewMode={viewMode}
-                />
-              ) : (
-                <SettingsView
-                  extensionStatus={extensionStatus}
-                  onBack={() => {
-                    setMainView("bookmarks");
-                  }}
-                />
-              )}
+              <MainPanelSlot
+                bookmarksSlot={
+                  <BookmarksView
+                    activeTagName={activeTag?.name ?? null}
+                    bookmarksLive={counts.live}
+                    crumbs={crumbs}
+                    empty={emptyNode}
+                    filterTerm={filterTerm}
+                    gridDensity={gridDensity}
+                    gridProps={{
+                      ...sharedViewProps,
+                      gridDensity,
+                      sectioned: sortMode === "added" && filterTerm === "",
+                    }}
+                    listProps={sharedViewProps}
+                    onClearTag={
+                      activeTag === null
+                        ? undefined
+                        : () => {
+                            setActiveTagId(null);
+                          }
+                    }
+                    onCreate={() => {
+                      setSheet({ mode: "add" });
+                    }}
+                    onEmptyArchive={
+                      libraryView === "archive" &&
+                      archivedBookmarkIds.length > 0
+                        ? requestEmptyArchive
+                        : undefined
+                    }
+                    onFilterTerm={setFilterTerm}
+                    onGridDensity={setGridDensity}
+                    onOpenSettings={() => {
+                      setMainView("settings");
+                    }}
+                    onSelectCrumb={selectCollection}
+                    onSortMode={setSortMode}
+                    onViewMode={setViewMode}
+                    pairedBrowsers={Math.max(
+                      extensionStatus.connected,
+                      sourceRows.filter((row) => row.enabled === 1).length
+                    )}
+                    rowsCount={rows.length}
+                    showOnboarding={showOnboarding}
+                    showStrip={showStrip}
+                    sortMode={sortMode}
+                    subcollections={subcollections.map((child) => ({
+                      ...child,
+                      toneColor: toneColorOf(child.id),
+                    }))}
+                    title={viewTitleOf({
+                      collectionNameOf,
+                      currentCollectionId,
+                      libraryView,
+                    })}
+                    viewMode={viewMode}
+                  />
+                }
+                extensionStatus={extensionStatus}
+                mainView={mainView}
+                onBackToBookmarks={() => {
+                  setMainView("bookmarks");
+                }}
+              />
             </div>
           </main>
         </BookmarkDndContext>

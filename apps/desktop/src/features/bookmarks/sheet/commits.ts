@@ -2,7 +2,7 @@
 // so the sheet container stays a thin layout shell. All writes go through
 // the schema's write builders via applyLibraryWrites.
 import { mintBookmarkTagId, newNodeId, newTagId } from "@bookmark/schema/ids";
-import type { NodeAspectValue } from "@bookmark/schema/schema";
+import type { NodeAspectValue, NodeSizeValue } from "@bookmark/schema/schema";
 import { normalizeUrl } from "@bookmark/schema/url";
 import type { SchemaWrite } from "@bookmark/schema/writes";
 import {
@@ -20,6 +20,7 @@ import { descendantIdsOf } from "../move-rules";
 
 export interface NodeRow {
   readonly aspect: string | null;
+  readonly cardSize?: string | null;
   readonly createdAt: string | null;
   readonly description: string | null;
   readonly favoritedAt: string | null;
@@ -259,6 +260,7 @@ export const addTagByName = (args: AddTagArgs): boolean => {
 export interface CommitAddArgs {
   readonly allNames: readonly TagNameRow[];
   readonly aspect?: NodeAspectValue | null;
+  readonly cardSize?: NodeSizeValue | null;
   readonly collectionId: string | null;
   readonly coverHeight?: number | null;
   readonly coverWidth?: number | null;
@@ -283,6 +285,7 @@ export const commitAdd = (args: CommitAddArgs): string | null => {
   const writes: SchemaWrite[] = [
     bookmarkUpsert(addNodeId, {
       aspect: args.aspect ?? null,
+      cardSize: args.cardSize ?? null,
       coverHeight: args.coverHeight ?? null,
       coverWidth: args.coverWidth ?? null,
       deletedAt: null,
@@ -381,6 +384,14 @@ export const commitAspect = (
   aspect: NodeAspectValue | null
 ): void => {
   applyLibraryWrites(evolu, [bookmarkPatch(asNodeId(nodeId), { aspect })]);
+};
+
+export const commitCardSize = (
+  evolu: AppEvolu,
+  nodeId: string,
+  cardSize: NodeSizeValue | null
+): void => {
+  applyLibraryWrites(evolu, [bookmarkPatch(asNodeId(nodeId), { cardSize })]);
 };
 
 export const displayTagsOf = (args: {

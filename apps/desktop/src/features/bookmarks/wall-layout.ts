@@ -71,7 +71,8 @@ const placeColumnItems = (
   columnWidth: number,
   gap: number,
   columnCount: number,
-  baseY: number
+  baseY: number,
+  estimatedHeights?: ReadonlyMap<string, number>
 ): {
   readonly bottom: number;
   readonly positions: Map<string, WallSlot>;
@@ -87,7 +88,8 @@ const placeColumnItems = (
         shortest = index;
       }
     }
-    const height = heights.get(id) ?? ESTIMATED_CARD_HEIGHT;
+    const height =
+      heights.get(id) ?? estimatedHeights?.get(id) ?? ESTIMATED_CARD_HEIGHT;
     positions.set(id, {
       x: shortest * (columnWidth + gap),
       y: baseY + columnHeights[shortest],
@@ -107,7 +109,8 @@ export const layoutWall = (
   heights: ReadonlyMap<string, number>,
   columnWidth: number,
   gap: number,
-  columnCount: number
+  columnCount: number,
+  estimatedHeights?: ReadonlyMap<string, number>
 ): WallLayout => {
   if (columnCount <= 0 || order.length === 0) {
     return { positions: new Map(), wallHeight: 0 };
@@ -118,7 +121,8 @@ export const layoutWall = (
     columnWidth,
     gap,
     columnCount,
-    0
+    0,
+    estimatedHeights
   );
   return { positions, wallHeight: bottom };
 };
@@ -192,7 +196,8 @@ export const layoutSectionedWall = (
   heights: ReadonlyMap<string, number>,
   columnWidth: number,
   gap: number,
-  columnCount: number
+  columnCount: number,
+  estimatedHeights?: ReadonlyMap<string, number>
 ): SectionedWallLayout => {
   const sections: WallSection[] = [];
   let cursor = 0;
@@ -209,7 +214,8 @@ export const layoutSectionedWall = (
       columnWidth,
       gap,
       columnCount,
-      contentTop
+      contentTop,
+      estimatedHeights
     );
     sections.push({
       count: group.length,

@@ -140,6 +140,21 @@ describe("layoutWall", () => {
     expect(layout.wallHeight).toBe(ESTIMATED_CARD_HEIGHT);
   });
 
+  it("uses per-card estimatedHeights when provided before ResizeObserver measures", () => {
+    const layout = layoutWall(
+      ["short", "tall", "next"],
+      new Map(),
+      200,
+      0,
+      2,
+      heightMap({ next: 120, short: 90, tall: 300 })
+    );
+    expect(layout.positions.get("short")).toEqual({ x: 0, y: 0 });
+    expect(layout.positions.get("tall")).toEqual({ x: 200, y: 0 });
+    expect(layout.positions.get("next")).toEqual({ x: 0, y: 90 });
+    expect(layout.wallHeight).toBe(300);
+  });
+
   it("returns an empty layout for an empty order", () => {
     expect(layoutWall([], new Map(), 200, WALL_GAP, 4)).toEqual({
       positions: new Map(),

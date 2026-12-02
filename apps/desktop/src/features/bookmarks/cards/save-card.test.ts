@@ -6,9 +6,12 @@ import {
   cardLayoutOf,
   coverRatioOf,
   displayTitleOf,
+  estimateCardHeight,
   extractPriceBadge,
   isSmallSquareCover,
-} from "./save-card";
+  normalizeCardSize,
+  resolveCardSpec,
+} from "./card-spec";
 
 describe("coverRatioOf", () => {
   it("an explicit aspect override wins over any dims", () => {
@@ -206,5 +209,187 @@ describe("cardLayoutOf & site helpers", () => {
         title: "Love Is A Long Road",
       })
     ).toBe("My GTA VI Track");
+  });
+
+  it("resolves dynamic size tiers and quiet chrome across variants", () => {
+    // Tall image artwork uses quiet chrome (details on hover).
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: "opengraph",
+        dims: { height: 1200, width: 900 },
+        hasCover: true,
+        repoPath: null,
+        variant: "image",
+      })
+    ).toEqual({
+      chrome: "quiet",
+      coverRatio: "900 / 1200",
+      mode: "full-bleed",
+      size: "tall",
+    });
+
+    // Docs cards resolve to compact inset-square even with landscape OG dims.
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: "opengraph",
+        dims: { height: 630, width: 1200 },
+        hasCover: true,
+        repoPath: null,
+        variant: "docs",
+      })
+    ).toMatchObject({
+      mode: "inset-square",
+      size: "compact",
+    });
+
+    // Bare coverless repo link without stats/excerpt renders compact code bar.
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: null,
+        dims: {},
+        hasCover: false,
+        hasExcerpt: false,
+        hasRichStats: false,
+        repoPath: "pmndrs/zustand",
+        variant: "code",
+      })
+    ).toMatchObject({
+      mode: "code",
+      size: "compact",
+    });
+
+    // Repo with stats/description renders standard code card.
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: null,
+        dims: {},
+        hasCover: false,
+        hasExcerpt: true,
+        hasRichStats: true,
+        repoPath: "effect-ts/effect",
+        variant: "code",
+      })
+    ).toMatchObject({
+      mode: "code",
+      size: "standard",
+    });
+
+    // Short coverless quote article keeps standard size for expressive quote scale.
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: null,
+        dims: {},
+        hasCover: false,
+        hasExcerpt: false,
+        repoPath: null,
+        titleLength: 64,
+        variant: "article",
+      })
+    ).toMatchObject({
+      mode: "plain",
+      size: "standard",
+    });
+  });
+
+  it("honors explicit sizeOverride across compact, standard, and tall tiers", () => {
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: "opengraph",
+        dims: { height: 180, width: 320 },
+        hasCover: true,
+        repoPath: "effect-ts/effect",
+        sizeOverride: "tall",
+        variant: "code",
+      })
+    ).toMatchObject({
+      mode: "split",
+      size: "tall",
+    });
+
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: "opengraph",
+        dims: { height: 630, width: 1200 },
+        hasCover: true,
+        repoPath: null,
+        sizeOverride: "tall",
+        variant: "article",
+      })
+    ).toEqual({
+      chrome: "full",
+      coverRatio: "3 / 4",
+      mode: "full-bleed",
+      size: "tall",
+    });
+
+    expect(
+      resolveCardSpec({
+        aspect: "square",
+        coverSource: "opengraph",
+        dims: { height: 630, width: 1200 },
+        hasCover: true,
+        repoPath: null,
+        sizeOverride: "tall",
+        variant: "article",
+      })
+    ).toMatchObject({
+      coverRatio: "1 / 1",
+      mode: "full-bleed",
+      size: "tall",
+    });
+
+    expect(
+      resolveCardSpec({
+        aspect: null,
+        coverSource: "opengraph",
+        dims: { height: 630, width: 1200 },
+        hasCover: true,
+        repoPath: null,
+        sizeOverride: "compact",
+        variant: "article",
+      })
+    ).toMatchObject({
+      mode: "inset-square",
+      size: "compact",
+    });
+  });
+
+  it("estimates initial card heights by spec and column width", () => {
+    const compactHeight = estimateCardHeight(
+      {
+        chrome: "full",
+        coverRatio: "1 / 1",
+        mode: "inset-square",
+        size: "compact",
+      },
+      280
+    );
+    const tallHeight = estimateCardHeight(
+      {
+        chrome: "quiet",
+        coverRatio: "3 / 4",
+        mode: "full-bleed",
+        size: "tall",
+      },
+      280
+    );
+    expect(compactHeight).toBeLessThan(120);
+    expect(tallHeight).toBe(Math.round(280 / 0.75));
+  });
+
+  it("normalizes cardSize strings and drops invalid values", () => {
+    expect(normalizeCardSize("compact")).toBe("compact");
+    expect(normalizeCardSize("standard")).toBe("standard");
+    expect(normalizeCardSize("tall")).toBe("tall");
+    expect(normalizeCardSize("giant")).toBeNull();
+    expect(normalizeCardSize(null)).toBeNull();
+    expect(normalizeCardSize()).toBeNull();
   });
 });

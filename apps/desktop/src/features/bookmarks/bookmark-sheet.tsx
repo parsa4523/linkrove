@@ -14,6 +14,7 @@ import type { ReactNode } from "react";
 import { useQuery } from "../../evolu/store";
 import { detectSite } from "../../lib/site-detect";
 import { AspectRatioPicker } from "../../ui/aspect-ratio";
+import { CardSizePicker } from "../../ui/card-size-picker";
 import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { FieldRow } from "../../ui/field-row";
 import { SCRIM_FADE } from "../../ui/motion";
@@ -42,6 +43,7 @@ const sheetNodeOf = (
   row:
     | {
         readonly aspect: string | null;
+        readonly cardSize?: string | null;
         readonly createdAt: string | null;
         readonly description: string | null;
         readonly favoritedAt: string | null;
@@ -57,6 +59,7 @@ const sheetNodeOf = (
   }
   return {
     aspect: row.aspect,
+    cardSize: row.cardSize ?? null,
     createdAt: row.createdAt,
     description: row.description,
     favoritedAt: row.favoritedAt,
@@ -371,12 +374,20 @@ export const SheetBody = ({
             tags={s.displayTags}
           />
         </FieldRow>
-        <FieldRow label="Aspect">
-          <AspectRatioPicker
-            aspect={s.aspectValue}
-            onPick={s.handlePickAspect}
+        <FieldRow label="Card size">
+          <CardSizePicker
+            onPick={s.handlePickCardSize}
+            size={s.cardSizeValue}
           />
         </FieldRow>
+        {s.coverRef !== null && s.cardSizeValue !== "compact" ? (
+          <FieldRow label="Cover crop">
+            <AspectRatioPicker
+              aspect={s.aspectValue}
+              onPick={s.handlePickAspect}
+            />
+          </FieldRow>
+        ) : null}
         {s.isEdit && node !== null ? <SheetMeta node={node} /> : null}
       </SheetShell>
       <ConfirmDialog

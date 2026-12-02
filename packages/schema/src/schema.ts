@@ -44,6 +44,11 @@ export const TagName100NonEmpty = maxLength(100)(NonEmptyTrimmedString);
 export const NodeAspect = union("landscape", "portrait", "square");
 export type NodeAspectValue = typeof NodeAspect.Output;
 
+// Per-bookmark card size tier; null = dynamic (content-driven via resolveCardSpec).
+// Ingest upserts never touch it (app-local concern; sync never overwrites it).
+export const NodeSize = union("compact", "standard", "tall");
+export type NodeSizeValue = typeof NodeSize.Output;
+
 export const bookmarkSchema = {
   _browserSource: {
     enabled: SqliteBoolean,
@@ -55,6 +60,7 @@ export const bookmarkSchema = {
     status: nullOr(Text20),
   },
   _uiPref: {
+    gridDensity: nullOr(Text20),
     id: UiPrefIdBrand,
     showTrashed: SqliteBoolean,
     sortMode: Text20,
@@ -63,6 +69,7 @@ export const bookmarkSchema = {
   },
   bookmark: {
     aspect: nullOr(NodeAspect),
+    cardSize: nullOr(NodeSize),
     coverHeight: nullOr(NonNegativeInt),
     coverWidth: nullOr(NonNegativeInt),
     deletedAt: nullOr(DateIso),

@@ -4,10 +4,11 @@
 import type { DateIso, SqliteBoolean } from "@evolu/common";
 
 import type { MappingId, NodeId, SourceId, TagId, UiPrefId } from "./ids.ts";
-import type { NodeAspectValue } from "./schema.ts";
+import type { NodeAspectValue, NodeSizeValue } from "./schema.ts";
 
 export interface BookmarkRow {
   readonly aspect: NodeAspectValue | null;
+  readonly cardSize: NodeSizeValue | null;
   readonly coverHeight: number | null;
   readonly coverWidth: number | null;
   readonly createdAt: DateIso;
@@ -42,6 +43,7 @@ export interface MappingRow {
 }
 
 export interface PrefRow {
+  readonly gridDensity: string | null;
   readonly id: UiPrefId;
   readonly showTrashed: SqliteBoolean;
   readonly sortMode: string;

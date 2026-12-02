@@ -1,10 +1,18 @@
-import { ChevronRight, LayoutGrid, Menu, Plus, Trash2 } from "lucide-react";
+import {
+  ChevronRight,
+  LayoutGrid,
+  Menu,
+  Minimize2,
+  Plus,
+  Trash2,
+} from "lucide-react";
 // Toolbar: the panel header — breadcrumb path into the collection tree,
 // count pill, active-tag chip, type-to-filter input, sort menu (Base UI),
-// grid/list segmented control and the New button.
+// grid density toggle, grid/list segmented control and the New button.
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 
+import type { GridDensity } from "../../lib/ui-prefs";
 import { Button } from "../../ui/button";
 import { MenuKit } from "../../ui/menu-kit";
 import type { MenuKitItem } from "../../ui/menu-kit";
@@ -20,10 +28,12 @@ interface ToolbarProps {
   readonly countLabel: string;
   readonly crumbs: readonly Crumb[];
   readonly filterTerm: string;
+  readonly gridDensity: GridDensity;
   readonly onClearTag?: () => void;
   readonly onCreate: () => void;
   readonly onEmptyArchive?: () => void;
   readonly onFilterTerm: (term: string) => void;
+  readonly onGridDensity: (density: GridDensity) => void;
   readonly onSortMode: (mode: SortMode) => void;
   readonly onSelectCrumb: (collectionId: string | null) => void;
   readonly onViewMode: (mode: "grid" | "list") => void;
@@ -49,10 +59,12 @@ export const Toolbar = ({
   countLabel,
   crumbs,
   filterTerm,
+  gridDensity,
   onClearTag,
   onCreate,
   onEmptyArchive,
   onFilterTerm,
+  onGridDensity,
   onSortMode,
   onSelectCrumb,
   onViewMode,
@@ -155,6 +167,29 @@ export const Toolbar = ({
           triggerLabel={SORT_LABELS[sortMode]}
         />
       </div>
+      {viewMode === "grid" ? (
+        <button
+          aria-label="Compact cards"
+          aria-pressed={gridDensity === "compact"}
+          className={`app-no-drag inline-flex h-[36px] items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium transition-colors ${
+            gridDensity === "compact"
+              ? "border-accent/30 bg-accent-soft text-accent"
+              : "border-line bg-surface text-ink-2 hover:bg-ink/5"
+          }`}
+          onClick={() => {
+            onGridDensity(gridDensity === "compact" ? "dynamic" : "compact");
+          }}
+          title={
+            gridDensity === "compact"
+              ? "Compact grid (click for dynamic sizes)"
+              : "Switch to compact grid"
+          }
+          type="button"
+        >
+          <Minimize2 className="size-3.5" strokeWidth={1.8} />
+          <span>Compact</span>
+        </button>
+      ) : null}
       <div className="border-line app-no-drag bg-surface flex items-center rounded-full border p-[3px]">
         <button
           aria-label="Grid view"

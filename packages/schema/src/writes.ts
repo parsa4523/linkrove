@@ -39,6 +39,7 @@ import type {
   BookmarkSchema,
   BookmarkTableName,
   NodeAspectValue,
+  NodeSizeValue,
 } from "./schema.ts";
 import { normalizeUrl } from "./url.ts";
 
@@ -120,6 +121,7 @@ const optNonNegativeInt = (
 
 export interface BookmarkUpsertInput {
   readonly aspect?: NodeAspectValue | null;
+  readonly cardSize?: NodeSizeValue | null;
   readonly coverHeight?: number | null;
   readonly coverWidth?: number | null;
   readonly deletedAt?: DateIso | null;
@@ -145,6 +147,7 @@ export const bookmarkUpsert = (
   table: "bookmark",
   values: stripUndefined({
     aspect: input.aspect,
+    cardSize: input.cardSize,
     coverHeight: optNonNegativeInt(input.coverHeight),
     coverWidth: optNonNegativeInt(input.coverWidth),
     deletedAt: input.deletedAt,
@@ -299,6 +302,7 @@ export const browserSourceDelete = (
 export const uiPrefUpsert = (
   id: UiPrefId,
   input: {
+    readonly gridDensity?: string | null;
     readonly showTrashed: boolean;
     readonly sortMode: string;
     readonly theme: string;
@@ -309,6 +313,7 @@ export const uiPrefUpsert = (
   kind: "upsert",
   table: "_uiPref",
   values: {
+    gridDensity: optText(Text20, input.gridDensity) ?? null,
     showTrashed: input.showTrashed ? 1 : 0,
     sortMode: Text20.orThrow(input.sortMode),
     theme: Text20.orThrow(input.theme),
@@ -318,12 +323,13 @@ export const uiPrefUpsert = (
 
 /** Patch of one bookmark row; an update write, so a missing row changes
  * nothing. Carries trash ({deletedAt}), restore ({deletedAt: null}),
- * favorite, aspect (null = dynamic), cover dims, rename (url brings
- * urlNormalized), and move. */
+ * favorite, aspect (null = dynamic), cardSize (null = dynamic), cover dims,
+ * rename (url brings urlNormalized), and move. */
 export const bookmarkPatch = (
   id: NodeId,
   patch: {
     readonly aspect?: NodeAspectValue | null;
+    readonly cardSize?: NodeSizeValue | null;
     readonly coverHeight?: number | null;
     readonly coverWidth?: number | null;
     readonly deletedAt?: DateIso | null;
@@ -340,6 +346,7 @@ export const bookmarkPatch = (
   table: "bookmark",
   values: stripUndefined({
     aspect: patch.aspect,
+    cardSize: patch.cardSize,
     coverHeight: optNonNegativeInt(patch.coverHeight),
     coverWidth: optNonNegativeInt(patch.coverWidth),
     deletedAt: patch.deletedAt,

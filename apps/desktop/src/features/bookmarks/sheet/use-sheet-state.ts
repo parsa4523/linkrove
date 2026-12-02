@@ -2,11 +2,12 @@
 // duplicate detection, tag/collection commits, and unsaved-draft guard so
 // SheetBody stays a lean layout shell.
 import type { PageMetadata } from "@bookmark/extension-protocol";
-import type { NodeAspectValue } from "@bookmark/schema/schema";
+import type { NodeAspectValue, NodeSizeValue } from "@bookmark/schema/schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useEvolu } from "../../../evolu/store";
 import type { AppEvolu } from "../../../evolu/store";
+import { normalizeCardSize } from "../cards/card-spec";
 import { useCover } from "../cards/use-cover";
 import { usePageMetadataState } from "../cards/use-page-metadata";
 import {
@@ -14,6 +15,7 @@ import {
   autoTitleTarget,
   commitAdd,
   commitAspect,
+  commitCardSize,
   commitField,
   displayTagsOf,
   excludedOf,
@@ -241,6 +243,7 @@ const deriveSheetFlags = (args: {
 
 const useSheetActions = (args: {
   readonly aspect: NodeAspectValue | null;
+  readonly cardSize: NodeSizeValue | null;
   readonly collectionId: string | null;
   readonly copy: (text: string) => void;
   readonly description: string;
@@ -257,11 +260,13 @@ const useSheetActions = (args: {
   readonly onToggleFavorite?: (nodeId: string, next: boolean) => void;
   readonly setAddFavorited: (updater: (previous: boolean) => boolean) => void;
   readonly setAspect: (next: NodeAspectValue | null) => void;
+  readonly setCardSize: (next: NodeSizeValue | null) => void;
   readonly setCollectionId: (next: string | null) => void;
   readonly url: string;
 }) => {
   const {
     aspect,
+    cardSize,
     collectionId,
     copy,
     description,
@@ -275,6 +280,7 @@ const useSheetActions = (args: {
     onToggleFavorite,
     setAddFavorited,
     setAspect,
+    setCardSize,
     setCollectionId,
     url,
   } = args;
@@ -288,6 +294,8 @@ const useSheetActions = (args: {
 
   return {
     aspectValue: isEdit && node !== null ? node.aspect : aspect,
+    cardSizeValue:
+      isEdit && node !== null ? normalizeCardSize(node.cardSize) : cardSize,
     collectionId,
     handleCopy: () => {
       copy(effectiveUrl ?? url.trim());
@@ -311,6 +319,13 @@ const useSheetActions = (args: {
         setAspect(picked);
       }
     },
+    handlePickCardSize: (picked: NodeSizeValue | null): void => {
+      if (isEdit && node !== null) {
+        commitCardSize(evolu, node.id, picked);
+      } else {
+        setCardSize(picked);
+      }
+    },
     handlePickCollection,
     handleToggleFavorite: () => {
       if (isEdit && node !== null) {
@@ -329,6 +344,7 @@ const useAddCommit = (args: {
   readonly allNames: readonly TagNameRow[];
   readonly aspect: NodeAspectValue | null;
   readonly canAdd: boolean;
+  readonly cardSize: NodeSizeValue | null;
   readonly collectionId: string | null;
   readonly coverHeight: number | null;
   readonly coverWidth: number | null;
@@ -347,6 +363,7 @@ const useAddCommit = (args: {
     allNames,
     aspect,
     canAdd,
+    cardSize,
     collectionId,
     coverHeight,
     coverWidth,
@@ -370,6 +387,7 @@ const useAddCommit = (args: {
       const createdId = commitAdd({
         allNames,
         aspect,
+        cardSize,
         collectionId,
         coverHeight,
         coverWidth,
@@ -393,6 +411,7 @@ const useAddCommit = (args: {
       allNames,
       aspect,
       canAdd,
+      cardSize,
       collectionId,
       coverHeight,
       coverWidth,
@@ -423,6 +442,7 @@ const initNodeFields = (
   currentCollectionId: string | null
 ) => ({
   aspect: initialAspectOf(node),
+  cardSize: normalizeCardSize(node?.cardSize),
   collectionId: node?.parentId ?? currentCollectionId,
   description: node?.description ?? "",
   favoritedAt: node?.favoritedAt ?? null,
@@ -482,6 +502,9 @@ export const useSheetState = (args: UseSheetStateArgs) => {
   const [url, setUrl] = useState(initial.url);
   const [description, setDescription] = useState(initial.description);
   const [aspect, setAspect] = useState<NodeAspectValue | null>(initial.aspect);
+  const [cardSize, setCardSize] = useState<NodeSizeValue | null>(
+    initial.cardSize
+  );
   const [addFavorited, setAddFavorited] = useState(false);
   const [autoTitle, setAutoTitle] = useState(false);
   const [autoDescription, setAutoDescription] = useState(false);
@@ -577,6 +600,7 @@ export const useSheetState = (args: UseSheetStateArgs) => {
     tags.setPendingTags([]);
     setAddFavorited(false);
     setAspect(null);
+    setCardSize(null);
     setAutoTitle(false);
     setAutoDescription(false);
     setUrlTouched(false);
@@ -592,6 +616,7 @@ export const useSheetState = (args: UseSheetStateArgs) => {
     allNames,
     aspect,
     canAdd: flags.canAdd,
+    cardSize,
     collectionId,
     coverHeight: cover?.height ?? null,
     coverWidth: cover?.width ?? null,
@@ -610,6 +635,7 @@ export const useSheetState = (args: UseSheetStateArgs) => {
 
   const sheetActions = useSheetActions({
     aspect,
+    cardSize,
     collectionId,
     copy,
     description,
@@ -623,6 +649,7 @@ export const useSheetState = (args: UseSheetStateArgs) => {
     onToggleFavorite,
     setAddFavorited,
     setAspect,
+    setCardSize,
     setCollectionId,
     url,
   });

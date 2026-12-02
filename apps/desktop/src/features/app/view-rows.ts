@@ -14,6 +14,7 @@ interface AllBookmarkRow {
 
 type SimpleBookmarkRow = AllBookmarkRow & {
   readonly aspect: string | null;
+  readonly cardSize?: string | null;
   readonly coverHeight?: number | null;
   readonly coverWidth?: number | null;
   readonly createdAt: string | null;
@@ -25,6 +26,7 @@ type SimpleBookmarkRow = AllBookmarkRow & {
 /** Narrows a bookmark row to the wall/list CardRow (Dates at the edge). */
 export const toCardRow = (row: {
   readonly aspect: string | null;
+  readonly cardSize?: string | null;
   readonly coverHeight?: number | null;
   readonly coverWidth?: number | null;
   readonly createdAt: string | null;
@@ -38,6 +40,7 @@ export const toCardRow = (row: {
   readonly url: string | null;
 }): CardRow => ({
   aspect: row.aspect,
+  ...(row.cardSize === undefined ? {} : { cardSize: row.cardSize }),
   ...(row.coverHeight === undefined || row.coverHeight === null
     ? {}
     : { coverHeight: row.coverHeight }),

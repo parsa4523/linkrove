@@ -1,7 +1,7 @@
 // Renderer entry: Evolu app provider + Suspense + error boundary around App.
 // EvoluAppProvider renders `withoutAppOwner` while the tab has no owner open
 // (a fresh device before createFirstAppOwner lands, or after a removal).
-import { StrictMode, Suspense, useState } from "react";
+import { StrictMode, Suspense, lazy, useState } from "react";
 import type { ReactNode } from "react";
 import ReactDOM from "react-dom/client";
 
@@ -59,6 +59,17 @@ const RootSwitch = (): ReactNode => {
   );
 };
 
+const DevCardGallery = import.meta.env.DEV
+  ? lazy(async () => {
+      const module = await import("./features/bookmarks/cards/card-gallery");
+      return { default: module.CardGallery };
+    })
+  : null;
+
+const isGalleryRoute =
+  import.meta.env.DEV &&
+  new URLSearchParams(window.location.search).get("gallery") === "cards";
+
 const container = document.querySelector("#root");
 if (!(container instanceof HTMLElement)) {
   throw new TypeError("Missing #root element");
@@ -66,7 +77,13 @@ if (!(container instanceof HTMLElement)) {
 
 ReactDOM.createRoot(container).render(
   <StrictMode>
-    <RootSwitch />
+    {isGalleryRoute && DevCardGallery !== null ? (
+      <Suspense fallback={null}>
+        <DevCardGallery />
+      </Suspense>
+    ) : (
+      <RootSwitch />
+    )}
   </StrictMode>
 );
 

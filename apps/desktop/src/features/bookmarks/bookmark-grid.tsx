@@ -7,8 +7,16 @@ import { SortableContext } from "@dnd-kit/sortable";
 import { useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 
+import { detectSite } from "../../lib/site-detect";
+import type { GridDensity } from "../../lib/ui-prefs";
 import type { CardRow } from "./cards/bookmark-card";
 import { BookmarkCard } from "./cards/bookmark-card";
+import {
+  estimateCardHeight,
+  normalizeCardSize,
+  resolveCardSpec,
+} from "./cards/card-spec";
+import type { CardSize } from "./cards/card-spec";
 import { useDndWall } from "./dnd-wall";
 import { useCardHeights, useContainerWidth } from "./use-card-heights";
 import {
@@ -23,6 +31,7 @@ import {
 interface BookmarkGridProps {
   readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
+  readonly gridDensity?: GridDensity;
   readonly onEdit?: (nodeId: string) => void;
   readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
@@ -40,6 +49,7 @@ interface BookmarkGridProps {
 export const BookmarkGrid = ({
   empty,
   collectionNameOf,
+  gridDensity = "dynamic",
   onEdit,
   onPermanentDelete,
   onRestore,
@@ -86,6 +96,36 @@ export const BookmarkGrid = ({
     return sectionOfOrder(rowsIds, createdAtById);
   }, [createdAtById, rowsIds]);
 
+  const globalSizeOverride: CardSize | null =
+    gridDensity === "compact" ? "compact" : null;
+
+  const estimatedHeights = useMemo(() => {
+    const map = new Map<string, number>();
+    if (columnWidth <= 0) {
+      return map;
+    }
+    for (const row of rows) {
+      const site = detectSite(row.url ?? "");
+      const hasDims =
+        row.coverWidth !== null &&
+        row.coverWidth !== undefined &&
+        row.coverHeight !== null &&
+        row.coverHeight !== undefined;
+      const spec = resolveCardSpec({
+        aspect: row.aspect,
+        coverSource: null,
+        dims: { height: row.coverHeight, width: row.coverWidth },
+        hasCover: hasDims,
+        repoPath: site.repoPath,
+        sizeOverride: globalSizeOverride ?? normalizeCardSize(row.cardSize),
+        titleLength: row.title.length,
+        variant: site.variant,
+      });
+      map.set(row.id, estimateCardHeight(spec, columnWidth));
+    }
+    return map;
+  }, [columnWidth, globalSizeOverride, rows]);
+
   const layout = useMemo(
     () =>
       layoutSectionedWall(
@@ -94,9 +134,10 @@ export const BookmarkGrid = ({
         heights,
         columnWidth,
         WALL_GAP,
-        columnCount
+        columnCount,
+        estimatedHeights
       ),
-    [columnCount, columnWidth, groups, heights]
+    [columnCount, columnWidth, estimatedHeights, groups, heights]
   );
 
   const sortableIds = useMemo(
@@ -138,11 +179,12 @@ export const BookmarkGrid = ({
     row,
     selected: selectedIds?.has(row.id) ?? false,
     selectionMode: (selectionMode ?? false) && row.deletedAt === null,
+    sizeOverride: globalSizeOverride,
     toneColor: toneColorOf(row.parentId),
   });
 
   return (
-    <div className="app-no-drag flex min-h-0 flex-1 flex-col overflow-auto px-4 pt-3.5 pb-6">
+    <div className="app-no-drag flex min-h-0 flex-1 flex-col overflow-auto pt-3.5 pr-3 pb-6 pl-4">
       {rows.length === 0 ? empty : null}
       <div
         ref={wallRef}

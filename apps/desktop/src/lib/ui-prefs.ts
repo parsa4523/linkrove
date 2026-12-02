@@ -10,17 +10,24 @@ import type { ThemeSetting } from "../features/theme/use-theme";
 
 /** The raw _uiPref row shape (all columns nullable, per the Evolu contract). */
 interface RawPrefsRow {
+  readonly gridDensity?: string | null;
   readonly showTrashed: number | null;
   readonly sortMode: string | null;
   readonly theme: string | null;
   readonly viewMode: string | null;
 }
 
+export type GridDensity = "compact" | "dynamic";
+
 export interface UiPrefs {
+  readonly gridDensity: GridDensity;
   readonly sortMode: SortMode;
   readonly theme: ThemeSetting;
   readonly viewMode: "grid" | "list";
 }
+
+const narrowGridDensity = (value: string): GridDensity =>
+  value === "compact" ? "compact" : "dynamic";
 
 const narrowSortMode = (value: string): SortMode =>
   value === "title" || value === "url" ? value : "added";
@@ -33,6 +40,8 @@ const narrowViewMode = (value: string): "grid" | "list" =>
 
 /** The row before any write (fresh start), and unknown stored values. */
 export const prefsOf = (row: RawPrefsRow | undefined): UiPrefs => ({
+  gridDensity:
+    row === undefined ? "dynamic" : narrowGridDensity(row.gridDensity ?? ""),
   sortMode: row === undefined ? "added" : narrowSortMode(row.sortMode ?? ""),
   theme: row === undefined ? "system" : narrowTheme(row.theme ?? ""),
   viewMode: row === undefined ? "grid" : narrowViewMode(row.viewMode ?? ""),
@@ -47,6 +56,7 @@ export const writePrefs = (
   const next = { ...current, ...patch };
   applyLibraryWrites(evolu, [
     uiPrefUpsert(UiPrefRowId, {
+      gridDensity: next.gridDensity,
       showTrashed: false,
       sortMode: next.sortMode,
       theme: next.theme,

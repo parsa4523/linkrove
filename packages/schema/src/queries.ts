@@ -52,6 +52,7 @@ export const bookmarks = {
           "title",
           "url",
           "aspect",
+          "cardSize",
           "createdAt",
           "deletedAt",
           "favoritedAt",
@@ -119,6 +120,7 @@ export const bookmarks = {
           "title",
           "url",
           "aspect",
+          "cardSize",
           "deletedAt",
           eb
             .selectFrom("bookmarkTag as bt")
@@ -167,6 +169,7 @@ export const bookmarks = {
           "title",
           "url",
           "aspect",
+          "cardSize",
           "createdAt",
           "deletedAt",
           "lastSeenAt",

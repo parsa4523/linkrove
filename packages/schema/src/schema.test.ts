@@ -51,6 +51,7 @@ describe("schema", () => {
       }),
       bookmarkUpsert(bookmarkId, {
         aspect: "landscape",
+        cardSize: "compact",
         description: "A page",
         externalId: "bm1",
         favoritedAt: tagTime,
@@ -92,6 +93,7 @@ describe("schema", () => {
     expect(bridgeRow.urlNormalized).toBe("https://example.com/a");
     expect(bridgeRow.description).toBe("A page");
     expect(bridgeRow.aspect).toBe("landscape");
+    expect(bridgeRow.cardSize).toBe("compact");
     expect(bridgeRow.favoritedAt).toBe(tagTime);
     expect(bridgeRow.deletedAt).toBeNull();
     expect(bridgeRow.parentId).toBe(collectionId);
@@ -124,6 +126,7 @@ describe("schema", () => {
     }
     expect(row.description).toBeNull();
     expect(row.aspect).toBeNull();
+    expect(row.cardSize).toBeNull();
     expect(row.deletedAt).toBeNull();
     expect(typeof row.createdAt).toBe("string");
     expect(row.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/u);

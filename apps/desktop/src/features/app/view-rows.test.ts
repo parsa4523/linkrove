@@ -7,6 +7,7 @@ import {
   crumbsOf,
   filterRowsByTerm,
   selectViewRows,
+  toCardRow,
 } from "./view-rows";
 
 const rowOf = (over: Partial<CardRow>): CardRow => ({
@@ -191,5 +192,20 @@ describe("buildBookmarkTagIndex & selectViewRows", () => {
     expect(ids({ libraryView: "favorites" })).toEqual(["b1"]);
     expect(ids({ libraryView: "unsorted" })).toEqual(["b2"]);
     expect(ids({ libraryView: "archive" })).toEqual(["b3"]);
+  });
+
+  it("preserves cardSize when narrowing to CardRow", () => {
+    const narrowed = toCardRow({
+      aspect: null,
+      cardSize: "compact",
+      createdAt: null,
+      deletedAt: null,
+      id: "b1",
+      lastSeenAt: null,
+      parentId: null,
+      title: "Docs",
+      url: "https://developer.mozilla.org",
+    });
+    expect(narrowed.cardSize).toBe("compact");
   });
 });
