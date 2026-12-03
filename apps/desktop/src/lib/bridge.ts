@@ -72,6 +72,14 @@ export type BridgeActionResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly error: string; readonly ok: false };
 
+export type BridgeSaveBackupResult =
+  | { readonly ok: true; readonly savedPath: string }
+  | { readonly error: "cancelled" | "write-failed"; readonly ok: false };
+
+export type BridgeOpenBackupResult =
+  | { readonly ok: true; readonly text: string }
+  | { readonly error: "cancelled" | "read-failed"; readonly ok: false };
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkBridge {
@@ -88,9 +96,11 @@ export interface BookmarkBridge {
     handler: (event: PairingCompletedEvent) => void
   ) => Unsubscribe;
   onSyncState: (handler: (snapshot: SyncSnapshot) => void) => Unsubscribe;
+  openBackup: () => Promise<BridgeOpenBackupResult>;
   registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   resolveFavicon: (input: ResolveFaviconRequest) => Promise<string | null>;
+  saveBackup: (text: string) => Promise<BridgeSaveBackupResult>;
   sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
   setThemeSource: (theme: "dark" | "light" | "system") => Promise<void>;
   syncAddCustomRelay: (
@@ -167,9 +177,11 @@ const devStub: BookmarkBridge = {
   onSensorBatch: () => noop,
   onSyncPairingCompleted: () => noop,
   onSyncState: () => noop,
+  openBackup: () => Promise.resolve({ error: "cancelled", ok: false }),
   registerEvoluOwnerId: () => Promise.resolve(),
   resolveCover: () => Promise.resolve(null),
   resolveFavicon: () => Promise.resolve(null),
+  saveBackup: () => Promise.resolve({ error: "cancelled", ok: false }),
   sendSensorBatchAck: () => Promise.resolve(),
   setThemeSource: () => Promise.resolve(),
   syncAddCustomRelay: () =>
@@ -205,9 +217,11 @@ const BRIDGE_METHODS = [
   "onSensorBatch",
   "onSyncPairingCompleted",
   "onSyncState",
+  "openBackup",
   "registerEvoluOwnerId",
   "resolveCover",
   "resolveFavicon",
+  "saveBackup",
   "sendSensorBatchAck",
   "setThemeSource",
   "syncAddCustomRelay",

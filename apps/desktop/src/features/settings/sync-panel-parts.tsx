@@ -593,8 +593,9 @@ export const RecoverySection = ({
             </div>
           </div>
           <p className="text-ink-faint text-[11px]">
-            Save this 24-word phrase in a password manager as an emergency
-            backup in case you lose all your synced devices.
+            This phrase is the full backup of your library. With it, a new
+            device restores everything, including what a backup file leaves out.
+            Save it in a password manager.
           </p>
           <div className="flex flex-col gap-2">
             <div className="flex gap-2">

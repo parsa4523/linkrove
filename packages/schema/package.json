@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./apply": "./src/apply.ts",
+    "./backup": "./src/backup.ts",
     "./bridge": "./src/bridge.ts",
     "./ids": "./src/ids.ts",
     "./polyfill": "./src/polyfill.ts",

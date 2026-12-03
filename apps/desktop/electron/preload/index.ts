@@ -58,6 +58,16 @@ export type IpcActionResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly error: string; readonly ok: false };
 
+/** Mirrors SaveBackupResult / OpenBackupResult from electron/main/backup-ipc
+ * (desktop-owned contract; keep in lockstep). */
+export type IpcSaveBackupResult =
+  | { readonly ok: true; readonly savedPath: string }
+  | { readonly error: "cancelled" | "write-failed"; readonly ok: false };
+
+export type IpcOpenBackupResult =
+  | { readonly ok: true; readonly text: string }
+  | { readonly error: "cancelled" | "read-failed"; readonly ok: false };
+
 export type Unsubscribe = () => void;
 
 export interface BookmarkPreload {
@@ -78,11 +88,13 @@ export interface BookmarkPreload {
   readonly onSyncState: (
     handler: (snapshot: SyncSnapshot) => void
   ) => Unsubscribe;
+  readonly openBackup: () => Promise<IpcOpenBackupResult>;
   readonly registerEvoluOwnerId: (ownerId: string) => Promise<void>;
   readonly resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   readonly resolveFavicon: (
     input: ResolveFaviconRequest
   ) => Promise<string | null>;
+  readonly saveBackup: (text: string) => Promise<IpcSaveBackupResult>;
   readonly sendSensorBatchAck: (ack: SensorBatchAckMessage) => Promise<void>;
   readonly setThemeSource: (
     theme: "dark" | "light" | "system"
@@ -152,6 +164,8 @@ const api: BookmarkPreload = {
   onSyncPairingCompleted: (handler) =>
     subscribe(IPC_CHANNELS.syncPairingCompleted, handler),
   onSyncState: (handler) => subscribe(IPC_CHANNELS.syncState, handler),
+  openBackup: () =>
+    ipcRenderer.invoke(IPC_CHANNELS.openBackup) as Promise<IpcOpenBackupResult>,
   registerEvoluOwnerId: (ownerId) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.registerEvoluOwnerId,
@@ -166,6 +180,11 @@ const api: BookmarkPreload = {
     ipcRenderer.invoke(IPC_CHANNELS.resolveFavicon, input) as Promise<
       string | null
     >,
+  saveBackup: (text) =>
+    ipcRenderer.invoke(
+      IPC_CHANNELS.saveBackup,
+      text
+    ) as Promise<IpcSaveBackupResult>,
   sendSensorBatchAck: (ack) =>
     ipcRenderer.invoke(IPC_CHANNELS.sendSensorBatchAck, ack) as Promise<void>,
   setThemeSource: (theme) =>

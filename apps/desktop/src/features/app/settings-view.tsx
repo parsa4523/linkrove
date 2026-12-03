@@ -8,6 +8,7 @@ import {
   writeSkipArchiveConfirm,
 } from "../../lib/ui-prefs";
 import { AppearancePanel } from "../settings/appearance-panel";
+import { BackupPanel } from "../settings/backup-panel";
 import { SourcesPanel } from "../settings/sources-panel";
 import { SyncPanel } from "../settings/sync-panel";
 
@@ -42,6 +43,7 @@ export const SettingsView = ({
       <div className="app-no-drag flex flex-col gap-8 overflow-auto p-6">
         <SourcesPanel extensionStatus={extensionStatus} />
         <SyncPanel />
+        <BackupPanel />
         <AppearancePanel />
         <section className="flex flex-col gap-2">
           <h2 className="text-ink text-[15px] font-semibold">Confirmations</h2>

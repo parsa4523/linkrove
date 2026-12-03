@@ -13,6 +13,7 @@ import type { ManagedRuntime } from "effect";
 import { ipcMain, nativeTheme } from "electron";
 
 import { displayDomain } from "../../src/lib/site-detect";
+import { registerBackupIpc } from "./backup-ipc";
 import type { CapturePipeline } from "./capture-pipeline";
 import { registerCapturesIpc } from "./captures-ipc";
 import { IPC_CHANNELS as CHANNELS } from "./ipc-channels";
@@ -63,6 +64,7 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
     manager,
     resolver,
   });
+  registerBackupIpc();
 
   ipcMain.handle(CHANNELS.getConfig, () => ({
     deviceName: config.deviceName,
