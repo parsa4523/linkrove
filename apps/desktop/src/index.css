@@ -479,11 +479,17 @@ html.vibrancy main {
 .bicon:hover {
   background: var(--color-sunk);
 }
+/* The body is the sheet's scroll container, so it clips focus rings painted
+ * outside a control. The padding widens the clip box past the widest ring
+ * (2px offset + 2px width) and the matching negative margin keeps content in
+ * place; overflow-clip-margin does not apply to scroll containers. */
 .bbody {
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
+  padding: 6px;
+  margin: -6px;
 }
 .bfoot {
   margin-top: auto;

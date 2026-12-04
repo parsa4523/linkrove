@@ -83,7 +83,9 @@ export const Sidebar = (props: SidebarProps) => (
       onSelect={props.onSelectView}
     />
 
-    <div className="mt-1 min-h-0 flex-1 overflow-y-auto pr-0.5">
+    {/* px-1.5/-mx-1.5 widens the scroll container's clip box past the rows'
+        focus rings without moving them; the aside's own padding absorbs it. */}
+    <div className="-mx-1.5 mt-1 min-h-0 flex-1 overflow-y-auto px-1.5">
       <CollectionSection
         activeCollectionId={props.activeCollectionId}
         collections={props.collections}
