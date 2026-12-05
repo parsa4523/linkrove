@@ -9,6 +9,11 @@ import type { ReactNode } from "react";
 
 import { detectSite } from "../../lib/site-detect";
 import type { GridDensity } from "../../lib/ui-prefs";
+import type {
+  BookmarkMenuHandlers,
+  MoveTarget,
+} from "../context-menu/bookmark-context-menu";
+import { BookmarkMenuSurface } from "../context-menu/bookmark-menu-surface";
 import type { CardRow } from "./cards/bookmark-card";
 import { BookmarkCard } from "./cards/bookmark-card";
 import {
@@ -28,11 +33,11 @@ import {
   sectionOfOrder,
 } from "./wall-layout";
 
-interface BookmarkGridProps {
+interface BookmarkGridProps extends BookmarkMenuHandlers {
   readonly empty: ReactNode;
   readonly collectionNameOf: (collectionId: string | null) => string;
   readonly gridDensity?: GridDensity;
-  readonly onEdit?: (nodeId: string) => void;
+  readonly moveTargets: readonly MoveTarget[];
   readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onTagClick?: (tagName: string) => void;
@@ -50,7 +55,12 @@ export const BookmarkGrid = ({
   empty,
   collectionNameOf,
   gridDensity = "dynamic",
+  moveTargets,
+  onArchive,
+  onCopy,
   onEdit,
+  onMoveTo,
+  onOpen,
   onPermanentDelete,
   onRestore,
   onTagClick,
@@ -184,7 +194,19 @@ export const BookmarkGrid = ({
   });
 
   return (
-    <div className="app-no-drag flex min-h-0 flex-1 flex-col overflow-auto pt-3.5 pr-3 pb-6 pl-4">
+    <BookmarkMenuSurface
+      className="app-no-drag flex min-h-0 flex-1 flex-col overflow-auto pt-3.5 pr-3 pb-6 pl-4"
+      moveTargets={moveTargets}
+      onArchive={onArchive}
+      onCopy={onCopy}
+      onEdit={onEdit}
+      onMoveTo={onMoveTo}
+      onOpen={onOpen}
+      onPermanentDelete={onPermanentDelete}
+      onRestore={onRestore}
+      onToggleFavorite={onToggleFavorite}
+      rows={rows}
+    >
       {rows.length === 0 ? empty : null}
       <div
         ref={wallRef}
@@ -240,6 +262,6 @@ export const BookmarkGrid = ({
           </SortableContext>
         ) : null}
       </div>
-    </div>
+    </BookmarkMenuSurface>
   );
 };

@@ -42,6 +42,7 @@ import type { SheetRequest } from "./features/bookmarks/bookmark-sheet";
 import { BookmarksView } from "./features/bookmarks/bookmarks-view";
 import type { CardRow } from "./features/bookmarks/cards/bookmark-card";
 import { BookmarkDndContext } from "./features/bookmarks/dnd-context";
+import { isValidUrl } from "./features/bookmarks/sheet/commits";
 import type { SortMode } from "./features/bookmarks/sort-rows";
 import { CommandPalette } from "./features/command/command-palette";
 import type { PaletteBookmarkInput } from "./features/command/palette-model";
@@ -168,6 +169,16 @@ export default function App() {
   const [mainView, setMainView] = useState<MainView>("bookmarks");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingRenameId, setPendingRenameId] = useState<string | null>(null);
+  // Strip context-menu requests for the sidebar's inline collection forms.
+  const [stripCreateId, setStripCreateId] = useState<string | null>(null);
+  const [stripRenameId, setStripRenameId] = useState<string | null>(null);
+  const onStripRequestChange = useCallback(
+    (createId: string | null, renameId: string | null): void => {
+      setStripCreateId(createId);
+      setStripRenameId(renameId);
+    },
+    []
+  );
   const [rootCreateOpen, setRootCreateOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [filterTerm, setFilterTerm] = useState("");
@@ -481,6 +492,29 @@ export default function App() {
     [allRows, collectionNameOf, moveNode, showToast]
   );
 
+  const onCopyLink = useCallback(
+    (url: string): void => {
+      void navigator.clipboard.writeText(url);
+      showToast({ message: "Link copied" });
+    },
+    [showToast]
+  );
+
+  const onOpenUrl = useCallback((url: string): void => {
+    if (isValidUrl(url)) {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  }, []);
+
+  const menuMoveTargets = useMemo(
+    () =>
+      liveCollectionRows.map((row) => ({
+        id: row.id,
+        title: row.title === "" ? "Untitled" : row.title,
+      })),
+    [liveCollectionRows]
+  );
+
   const onTagClick = useCallback(
     (tagName: string): void => {
       const tag = tagViews.find((row) => row.name === tagName);
@@ -494,7 +528,12 @@ export default function App() {
   const sharedViewProps = {
     collectionNameOf,
     empty: emptyNode,
+    moveTargets: menuMoveTargets,
+    onArchive: requestArchiveSingle,
+    onCopy: onCopyLink,
     onEdit: openEditSheet,
+    onMoveTo: onMoveWithUndo,
+    onOpen: onOpenUrl,
     onPermanentDelete: requestPermanentDelete,
     onRestore: restoreNode,
     onTagClick,
@@ -595,10 +634,13 @@ export default function App() {
             onRenameCollection={renameCollection}
             onRenameTag={renameTag}
             onRootCreateChange={setRootCreateOpen}
+            onStripRequestChange={onStripRequestChange}
             onSelectCollection={selectCollection}
             onSelectTag={selectTag}
             onSelectView={selectView}
             pendingRenameId={pendingRenameId}
+            requestedCreateId={stripCreateId}
+            requestedRenameId={stripRenameId}
             rootCreateOpen={rootCreateOpen}
             sourceRows={sourceViews}
             tagRows={tagViews}
@@ -676,6 +718,9 @@ export default function App() {
                     onCreate={() => {
                       setSheet({ mode: "add" });
                     }}
+                    onCreateCollectionChild={(collectionId) => {
+                      onStripRequestChange(collectionId, null);
+                    }}
                     onEmptyArchive={
                       libraryView === "archive" &&
                       archivedBookmarkIds.length > 0
@@ -690,6 +735,9 @@ export default function App() {
                     }}
                     onSelectCrumb={selectCollection}
                     onSortMode={setSortMode}
+                    onStartCollectionRename={(collectionId) => {
+                      onStripRequestChange(null, collectionId);
+                    }}
                     onViewMode={setViewMode}
                     pairedBrowsers={Math.max(
                       extensionStatus.connected,

@@ -6,7 +6,10 @@ import { Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 
+import { ContextMenuFrame } from "../../ui/context-menu";
 import { collectionDroppableId } from "../bookmarks/dnd-context";
+import { CollectionContextMenu } from "../context-menu/collection-context-menu";
+import { dataAttributeOf } from "../context-menu/target-of";
 import { CollectionForm } from "./collection-form";
 import { toneColorOf } from "./collection-palette";
 import { CollectionRow } from "./collection-row";
@@ -32,6 +35,13 @@ interface CollectionSectionProps {
   readonly onRootCreateChange: (open: boolean) => void;
   readonly onSelectCollection: (collectionId: string | null) => void;
   readonly pendingRenameId: string | null;
+  /** Ids requested from the subcollection strip's context menu. */
+  readonly requestedCreateId: string | null;
+  readonly requestedRenameId: string | null;
+  readonly onStripRequestChange: (
+    createId: string | null,
+    renameId: string | null
+  ) => void;
   readonly rootCreateOpen: boolean;
 }
 
@@ -134,7 +144,7 @@ const CollectionDropRow = ({
     id: collectionDroppableId(collection.id),
   });
   return (
-    <div data-id={dataId} ref={setNodeRef}>
+    <div data-collection-id={collection.id} data-id={dataId} ref={setNodeRef}>
       <CollectionRow
         active={active}
         count={collection.count}
@@ -275,6 +285,9 @@ export const CollectionSection = ({
   onRootCreateChange,
   onSelectCollection,
   pendingRenameId,
+  onStripRequestChange,
+  requestedCreateId,
+  requestedRenameId,
   rootCreateOpen,
 }: CollectionSectionProps) => {
   const [open, setOpen] = useState(() =>
@@ -339,6 +352,36 @@ export const CollectionSection = ({
     }
   }, [collections, onPendingRenameChange, pendingRenameId]);
 
+  // A context menu on the subcollection strip asks for a row's inline form
+  // here: open the section, reveal the row's ancestors, mark it, and release
+  // the request.
+  useEffect(() => {
+    const target = requestedCreateId ?? requestedRenameId;
+    if (target === null) {
+      return;
+    }
+    setOpen(true);
+    setExpandedIds((previous) => {
+      const missing = ancestorIdsOf(target, collections).filter(
+        (id) => !previous.has(id)
+      );
+      return missing.length === 0
+        ? previous
+        : new Set([...previous, ...missing]);
+    });
+    setCreatingIds((previous) =>
+      requestedCreateId === null
+        ? previous
+        : new Set([...previous, requestedCreateId])
+    );
+    setRenamingIds((previous) =>
+      requestedRenameId === null
+        ? previous
+        : new Set([...previous, requestedRenameId])
+    );
+    onStripRequestChange(null, null);
+  }, [collections, onStripRequestChange, requestedCreateId, requestedRenameId]);
+
   /** Expands/collapses one node and persists the resulting set. */
   const toggleExpanded = (id: string): void => {
     setExpandedIds((previous) => {
@@ -383,59 +426,74 @@ export const CollectionSection = ({
         }
       />
       {open ? (
-        <div className="flex flex-col gap-0.5">
-          {rootCreateOpen ? (
-            <CollectionForm
-              data-id="collection-form-root"
-              depth={0}
-              label="New collection"
-              onCancel={() => {
-                onRootCreateChange(false);
+        <ContextMenuFrame<string>
+          menu={(collectionId) => (
+            <CollectionContextMenu
+              collectionId={collectionId}
+              onCreateChild={(id) => {
+                toggleId(id, setCreatingIds);
               }}
-              onCommit={(title) => {
-                onRootCreateChange(false);
-                onCreateCollection(null, title);
+              onStartRename={(id) => {
+                toggleId(id, setRenamingIds);
               }}
             />
-          ) : null}
-          {collections.map((collection) => (
-            <CollectionBranch
-              activeCollectionId={activeCollectionId}
-              collection={collection}
-              creatingIds={creatingIds}
-              expandedIds={expandedIds}
-              key={collection.id}
-              onCancelCreate={(parentId) => {
-                toggleId(parentId, setCreatingIds);
-              }}
-              onCancelRename={(collectionId) => {
-                toggleId(collectionId, setRenamingIds);
-              }}
-              onCommitCreate={(parentId, title) => {
-                toggleId(parentId, setCreatingIds);
-                onCreateCollection(parentId, title);
-              }}
-              onCommitRename={(collectionId, title) => {
-                toggleId(collectionId, setRenamingIds);
-                onRenameCollection(collectionId, title);
-              }}
-              onCreateChild={(collectionId) => {
-                toggleId(collectionId, setCreatingIds);
-              }}
-              onSelectCollection={onSelectCollection}
-              onStartRename={(collectionId) => {
-                toggleId(collectionId, setRenamingIds);
-              }}
-              onToggleExpanded={toggleExpanded}
-              renamingIds={renamingIds}
-            />
-          ))}
-          {collections.length === 0 && !rootCreateOpen ? (
-            <p className="text-ink-faint px-2.5 py-1 text-[11px]">
-              No collections yet.
-            </p>
-          ) : null}
-        </div>
+          )}
+          targetOf={(element) => dataAttributeOf(element, "data-collection-id")}
+        >
+          <div className="flex flex-col gap-0.5">
+            {rootCreateOpen ? (
+              <CollectionForm
+                data-id="collection-form-root"
+                depth={0}
+                label="New collection"
+                onCancel={() => {
+                  onRootCreateChange(false);
+                }}
+                onCommit={(title) => {
+                  onRootCreateChange(false);
+                  onCreateCollection(null, title);
+                }}
+              />
+            ) : null}
+            {collections.map((collection) => (
+              <CollectionBranch
+                activeCollectionId={activeCollectionId}
+                collection={collection}
+                creatingIds={creatingIds}
+                expandedIds={expandedIds}
+                key={collection.id}
+                onCancelCreate={(parentId) => {
+                  toggleId(parentId, setCreatingIds);
+                }}
+                onCancelRename={(collectionId) => {
+                  toggleId(collectionId, setRenamingIds);
+                }}
+                onCommitCreate={(parentId, title) => {
+                  toggleId(parentId, setCreatingIds);
+                  onCreateCollection(parentId, title);
+                }}
+                onCommitRename={(collectionId, title) => {
+                  toggleId(collectionId, setRenamingIds);
+                  onRenameCollection(collectionId, title);
+                }}
+                onCreateChild={(collectionId) => {
+                  toggleId(collectionId, setCreatingIds);
+                }}
+                onSelectCollection={onSelectCollection}
+                onStartRename={(collectionId) => {
+                  toggleId(collectionId, setRenamingIds);
+                }}
+                onToggleExpanded={toggleExpanded}
+                renamingIds={renamingIds}
+              />
+            ))}
+            {collections.length === 0 && !rootCreateOpen ? (
+              <p className="text-ink-faint px-2.5 py-1 text-[11px]">
+                No collections yet.
+              </p>
+            ) : null}
+          </div>
+        </ContextMenuFrame>
       ) : null}
     </section>
   );

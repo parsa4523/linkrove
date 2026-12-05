@@ -1104,7 +1104,9 @@ html.vibrancy main {
 .menu-trigger:hover {
   background: color-mix(in srgb, var(--color-surface) 92%, var(--color-ink));
 }
-.menu-trigger[data-open="true"] {
+/* Base UI state attributes carry an empty value, and the menu trigger's is
+ * data-popup-open (it never emits data-open): presence selectors only. */
+.menu-trigger[data-popup-open] {
   background: var(--color-accent-soft);
   color: var(--color-accent-deep);
   border-color: color-mix(in srgb, var(--color-accent) 30%, transparent);
@@ -1132,7 +1134,7 @@ html.vibrancy main {
   color: var(--color-ink-2);
 }
 .menu-item:hover,
-.menu-item[data-highlighted="true"] {
+.menu-item[data-highlighted] {
   background: var(--color-sunk);
   color: var(--color-ink);
 }
@@ -1180,6 +1182,45 @@ html.vibrancy main {
 .menu-item[data-checked] {
   color: var(--color-accent-deep);
   font-weight: 500;
+}
+/*
+ * Context menu rows: a fixed leading icon slot so labels line up whether or
+ * not a row has an icon, a quiet trailing hint, and the destructive variant.
+ */
+.menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex: none;
+  color: var(--color-ink-faint);
+}
+.menu-item:hover .menu-icon,
+.menu-item[data-highlighted] .menu-icon {
+  color: var(--color-ink);
+}
+.menu-hint {
+  margin-left: auto;
+  padding-left: 18px;
+  font-size: 11px;
+  color: var(--color-ink-faint);
+}
+.menu-item-danger {
+  color: var(--color-danger);
+}
+.menu-item-danger:hover,
+.menu-item-danger[data-highlighted] {
+  background: color-mix(in srgb, var(--color-danger) 12%, transparent);
+  color: var(--color-danger);
+}
+.menu-item-danger .menu-icon,
+.menu-item-danger:hover .menu-icon,
+.menu-item-danger[data-highlighted] .menu-icon {
+  color: var(--color-danger);
+}
+.menu-item[data-disabled] {
+  opacity: 0.45;
+  cursor: default;
 }
 
 /*

@@ -105,7 +105,7 @@ export const ListRow = ({
   }
 
   return (
-    <div className={rowClass} onClick={onBodyClick}>
+    <div className={rowClass} data-bookmark-id={row.id} onClick={onBodyClick}>
       <Favicon host={site.domain} pageUrl={row.url} title={row.title} />
       <p className="lr-title">{titleDisplayOf(row.title)}</p>
       {urlCell}

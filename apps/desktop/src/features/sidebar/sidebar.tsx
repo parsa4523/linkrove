@@ -31,6 +31,13 @@ interface SidebarProps {
   readonly onSelectCollection: (collectionId: string | null) => void;
   readonly onSelectTag: (tagId: string | null) => void;
   readonly onSelectView: (view: LibraryView) => void;
+  /** Ids requested from the subcollection strip's context menu. */
+  readonly requestedCreateId: string | null;
+  readonly requestedRenameId: string | null;
+  readonly onStripRequestChange: (
+    createId: string | null,
+    renameId: string | null
+  ) => void;
   readonly pendingRenameId: string | null;
   readonly rootCreateOpen: boolean;
   readonly sourceRows: readonly SourceView[];
@@ -94,7 +101,10 @@ export const Sidebar = (props: SidebarProps) => (
         onRenameCollection={props.onRenameCollection}
         onRootCreateChange={props.onRootCreateChange}
         onSelectCollection={props.onSelectCollection}
+        onStripRequestChange={props.onStripRequestChange}
         pendingRenameId={props.pendingRenameId}
+        requestedCreateId={props.requestedCreateId}
+        requestedRenameId={props.requestedRenameId}
         rootCreateOpen={props.rootCreateOpen}
       />
       <TagCloud

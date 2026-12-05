@@ -25,12 +25,14 @@ export interface BookmarksViewProps {
   readonly listProps: Omit<React.ComponentProps<typeof ListView>, "empty">;
   readonly onClearTag: (() => void) | undefined;
   readonly onCreate: () => void;
+  readonly onCreateCollectionChild: (collectionId: string) => void;
   readonly onEmptyArchive?: () => void;
   readonly onFilterOpen: (open: boolean) => void;
   readonly onFilterTerm: (term: string) => void;
   readonly onGridDensity: (density: GridDensity) => void;
   readonly onOpenSettings: () => void;
   readonly onSelectCrumb: (collectionId: string | null) => void;
+  readonly onStartCollectionRename: (collectionId: string) => void;
   readonly onSortMode: (mode: SortMode) => void;
   readonly onViewMode: (mode: "grid" | "list") => void;
   readonly pairedBrowsers: number;
@@ -55,6 +57,7 @@ export const BookmarksView = ({
   listProps,
   onClearTag,
   onCreate,
+  onCreateCollectionChild,
   onEmptyArchive,
   onFilterOpen,
   onFilterTerm,
@@ -62,6 +65,7 @@ export const BookmarksView = ({
   onOpenSettings,
   onSelectCrumb,
   onSortMode,
+  onStartCollectionRename,
   onViewMode,
   pairedBrowsers,
   rowsCount,
@@ -104,7 +108,12 @@ export const BookmarksView = ({
         viewMode={viewMode}
       />
       {showStrip ? (
-        <SubcollectionStrip chips={subcollections} onSelect={onSelectCrumb} />
+        <SubcollectionStrip
+          chips={subcollections}
+          onCreateChild={onCreateCollectionChild}
+          onSelect={onSelectCrumb}
+          onStartRename={onStartCollectionRename}
+        />
       ) : null}
       {onboarding}
       {viewMode === "list" ? (

@@ -84,6 +84,7 @@ export const CardFaceView = ({
       className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}${
         selected === true ? " card-selected" : ""
       }`}
+      data-bookmark-id={row.id}
       onPointerMove={live ? handlePointerMove : undefined}
       ref={articleRef}
     >
