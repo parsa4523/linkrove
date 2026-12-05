@@ -171,6 +171,7 @@ export default function App() {
   const [rootCreateOpen, setRootCreateOpen] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [filterTerm, setFilterTerm] = useState("");
+  const [filterOpen, setFilterOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(
     new Set()
   );
@@ -335,6 +336,13 @@ export default function App() {
     setSelectedIds(new Set());
   }, []);
 
+  // Navigation resets the filter from outside the toolbar, where the
+  // collapsed/expanded state lives — so it must close the input too.
+  const clearFilter = useCallback((): void => {
+    setFilterTerm("");
+    setFilterOpen(false);
+  }, []);
+
   const openEditSheet = useCallback((nodeId: string): void => {
     setSheet({ mode: "edit", nodeId });
   }, []);
@@ -342,12 +350,12 @@ export default function App() {
   const { revealBookmark, selectCollection, selectTag, selectView } =
     useNavigation({
       allBookmarkRows,
+      clearFilter,
       clearSelection,
       liveCollectionIds,
       onOpenEdit: openEditSheet,
       setActiveTagId,
       setCurrentCollectionId,
-      setFilterTerm,
       setLibraryView,
       setMainView,
     });
@@ -518,7 +526,7 @@ export default function App() {
       setSheet({ mode: "add" });
     },
     onFocusFilter: () => {
-      document.querySelector<HTMLInputElement>(".tbar-filter")?.focus();
+      setFilterOpen(true);
     },
     onOpenSettings: () => {
       setMainView("settings");
@@ -649,6 +657,7 @@ export default function App() {
                     bookmarksLive={counts.live}
                     crumbs={crumbs}
                     empty={emptyNode}
+                    filterOpen={filterOpen}
                     filterTerm={filterTerm}
                     gridDensity={gridDensity}
                     gridProps={{
@@ -673,6 +682,7 @@ export default function App() {
                         ? requestEmptyArchive
                         : undefined
                     }
+                    onFilterOpen={setFilterOpen}
                     onFilterTerm={setFilterTerm}
                     onGridDensity={setGridDensity}
                     onOpenSettings={() => {

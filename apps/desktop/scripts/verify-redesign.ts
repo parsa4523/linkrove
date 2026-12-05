@@ -104,14 +104,26 @@ const evaluate = async (expression: string): Promise<unknown> => {
 const ready = (await evaluate("document.readyState")) as string;
 log(`attached, readyState=${ready}`);
 
-// 1. App shell renders with the new toolbar filter input.
+// 1. App shell renders the collapsed toolbar filter: a search button at
+// rest, which expands into the input on click.
+const searchButton = await evaluate(
+  `document.querySelector('button[aria-label="Filter current view"]') !== null`
+);
+if (searchButton !== true) {
+  fail("toolbar filter button (aria-label=Filter current view) missing");
+}
+log("toolbar filter button present");
+await evaluate(
+  `document.querySelector('button[aria-label="Filter current view"]').click()`
+);
+await sleep(400);
 const filter = await evaluate(
   `document.querySelector(".tbar-filter") !== null`
 );
 if (filter !== true) {
-  fail("toolbar filter input (.tbar-filter) missing");
+  fail("toolbar filter input (.tbar-filter) did not expand");
 }
-log("toolbar filter present");
+log("toolbar filter expands on click");
 
 // 2. Wall cards mount; count them.
 const cardCount = (await evaluate(
@@ -146,6 +158,11 @@ if (cardCount > 1) {
       setter.call(input, "");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`
+  );
+  await sleep(400);
+  // Collapse back to the resting search button (Escape clears + closes).
+  await evaluate(
+    `document.querySelector(".tbar-filter").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`
   );
   await sleep(400);
   log("filter cleared");
@@ -185,20 +202,39 @@ if (cleared !== 0) {
 }
 log("Escape clears the selection");
 
-// 5. Sort menu opens via the Base UI trigger and offers the three orders.
-await evaluate(`document.querySelector(".menu-trigger")?.click()`);
+// 5. View menu opens via the Base UI trigger and offers layout, density
+// and the three sort orders.
+await evaluate(
+  `document.querySelector('button[aria-label="View options"]').click()`
+);
 await sleep(500);
 const menuItems = (await evaluate(
-  'document.querySelectorAll(".menu-item").length'
+  `document.querySelectorAll(".menu-popup [role^=menuitem]").length`
 )) as number;
-log(`sort menu items: ${menuItems}`);
-if (menuItems < 3) {
-  fail("sort menu did not render its three items");
+const sortItems = (await evaluate(
+  `[...document.querySelectorAll('.menu-popup [role="menuitemradio"]')].filter((el) => /Recently added|Title|URL/.test(el.textContent)).length`
+)) as number;
+log(`view menu items: ${menuItems} (sort: ${sortItems})`);
+if (sortItems !== 3) {
+  fail(`view menu did not render its three sort orders (${sortItems})`);
+}
+const menuOpen = await evaluate(
+  `document.querySelector('button[aria-label="View options"]').hasAttribute("data-popup-open")`
+);
+if (menuOpen !== true) {
+  fail("view options trigger did not report its open state");
 }
 await evaluate(
-  `document.querySelector(".menu-trigger")?.dispatchEvent(new MouseEvent("click", { bubbles: true }))`
+  `document.querySelector('.menu-popup').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`
 );
-log("sort menu verified");
+await sleep(400);
+const menuClosed = await evaluate(
+  `document.querySelector(".menu-popup") === null`
+);
+if (menuClosed !== true) {
+  fail("view menu did not close on Escape");
+}
+log("view menu verified");
 
 // 6. Section headers appear when recency-sorted with fresh rows.
 const sectionLabels = (await evaluate(

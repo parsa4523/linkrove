@@ -18,6 +18,7 @@ export interface BookmarksViewProps {
   readonly bookmarksLive: number;
   readonly crumbs: readonly Crumb[];
   readonly empty: ReactNode;
+  readonly filterOpen: boolean;
   readonly filterTerm: string;
   readonly gridDensity: GridDensity;
   readonly gridProps: Omit<React.ComponentProps<typeof BookmarkGrid>, "empty">;
@@ -25,6 +26,7 @@ export interface BookmarksViewProps {
   readonly onClearTag: (() => void) | undefined;
   readonly onCreate: () => void;
   readonly onEmptyArchive?: () => void;
+  readonly onFilterOpen: (open: boolean) => void;
   readonly onFilterTerm: (term: string) => void;
   readonly onGridDensity: (density: GridDensity) => void;
   readonly onOpenSettings: () => void;
@@ -46,6 +48,7 @@ export const BookmarksView = ({
   bookmarksLive,
   crumbs,
   empty,
+  filterOpen,
   filterTerm,
   gridDensity,
   gridProps,
@@ -53,6 +56,7 @@ export const BookmarksView = ({
   onClearTag,
   onCreate,
   onEmptyArchive,
+  onFilterOpen,
   onFilterTerm,
   onGridDensity,
   onOpenSettings,
@@ -82,11 +86,13 @@ export const BookmarksView = ({
       <Toolbar
         countLabel={rowsCount.toLocaleString()}
         crumbs={crumbs}
+        filterOpen={filterOpen}
         filterTerm={filterTerm}
         gridDensity={gridDensity}
         onClearTag={onClearTag}
         onCreate={onCreate}
         onEmptyArchive={onEmptyArchive}
+        onFilterOpen={onFilterOpen}
         onFilterTerm={onFilterTerm}
         onGridDensity={onGridDensity}
         onSortMode={onSortMode}

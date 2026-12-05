@@ -1146,6 +1146,41 @@ html.vibrancy main {
   flex: none;
   font-size: 10px;
 }
+/*
+ * View menu parts: group labels, a hairline between groups, and the
+ * leading slot every radio/checkbox item reserves so labels align.
+ */
+.menu-label {
+  padding: 6px 10px 4px;
+  font: 500 10.5px/1.2 var(--font-sans);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+}
+.menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--color-line);
+}
+.menu-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  flex: none;
+  color: var(--color-accent-deep);
+}
+/* Base UI emits state attributes with an empty value, so these are
+ * presence selectors — `[data-checked="true"]` never matches. */
+.menu-item[data-unchecked]::before {
+  content: "";
+  width: 14px;
+  flex: none;
+}
+.menu-item[data-checked] {
+  color: var(--color-accent-deep);
+  font-weight: 500;
+}
 
 /*
  * Toast viewport — bottom-center floating feedback strip with undo affordance.
@@ -1240,6 +1275,56 @@ html.vibrancy main {
 .tbar-filter:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: -1px;
+}
+
+/*
+ * Toolbar icon buttons (search, view menu) + the round New button. The
+ * icon buttons carry no border or fill at rest — only New does.
+ */
+.tbar-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-ink-2);
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+.tbar-icon:hover,
+.tbar-icon[data-popup-open],
+.tbar-icon[data-on] {
+  background: var(--color-sunk);
+  color: var(--color-ink);
+}
+.tbar-icon-on {
+  background: var(--color-accent-soft);
+  color: var(--color-accent-deep);
+}
+.tbar-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+.tbar-new:hover {
+  filter: brightness(1.08);
+}
+.tbar-new:active {
+  filter: brightness(0.95);
 }
 
 /*

@@ -31,7 +31,7 @@ Preconditions:
 - **Trash.** Back on `All bookmarks`, click `button[aria-label="Trash bookmark"]`. Card leaves the grid; sidebar `Archived` count increments.
 - **Restore.** Click the sidebar `Archived` row; the trashed card renders dimmed with a `Restore` button. Click `Restore`. Card leaves Archived; return to `All bookmarks` to confirm.
 - **Tag.** Open the card's sheet (`Edit bookmark`), type a unique tag name into the Tags field input and press Enter. A chip with the tag name renders in the sheet; close, and the chip appears in the sidebar Tags section. Click the chip: toolbar gains `#<tag>` chip and the grid filters to the tagged card. Click `button[aria-label^="Clear tag filter"]` to reset.
-- **Sort + view.** Click the sort dropdown button (text = current mode), then the `Title` option in the opened menu. Re-read card order. Click `aria-label="List view"`; the list replaces the grid. Toggle back via `⌘G`.
+- **Sort + view.** Click `button[aria-label="View options"]`, then the `Title` item in the opened `.menu-popup` (menu closes on pick). Re-read card order. Reopen it and click the `List` item; the list replaces the grid (rows expose `aria-label="Archive bookmark"`, not `Trash bookmark`). Toggle back via `⌘G`.
 - **Proof.** Screenshots at each state change into `artifacts/organize/`, body-text dumps after each mutation, `proof.md` with expressions + observed results.
 
 ## Gotchas

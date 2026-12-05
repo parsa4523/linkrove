@@ -11,12 +11,12 @@ export interface NavigationArgs {
     readonly id: string;
     readonly parentId: string | null;
   }[];
+  readonly clearFilter: () => void;
   readonly clearSelection: () => void;
   readonly liveCollectionIds: ReadonlySet<string>;
   readonly onOpenEdit: (nodeId: string) => void;
   readonly setActiveTagId: (tagId: string | null) => void;
   readonly setCurrentCollectionId: (id: string | null) => void;
-  readonly setFilterTerm: (term: string) => void;
   readonly setLibraryView: (view: LibraryView) => void;
   readonly setMainView: (view: "bookmarks" | "settings") => void;
 }
@@ -31,20 +31,20 @@ export interface Navigation {
 export const useNavigation = (args: NavigationArgs): Navigation => {
   const {
     allBookmarkRows,
+    clearFilter,
     clearSelection,
     liveCollectionIds,
     onOpenEdit,
     setActiveTagId,
     setCurrentCollectionId,
-    setFilterTerm,
     setLibraryView,
     setMainView,
   } = args;
 
   const resetViewState = useCallback((): void => {
     clearSelection();
-    setFilterTerm("");
-  }, [clearSelection, setFilterTerm]);
+    clearFilter();
+  }, [clearFilter, clearSelection]);
 
   // Palette ⌘↵ reveal: navigate to the bookmark's containing collection (or
   // All bookmarks when unfiled) and open its edit sheet. The palette closes
