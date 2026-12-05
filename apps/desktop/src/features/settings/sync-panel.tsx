@@ -215,7 +215,7 @@ export const SyncPanel = () => {
     <section className="flex flex-col gap-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h2 className="text-ink text-[15px] font-semibold">Sync</h2>
+          <h2 className="text-ink text-md font-semibold">Sync</h2>
           <p className="text-ink-soft flex items-center gap-2 text-xs">
             <span
               className={`inline-block size-2 shrink-0 rounded-full ${dotClassOf(summary.tone)}`}
@@ -318,7 +318,7 @@ export const SyncPanel = () => {
               {joinFeedback.text}
             </p>
           )}
-          <p className="text-ink-faint text-[11px]">
+          <p className="text-ink-faint text-xs">
             If the other computer is on your Wi-Fi, it will also appear
             automatically under <strong>Nearby on Wi-Fi</strong> below.
           </p>

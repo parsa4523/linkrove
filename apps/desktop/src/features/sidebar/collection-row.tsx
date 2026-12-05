@@ -36,7 +36,7 @@ const stateClassOf = (dropping: boolean, active: boolean): string => {
 const DuotoneFolder = ({ toneColor }: { readonly toneColor: string }) => (
   <svg
     aria-hidden
-    className="size-[14px] shrink-0"
+    className="size-3.5 shrink-0"
     fill="none"
     viewBox="0 0 16 16"
   >
@@ -67,7 +67,7 @@ export const CollectionRow = ({
 }: CollectionRowProps) => (
   <div className="group/fr relative">
     <button
-      className={`app-no-drag relative flex h-[29px] w-full items-center gap-1.5 rounded-[8px] border pr-2 text-left text-[12.5px] font-medium transition-colors ${stateClassOf(dropping, active)}`}
+      className={`app-no-drag rounded-control text-caption relative flex h-7.25 w-full items-center gap-1.5 border pr-2 text-left font-medium transition-colors ${stateClassOf(dropping, active)}`}
       onClick={onSelect}
       style={{ paddingLeft: `${String(depth * 12 + 6)}px` }}
       type="button"
@@ -89,7 +89,7 @@ export const CollectionRow = ({
       <DuotoneFolder toneColor={toneColor} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span
-        className={`text-[11px] font-medium tabular-nums group-focus-within/fr:hidden group-hover/fr:hidden ${
+        className={`text-xs font-medium tabular-nums group-focus-within/fr:hidden group-hover/fr:hidden ${
           active ? "text-ink-soft" : "text-ink-faint"
         }`}
       >
@@ -99,7 +99,7 @@ export const CollectionRow = ({
     <span className="app-no-drag absolute inset-y-0 right-1 flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within/fr:opacity-100 group-hover/fr:opacity-100">
       <button
         aria-label={`Rename collection ${title}`}
-        className="text-ink-faint hover:bg-ink/8 hover:text-ink flex size-5 items-center justify-center rounded-[5px]"
+        className="text-ink-faint hover:bg-ink/8 hover:text-ink flex size-5 items-center justify-center rounded-xs"
         onClick={(event) => {
           event.stopPropagation();
           onRename();
@@ -110,7 +110,7 @@ export const CollectionRow = ({
       </button>
       <button
         aria-label={`New collection inside ${title}`}
-        className="text-ink-faint hover:bg-ink/8 hover:text-ink flex size-5 items-center justify-center rounded-[5px]"
+        className="text-ink-faint hover:bg-ink/8 hover:text-ink flex size-5 items-center justify-center rounded-xs"
         onClick={(event) => {
           event.stopPropagation();
           onCreateChild();

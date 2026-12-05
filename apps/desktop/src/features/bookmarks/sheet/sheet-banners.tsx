@@ -33,7 +33,7 @@ const DuplicateBanner = ({
   if (match.trashed && onRestore !== undefined) {
     action = (
       <button
-        className="bg-surface border-line text-ink hover:bg-sunk shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+        className="bg-surface border-line text-ink hover:bg-sunk shrink-0 rounded-lg border px-2.5 py-1 text-xs font-medium"
         onClick={() => {
           onRestore(match.id, true);
           onOpenExisting?.(match.id);
@@ -46,7 +46,7 @@ const DuplicateBanner = ({
   } else if (onOpenExisting !== undefined) {
     action = (
       <button
-        className="bg-surface border-line text-ink hover:bg-sunk shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+        className="bg-surface border-line text-ink hover:bg-sunk shrink-0 rounded-lg border px-2.5 py-1 text-xs font-medium"
         onClick={() => {
           onOpenExisting(match.id);
         }}
@@ -107,14 +107,14 @@ export const SheetBanners = ({
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
           <button
-            className="text-ink-3 hover:text-ink px-1.5 py-1 text-[11px]"
+            className="text-ink-3 hover:text-ink px-1.5 py-1 text-xs"
             onClick={onDismissClipboard}
             type="button"
           >
             Dismiss
           </button>
           <button
-            className="bg-accent text-on-accent rounded-lg px-2.5 py-1 text-[11px] font-medium"
+            className="bg-accent text-on-accent rounded-lg px-2.5 py-1 text-xs font-medium"
             onClick={() => {
               onPasteClipboard(clipboardOffer);
             }}

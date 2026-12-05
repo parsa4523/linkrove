@@ -158,7 +158,7 @@ window.__smoke = {
   openAdd: async () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", metaKey: true, cancelable: true }));
     await new Promise((r) => setTimeout(r, 300));
-    return { found: document.querySelector(".bshell") !== null };
+    return { found: document.querySelector('[data-slot="sheet-shell"]') !== null };
   },
   addDisabled: async () => {
     // Poll for the footer's mount (cold boots render it past a fixed 300ms
@@ -166,7 +166,7 @@ window.__smoke = {
     const pollLimit = 30;
     return await new Promise((resolve) => {
       const tryFind = (tries) => {
-        const btn = [...document.querySelectorAll(".bfoot button")]
+        const btn = [...document.querySelectorAll('[data-slot="sheet-footer"] button')]
           .find((b) => b.textContent.includes("Add bookmark"));
         if (btn !== undefined) { resolve(btn.disabled); return; }
         if (tries <= 0) { resolve(null); return; }
@@ -176,7 +176,7 @@ window.__smoke = {
     });
   },
   clickAdd: () => {
-    const btn = [...document.querySelectorAll(".bfoot button")].find((b) => b.textContent.includes("Add bookmark"));
+    const btn = [...document.querySelectorAll('[data-slot="sheet-footer"] button')].find((b) => b.textContent.includes("Add bookmark"));
     if (btn && !btn.disabled) { btn.click(); return true; }
     return false;
   },
@@ -187,7 +187,7 @@ window.__smoke = {
     return new Promise((resolve) => {
       const tryFill = (tries) => {
         const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
-        const inputs = [...document.querySelectorAll(".bshell .tfield")];
+        const inputs = [...document.querySelectorAll('[data-slot="sheet-shell"] [data-slot="text-field"]')];
         const urlInput = inputs[0];
         const titleInput = inputs[1];
         if (urlInput === undefined || titleInput === undefined) {
@@ -204,7 +204,7 @@ window.__smoke = {
       tryFill(pollLimit);
     });
   },
-  sheetOpen: () => document.querySelector(".bshell") !== null,
+  sheetOpen: () => document.querySelector('[data-slot="sheet-shell"]') !== null,
 };`;
 
 interface CheckResult {

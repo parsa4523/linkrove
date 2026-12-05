@@ -73,7 +73,7 @@ export const SourcesPanel = ({ extensionStatus }: SourcesPanelProps) => {
   return (
     <section className="flex flex-col gap-4">
       <header className="flex flex-col gap-1">
-        <h2 className="text-ink text-[15px] font-semibold">Browsers</h2>
+        <h2 className="text-ink text-md font-semibold">Browsers</h2>
         <p className="text-ink-soft text-xs">
           {extensionStatus.connected > 0
             ? `${String(extensionStatus.connected)} browser ${

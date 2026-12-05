@@ -21,7 +21,7 @@ const LetterTile = ({ className, host, title }: LetterTileProps) => {
   return (
     <span
       aria-hidden
-      className={`flex items-center justify-center rounded-[4px] text-[8px] font-bold text-white ${className ?? "size-4 shrink-0"}`}
+      className={`text-2xs flex items-center justify-center rounded-xs font-bold text-white ${className ?? "size-4 shrink-0"}`}
       style={{
         backgroundImage: `linear-gradient(135deg, hsl(${String(hue)} 70% 55%), hsl(${String((hue + 40) % 360)} 70% 42%))`,
       }}
@@ -92,7 +92,7 @@ export const Favicon = ({
   return (
     <span
       aria-hidden
-      className={`relative inline-flex overflow-hidden rounded-[4px] ${boxClass}`}
+      className={`relative inline-flex overflow-hidden rounded-xs ${boxClass}`}
     >
       {loaded ? null : (
         <LetterTile

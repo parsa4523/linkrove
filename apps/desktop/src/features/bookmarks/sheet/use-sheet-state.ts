@@ -607,7 +607,11 @@ export const useSheetState = (args: UseSheetStateArgs) => {
     tags.setError(null);
     setSavedAnotherBanner(true);
     window.setTimeout(() => {
-      document.querySelector<HTMLInputElement>(".bshell .tfield")?.focus();
+      document
+        .querySelector<HTMLInputElement>(
+          '[data-slot="sheet-shell"] [data-slot="text-field"]'
+        )
+        ?.focus();
     }, 0);
   }, [tags]);
 

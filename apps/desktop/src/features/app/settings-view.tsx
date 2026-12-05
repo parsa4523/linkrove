@@ -27,7 +27,7 @@ export const SettingsView = ({
 
   return (
     <>
-      <div className="border-line app-drag flex h-[52px] shrink-0 items-center gap-2 border-b px-4.5">
+      <div className="border-line app-drag flex h-13 shrink-0 items-center gap-2 border-b px-4.5">
         <button
           aria-label="Back to bookmarks"
           className="text-ink-soft hover:bg-ink/5 hover:text-ink app-no-drag rounded-md p-1.5"
@@ -36,7 +36,7 @@ export const SettingsView = ({
         >
           <ChevronLeft className="size-4" />
         </button>
-        <h1 className="font-display text-ink text-[17px] leading-none font-bold tracking-[-0.02em]">
+        <h1 className="font-display text-ink tracking-display text-lg leading-none font-bold">
           Settings
         </h1>
       </div>
@@ -46,11 +46,11 @@ export const SettingsView = ({
         <BackupPanel />
         <AppearancePanel />
         <section className="flex flex-col gap-2">
-          <h2 className="text-ink text-[15px] font-semibold">Confirmations</h2>
+          <h2 className="text-ink text-md font-semibold">Confirmations</h2>
           <label className="text-ink-2 flex w-fit cursor-pointer items-center gap-2 text-xs select-none">
             <input
               checked={askOnArchive}
-              className="accent-[var(--color-accent)]"
+              className="accent-accent"
               onChange={(event) => {
                 const nextAsk = event.target.checked;
                 setAskOnArchive(nextAsk);
@@ -60,7 +60,7 @@ export const SettingsView = ({
             />
             <span>Ask before archiving single bookmarks</span>
           </label>
-          <p className="text-ink-faint text-[11px]">
+          <p className="text-ink-faint text-xs">
             Bulk archive and permanent deletion always ask for confirmation.
           </p>
         </section>

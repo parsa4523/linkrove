@@ -19,7 +19,7 @@ import { useCover } from "./use-cover";
 import { usePageMetadata } from "./use-page-metadata";
 
 const CARD_CLASS =
-  "card-sheen group relative block overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition-[box-shadow,border-color] duration-200 hover:shadow-float";
+  "card-sheen group relative block overflow-hidden rounded-2xl border border-line bg-surface shadow-card transition duration-200 hover:shadow-float";
 
 const TRASHED_CLASS = " opacity-60 saturate-50";
 
@@ -82,9 +82,10 @@ export const CardFaceView = ({
   return (
     <article
       className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}${
-        selected === true ? " card-selected" : ""
+        selected === true ? " outline-accent outline-2 -outline-offset-2" : ""
       }`}
       data-bookmark-id={row.id}
+      data-selected={selected === true ? "true" : undefined}
       onPointerMove={live ? handlePointerMove : undefined}
       ref={articleRef}
     >
@@ -131,7 +132,7 @@ export const CardFaceView = ({
       {fresh ? (
         <span
           aria-label="Recently synced"
-          className="fresh-dot bg-fresh ring-surface absolute top-3 right-3 z-[3] size-2 rounded-full ring-2 transition-opacity group-hover:opacity-0"
+          className="bg-fresh ring-surface absolute top-3 right-3 z-3 size-2 rounded-full ring-2 transition-opacity group-hover:opacity-0"
         />
       ) : null}
     </article>

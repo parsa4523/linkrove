@@ -1,6 +1,29 @@
 // Labeled sheet field row — mirrors the Doop `FieldRow` (c8tbz6q95s), desktop
-// variant. Visuals in the .frow rules in index.css.
+// variant.
 import type { ReactNode } from "react";
+import { tv } from "tailwind-variants";
+
+const fieldRowVariants = tv({
+  defaultVariants: {
+    first: false,
+  },
+  slots: {
+    control: "flex min-w-0 flex-wrap gap-2",
+    label:
+      "text-ink-3 tracking-label mb-2 font-sans text-xs leading-none font-semibold uppercase",
+    root: "mt-5",
+  },
+  variants: {
+    first: {
+      false: {
+        root: "mt-5",
+      },
+      true: {
+        root: "mt-6",
+      },
+    },
+  },
+});
 
 interface FieldRowProps {
   readonly children: ReactNode;
@@ -8,11 +31,14 @@ interface FieldRowProps {
   readonly label: string;
 }
 
-export const FieldRow = ({ children, first = false, label }: FieldRowProps) => (
-  <div className="frow" data-first={first ? "true" : "false"}>
-    <div className="flabel">{label}</div>
-    <div className="fctrl">{children}</div>
-  </div>
-);
+export const FieldRow = ({ children, first = false, label }: FieldRowProps) => {
+  const styles = fieldRowVariants({ first });
+  return (
+    <div className={styles.root()}>
+      <div className={styles.label()}>{label}</div>
+      <div className={styles.control()}>{children}</div>
+    </div>
+  );
+};
 
 FieldRow.displayName = "FieldRow";

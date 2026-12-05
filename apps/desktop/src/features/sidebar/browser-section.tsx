@@ -97,7 +97,7 @@ export const resolveBrowserSources = (
   });
 
 export const BrandIcon = ({
-  className = "size-[14px]",
+  className = "size-3.5",
   src,
 }: {
   readonly className?: string;
@@ -124,10 +124,8 @@ export const BrandIcon = ({
 
 export const SourceStatusDot = ({ live }: { readonly live: boolean }) => (
   <span
-    className={`size-[7px] shrink-0 rounded-full ${
-      live
-        ? "dot-pulse bg-[var(--color-fresh)]"
-        : "border-ink-faint border-[1.5px] bg-transparent"
+    className={`size-1.75 shrink-0 rounded-full ${
+      live ? "dot-pulse bg-fresh" : "border-ink-faint border bg-transparent"
     }`}
   />
 );

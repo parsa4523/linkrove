@@ -31,7 +31,7 @@ export const CoverPlaceholder = ({
       >
         {letter}
       </span>
-      <span className="text-[11px] text-white/60">{domain}</span>
+      <span className="text-xs text-white/60">{domain}</span>
     </div>
   );
 };
@@ -108,12 +108,12 @@ export const FloatingContextPill = ({
   readonly favicon?: ReactNode;
   readonly pill: ContextPill;
 }) => (
-  <span className="favicon-on-dark pointer-events-none absolute top-2.5 left-2.5 z-[3] inline-flex max-w-[calc(100%-5rem)] items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 text-[10.5px] font-semibold tracking-[-0.01em] text-white backdrop-blur-md">
+  <span className="favicon-on-dark tracking-snug text-2xs pointer-events-none absolute top-2.5 left-2.5 z-3 inline-flex max-w-4/5 items-center gap-1.5 rounded-full border border-white/15 bg-black/60 px-2.5 py-1 font-semibold text-white backdrop-blur-md">
     {favicon ??
       (pill.accent === null ? null : (
         <span
           aria-hidden
-          className="flex size-3 shrink-0 items-center justify-center rounded-full text-[8px] leading-none text-white"
+          className="text-2xs flex size-3 shrink-0 items-center justify-center rounded-full leading-none text-white"
           style={{ backgroundColor: pill.accent }}
         >
           {pill.glyph ?? ""}
@@ -138,7 +138,7 @@ export const BrandRow = ({
   readonly pageUrl: string | null;
   readonly title: string;
 }) => (
-  <div className="text-ink-faint flex min-w-0 items-center justify-between gap-2 text-[11px] font-medium">
+  <div className="text-ink-faint flex min-w-0 items-center justify-between gap-2 text-xs font-medium">
     <div className="flex min-w-0 items-center gap-1.5">
       <Favicon
         host={domain}
@@ -149,7 +149,7 @@ export const BrandRow = ({
       <span className="truncate">{brand ?? domain}</span>
     </div>
     {badge === undefined || badge === null ? null : (
-      <span className="bg-sunk text-ink-2 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold">
+      <span className="bg-sunk text-ink-2 text-2xs shrink-0 rounded-full px-1.5 py-0.5 font-semibold">
         {badge}
       </span>
     )}
@@ -169,12 +169,12 @@ export const CardMeta = ({
   readonly tone: string;
 }) => (
   <p
-    className={`${compact ? "mt-1.5 " : "mt-2 "}flex min-w-0 items-center gap-1.5 text-[11px] leading-none ${
+    className={`${compact ? "mt-1.5 " : "mt-2 "}flex min-w-0 items-center gap-1.5 text-xs leading-none ${
       light ? "text-white/75" : "text-ink-faint"
     }`}
   >
     <span
-      className="inline-block size-[7px] shrink-0 rounded-full"
+      className="inline-block size-1.75 shrink-0 rounded-full"
       style={{ backgroundColor: tone }}
     />
     <span className="truncate">{label}</span>
@@ -202,13 +202,13 @@ export const CardTags = ({
   const base =
     variant === "photo"
       ? `${CHIP_CLASS_PHOTO} rounded-full px-2 py-1`
-      : `${CHIP_CLASS_PLAIN} rounded-full px-[7px] py-0.5`;
+      : `${CHIP_CLASS_PLAIN} rounded-full px-1.75 py-0.5`;
   const overflow = tags.length - MAX_TAG_CHIPS;
   return (
     <p
       className={`${
         compact ? "" : "mt-2 "
-      }flex flex-wrap items-center gap-1.5 text-[11px] leading-none`}
+      }flex flex-wrap items-center gap-1.5 text-xs leading-none`}
     >
       {tags.slice(0, MAX_TAG_CHIPS).map((name, index) => {
         const key = `${name}#${String(index)}`;
@@ -221,7 +221,7 @@ export const CardTags = ({
         }
         return (
           <button
-            className={`${base} relative z-[2] cursor-pointer`}
+            className={`${base} relative z-2 cursor-pointer`}
             key={key}
             onClick={(event) => {
               event.stopPropagation();
@@ -279,7 +279,7 @@ export const AuthorAvatar = ({
   return (
     <span
       aria-hidden
-      className="flex size-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
+      className="flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
       style={{
         backgroundImage: `linear-gradient(135deg, hsl(${String(hue)} 72% 54%), hsl(${String((hue + 40) % 360)} 72% 42%))`,
       }}

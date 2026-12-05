@@ -2,10 +2,24 @@
 // archive) plus the selection check when a selection exists. Archived cards
 // expose Restore + Permanent Delete.
 import { Archive, Check, Pencil, Star, Trash2 } from "lucide-react";
+import { tv } from "tailwind-variants";
 
 /** Circular blur action button (hover-revealed). */
 export const ACTION_CLASS =
   "app-no-drag flex size-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-black/65";
+
+const cardCheckVariants = tv({
+  base: "absolute top-2.5 left-2.5 z-5 grid size-5.5 cursor-pointer place-items-center rounded-full border-2 border-white/80 bg-black/45 text-white backdrop-blur-sm transition-opacity",
+  defaultVariants: {
+    checked: false,
+  },
+  variants: {
+    checked: {
+      false: "",
+      true: "border-accent bg-accent opacity-100",
+    },
+  },
+});
 
 interface CardActionsProps {
   readonly favorited: boolean;
@@ -38,7 +52,7 @@ export const CardActions = ({
     return (
       <div className="absolute top-3 right-3 z-10 flex items-center gap-1.5">
         <button
-          className="app-no-drag rounded-full bg-black/45 px-3 py-1 text-[11px] font-medium text-white backdrop-blur-md hover:bg-[var(--color-fresh)]"
+          className="app-no-drag hover:bg-fresh rounded-full bg-black/45 px-3 py-1 text-xs font-medium text-white backdrop-blur-md"
           onClick={() => {
             onRestore(rowId);
           }}
@@ -49,7 +63,7 @@ export const CardActions = ({
         {onPermanentDelete === undefined ? null : (
           <button
             aria-label="Delete bookmark permanently"
-            className="app-no-drag flex size-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors hover:bg-[var(--color-danger)]"
+            className="app-no-drag hover:bg-danger flex size-7 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-md transition-colors"
             onClick={() => {
               onPermanentDelete(rowId);
             }}
@@ -63,14 +77,13 @@ export const CardActions = ({
   }
   const showCheck = selectionMode === true || selected === true;
   return (
-    <div className="absolute top-3 right-3 z-10 flex translate-y-1 gap-1.5 opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 focus-within:translate-y-0 focus-within:opacity-100">
+    <div className="absolute top-3 right-3 z-10 flex translate-y-1 gap-1.5 opacity-0 transition duration-150 ease-out group-hover:translate-y-0 group-hover:opacity-100 focus-within:translate-y-0 focus-within:opacity-100">
       {showCheck && onToggleSelect !== undefined ? (
         <button
           aria-label={selected ? "Deselect bookmark" : "Select bookmark"}
-          className={`card-check ${
-            selected === true ? "opacity-100" : ""
-          } transition-opacity`}
+          className={cardCheckVariants({ checked: selected === true })}
           data-checked={selected === true ? "true" : "false"}
+          data-slot="card-check"
           onClick={(event) => {
             event.stopPropagation();
             onToggleSelect(
@@ -85,7 +98,7 @@ export const CardActions = ({
       ) : null}
       <button
         aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
-        className={`${ACTION_CLASS} ${favorited ? "text-[var(--color-warn)]" : ""}`}
+        className={`${ACTION_CLASS} ${favorited ? "text-warn" : ""}`}
         onClick={() => {
           onToggleFavorite(rowId, !favorited);
         }}
@@ -111,7 +124,7 @@ export const CardActions = ({
       )}
       <button
         aria-label="Archive bookmark"
-        className={`${ACTION_CLASS} hover:bg-[var(--color-danger)]/80`}
+        className={`${ACTION_CLASS} hover:bg-danger/80`}
         onClick={() => {
           onTrash(rowId);
         }}

@@ -4,6 +4,26 @@ import type { NodeAspectValue } from "@bookmark/schema/schema";
 // one thumb sliding behind the checked tab. ASPECT_CSS + DEFAULT_COVER_RATIO
 // stay the shared token map the SaveCard cover morph consumes.
 import { useRef } from "react";
+import { tv } from "tailwind-variants";
+
+const aspectPickerVariants = tv({
+  slots: {
+    root: "bg-ink/6 relative grid w-max rounded-full p-0.5",
+    tab: "text-ink-3 ease-bencho hover:text-ink aria-checked:text-ink relative z-1 grid size-10 cursor-pointer place-items-center rounded-full border-0 bg-transparent transition duration-280 active:scale-96 [&>svg]:size-4.5",
+    thumb:
+      "bg-surface shadow-pill ease-bencho pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 rounded-full transition duration-280",
+  },
+  variants: {
+    on: {
+      false: {
+        thumb: "opacity-0",
+      },
+      true: {
+        thumb: "opacity-100",
+      },
+    },
+  },
+});
 
 // null id = Dynamic: the cover's natural ratio (clamped), the default.
 type ShapeId = NodeAspectValue | null;
@@ -84,27 +104,30 @@ export const AspectRatioPicker = ({
     tabs.current[next]?.focus();
   };
   const thumbAt = checked === -1 ? -1 : checked;
+  const styles = aspectPickerVariants({ on: checked !== -1 });
   return (
     <div
       aria-label="Aspect ratio"
-      className="asp"
+      className={styles.root()}
       onKeyDown={handleKeyDown}
       role="radiogroup"
-      style={{ "--asp-count": SHAPES.length } as React.CSSProperties}
+      style={{ gridTemplateColumns: `repeat(${String(SHAPES.length)}, 40px)` }}
     >
       {/* The thumb slides, it never fades per-option — and the control leads
           the thing it controls: the cover morph settles 520ms behind it. */}
       <span
         aria-hidden
-        className="asp-thumb"
-        data-on={checked === -1 ? "false" : "true"}
-        style={{ transform: `translateX(${String(thumbAt * 100)}%)` }}
+        className={styles.thumb()}
+        style={{
+          transform: `translateX(${String(thumbAt * 100)}%)`,
+          width: `calc((100% - 4px) / ${String(SHAPES.length)})`,
+        }}
       />
       {SHAPES.map((shape, index) => (
         <button
           aria-checked={checked === index}
           aria-label={shape.label}
-          className="asp-tab"
+          className={styles.tab()}
           key={markKeyOf(shape.id)}
           onClick={() => {
             pick(index);

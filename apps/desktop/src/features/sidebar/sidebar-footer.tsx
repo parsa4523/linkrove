@@ -128,18 +128,18 @@ export const SidebarFooter = ({
           className="border-line bg-surface shadow-float app-no-drag absolute right-0 bottom-full left-0 z-30 mb-1.5 flex flex-col gap-1 rounded-xl border p-2"
           role="dialog"
         >
-          <div className="text-ink-faint flex items-center justify-between px-1.5 py-0.5 text-[10px] font-semibold tracking-[0.07em] uppercase">
+          <div className="text-ink-faint text-2xs tracking-label flex items-center justify-between px-1.5 py-0.5 font-semibold uppercase">
             <span>Browser Sources</span>
             <span>{String(sources.length)}</span>
           </div>
           {sources.length === 0 ? (
-            <p className="text-ink-faint px-1.5 py-1 text-[11px]">
+            <p className="text-ink-faint px-1.5 py-1 text-xs">
               No browsers paired yet.
             </p>
           ) : (
             sources.map((source) => (
               <div
-                className="text-ink flex items-center gap-2 rounded-lg px-1.5 py-1 text-[12px]"
+                className="text-ink text-caption flex items-center gap-2 rounded-lg px-1.5 py-1"
                 key={source.id}
               >
                 <SourceStatusDot live={source.live} />
@@ -147,14 +147,12 @@ export const SidebarFooter = ({
                 <span className="min-w-0 flex-1 truncate font-medium">
                   {source.name}
                 </span>
-                <span className="text-ink-faint text-[10.5px]">
-                  {source.when}
-                </span>
+                <span className="text-ink-faint text-2xs">{source.when}</span>
               </div>
             ))
           )}
           <button
-            className="border-line text-ink-soft hover:bg-ink/5 hover:text-ink mt-0.5 flex items-center gap-1.5 border-t px-1.5 pt-1.5 pb-0.5 text-[11.5px] font-medium"
+            className="border-line text-ink-soft hover:bg-ink/5 hover:text-ink text-caption mt-0.5 flex items-center gap-1.5 border-t px-1.5 pt-1.5 pb-0.5 font-medium"
             onClick={() => {
               setPopoverOpen(false);
               onOpenSettings();
@@ -170,7 +168,7 @@ export const SidebarFooter = ({
       <button
         aria-expanded={popoverOpen}
         aria-live="polite"
-        className="border-line/80 bg-surface/75 hover:border-line hover:bg-surface app-no-drag flex w-full items-center gap-2 rounded-[9px] border px-2.5 py-1.5 text-left text-[11.5px] transition-colors"
+        className="border-line/80 bg-surface/75 hover:border-line hover:bg-surface app-no-drag rounded-control text-caption flex w-full items-center gap-2 border px-2.5 py-1.5 text-left transition-colors"
         onClick={() => {
           setPopoverOpen((previous) => !previous);
         }}
@@ -178,26 +176,24 @@ export const SidebarFooter = ({
         type="button"
       >
         <span
-          className={`inline-block size-[7px] shrink-0 rounded-full ${
-            synced
-              ? "dot-pulse bg-[var(--color-fresh)]"
-              : "dot-pulse bg-[var(--color-warn)]"
+          className={`inline-block size-1.75 shrink-0 rounded-full ${
+            synced ? "dot-pulse bg-fresh" : "dot-pulse bg-warn"
           }`}
         />
         <span className="text-ink font-semibold">{label}</span>
         <span className="ml-auto flex items-center gap-1">
           {sources.length === 0 ? (
-            <span className="text-ink-faint text-[10.5px]">No browsers</span>
+            <span className="text-ink-faint text-2xs">No browsers</span>
           ) : (
             sources.slice(0, 3).map((source) => (
               <span
-                className="bg-surface-muted text-ink-2 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium"
+                className="bg-surface-muted text-ink-2 text-2xs inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium"
                 key={source.id}
                 title={`${source.name}: ${source.when}`}
               >
                 <span
                   className={`size-1.5 rounded-full ${
-                    source.live ? "bg-[var(--color-fresh)]" : "bg-ink-faint/60"
+                    source.live ? "bg-fresh" : "bg-ink-faint/60"
                   }`}
                 />
                 <BrandIcon className="size-3" src={source.icon} />
@@ -214,13 +210,13 @@ export const SidebarFooter = ({
       </button>
 
       <div className="border-line flex items-center gap-2 border-t px-1 pt-2">
-        <span className="bg-ink text-on-ink flex size-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold">
+        <span className="bg-ink text-on-ink text-2xs flex size-6 shrink-0 items-center justify-center rounded-full font-semibold">
           {initialsOf(name)}
         </span>
-        <span className="text-ink min-w-0 flex-1 truncate text-[12px] font-semibold">
+        <span className="text-ink text-caption min-w-0 flex-1 truncate font-semibold">
           {name}
         </span>
-        <span className="text-ink-faint shrink-0 text-[10.5px]">{detail}</span>
+        <span className="text-ink-faint text-2xs shrink-0">{detail}</span>
       </div>
     </div>
   );

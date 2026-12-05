@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { MenuItem } from "../../ui/context-menu";
+import { menuVariants } from "../../ui/menu-kit";
 import type { CardRow } from "../bookmarks/cards/card-spec";
 
 export interface MoveTarget {
@@ -52,40 +53,46 @@ const MoveToSubmenu = ({
   readonly moveTargets: readonly MoveTarget[];
   readonly onSelect: (collectionId: string | null) => void;
   readonly parentId: string | null;
-}) => (
-  <ContextMenu.SubmenuRoot>
-    <ContextMenu.SubmenuTrigger className="menu-item">
-      <span aria-hidden className="menu-icon">
-        <FolderInput {...ICON_PROPS} />
-      </span>
-      <span className="flex-1 truncate">Move to</span>
-      <ChevronRight className="menu-hint size-3" strokeWidth={1.8} />
-    </ContextMenu.SubmenuTrigger>
-    <ContextMenu.Portal>
-      <ContextMenu.Positioner alignOffset={-4} sideOffset={-4}>
-        <ContextMenu.Popup className="menu-popup">
-          <MenuItem
-            disabled={parentId === null}
-            label="Library (root)"
-            onSelect={() => {
-              onSelect(null);
-            }}
-          />
-          {moveTargets.map((target) => (
+}) => {
+  const styles = menuVariants();
+  return (
+    <ContextMenu.SubmenuRoot>
+      <ContextMenu.SubmenuTrigger className={styles.item()}>
+        <span aria-hidden className={styles.icon()}>
+          <FolderInput {...ICON_PROPS} />
+        </span>
+        <span className="flex-1 truncate">Move to</span>
+        <ChevronRight
+          className={styles.hint({ className: "size-3" })}
+          strokeWidth={1.8}
+        />
+      </ContextMenu.SubmenuTrigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner alignOffset={-4} sideOffset={-4}>
+          <ContextMenu.Popup className={styles.popup()} data-slot="menu-popup">
             <MenuItem
-              disabled={target.id === parentId}
-              key={target.id}
-              label={target.title}
+              disabled={parentId === null}
+              label="Library (root)"
               onSelect={() => {
-                onSelect(target.id);
+                onSelect(null);
               }}
             />
-          ))}
-        </ContextMenu.Popup>
-      </ContextMenu.Positioner>
-    </ContextMenu.Portal>
-  </ContextMenu.SubmenuRoot>
-);
+            {moveTargets.map((target) => (
+              <MenuItem
+                disabled={target.id === parentId}
+                key={target.id}
+                label={target.title}
+                onSelect={() => {
+                  onSelect(target.id);
+                }}
+              />
+            ))}
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.SubmenuRoot>
+  );
+};
 
 export const BookmarkContextMenu = ({
   moveTargets,
@@ -103,6 +110,7 @@ export const BookmarkContextMenu = ({
   const live = row.deletedAt === null;
   const url = row.url ?? "";
   const favorited = (row.favoritedAt ?? null) !== null;
+  const styles = menuVariants();
   if (!live) {
     return (
       <>
@@ -113,7 +121,7 @@ export const BookmarkContextMenu = ({
             onRestore(row.id);
           }}
         />
-        <ContextMenu.Separator className="menu-sep" />
+        <ContextMenu.Separator className={styles.separator()} />
         <MenuItem
           danger
           disabled={onPermanentDelete === undefined}
@@ -151,7 +159,7 @@ export const BookmarkContextMenu = ({
           onToggleFavorite(row.id, !favorited);
         }}
       />
-      <ContextMenu.Separator className="menu-sep" />
+      <ContextMenu.Separator className={styles.separator()} />
       {onEdit === undefined ? null : (
         <MenuItem
           icon={<Pencil {...ICON_PROPS} />}
@@ -168,7 +176,7 @@ export const BookmarkContextMenu = ({
         }}
         parentId={parentId}
       />
-      <ContextMenu.Separator className="menu-sep" />
+      <ContextMenu.Separator className={styles.separator()} />
       <MenuItem
         danger
         icon={<Archive {...ICON_PROPS} />}

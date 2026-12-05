@@ -3,11 +3,35 @@
 // body toggles selection when a selection exists; the url cell opens the bookmark.
 import { Archive, Pencil, Star, Trash2 } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import { tv } from "tailwind-variants";
 
 import { detectSite } from "../../lib/site-detect";
 import { Favicon } from "./cards/favicon";
 import { savedLabelOf, tagNamesOf, titleDisplayOf } from "./cards/save-card";
 import type { CardRow } from "./cards/save-card";
+
+const listRowVariants = tv({
+  defaultVariants: {
+    selected: false,
+  },
+  slots: {
+    meta: "text-ink-faint hidden min-w-0 items-center gap-1.5 font-sans text-xs leading-tight lg:flex",
+    root: "rounded-row text-ink hover:bg-ink/5 group grid items-center gap-3 px-2.5 py-2",
+    tagChip:
+      "bg-sunk text-ink-2 hover:bg-accent-soft hover:text-accent-deep inline-flex h-4.5 cursor-pointer items-center rounded-full border-0 px-1.75 font-sans text-xs leading-none font-medium whitespace-nowrap",
+    tags: "hidden min-w-0 items-center gap-1.5 justify-self-end lg:flex",
+    title: "font-display truncate text-sm leading-tight font-semibold",
+    url: "text-ink-faint truncate font-sans text-xs leading-tight no-underline",
+  },
+  variants: {
+    selected: {
+      false: {},
+      true: {
+        root: "outline-accent outline-2 -outline-offset-2",
+      },
+    },
+  },
+});
 
 interface ListRowProps {
   readonly collectionName: string;
@@ -27,20 +51,21 @@ interface ListRowProps {
 
 const tagChipsOf = (
   names: readonly string[],
-  onTagClick: ((tagName: string) => void) | undefined
+  onTagClick: ((tagName: string) => void) | undefined,
+  chipClass: string
 ): readonly ReactNode[] =>
   names.slice(0, 2).map((name, index) => {
     const key = `${name}#${String(index)}`;
     if (onTagClick === undefined) {
       return (
-        <span className="tchip" key={key}>
+        <span className={chipClass} key={key}>
           {name}
         </span>
       );
     }
     return (
       <button
-        className="tchip"
+        className={chipClass}
         key={key}
         onClick={(event) => {
           event.stopPropagation();
@@ -73,9 +98,7 @@ export const ListRow = ({
   const favorited = (row.favoritedAt ?? null) !== null;
   const names = tags ?? tagNamesOf(row.tagNames);
   const meta = [collectionName, savedLabelOf(row)].filter(Boolean).join(" · ");
-  const rowClass = `lr text-ink hover:bg-ink/5 group ${
-    (selected ?? false) ? "card-selected" : ""
-  }`;
+  const styles = listRowVariants({ selected: selected === true });
 
   const onBodyClick = (event: MouseEvent<HTMLDivElement>): void => {
     if (onToggleSelect === undefined || !(selectionMode ?? false)) {
@@ -84,11 +107,11 @@ export const ListRow = ({
     onToggleSelect(row.id, event.shiftKey || event.metaKey || event.ctrlKey);
   };
 
-  let urlCell: ReactNode = <span className="lr-url" />;
+  let urlCell: ReactNode = <span className={styles.url()} />;
   if (row.url !== null && live) {
     urlCell = (
       <a
-        className="lr-url"
+        className={styles.url({ className: "hover:underline" })}
         draggable={false}
         href={row.url}
         onClick={(event) => {
@@ -101,18 +124,29 @@ export const ListRow = ({
       </a>
     );
   } else if (row.url !== null) {
-    urlCell = <span className="lr-url">{row.url}</span>;
+    urlCell = <span className={styles.url()}>{row.url}</span>;
   }
 
   return (
-    <div className={rowClass} data-bookmark-id={row.id} onClick={onBodyClick}>
+    <div
+      className={styles.root()}
+      data-bookmark-id={row.id}
+      data-selected={selected === true ? "true" : undefined}
+      onClick={onBodyClick}
+      style={{
+        gridTemplateColumns:
+          "20px minmax(120px, 1fr) minmax(80px, 30%) auto auto auto",
+      }}
+    >
       <Favicon host={site.domain} pageUrl={row.url} title={row.title} />
-      <p className="lr-title">{titleDisplayOf(row.title)}</p>
+      <p className={styles.title()}>{titleDisplayOf(row.title)}</p>
       {urlCell}
-      <div className="lr-tags">{tagChipsOf(names, onTagClick)}</div>
-      <div className="lr-meta">
+      <div className={styles.tags()}>
+        {tagChipsOf(names, onTagClick, styles.tagChip())}
+      </div>
+      <div className={styles.meta()}>
         <span
-          className="inline-block size-[7px] shrink-0 rounded-full"
+          className="inline-block size-1.75 shrink-0 rounded-full"
           style={{ backgroundColor: toneColor }}
         />
         <span className="truncate">{meta}</span>
@@ -152,7 +186,7 @@ export const ListRow = ({
             )}
             <button
               aria-label="Archive bookmark"
-              className="text-ink-faint rounded-md p-1.5 hover:text-[var(--color-danger)]"
+              className="text-ink-faint hover:text-danger rounded-md p-1.5"
               onClick={(event) => {
                 event.stopPropagation();
                 onTrash(row.id);
@@ -165,7 +199,7 @@ export const ListRow = ({
         ) : (
           <div className="flex items-center gap-1.5">
             <button
-              className="app-no-drag rounded-full bg-[var(--color-fresh)]/90 px-3 py-1 text-[11px] font-medium text-white hover:bg-[var(--color-fresh)]"
+              className="app-no-drag bg-fresh/90 hover:bg-fresh rounded-full px-3 py-1 text-xs font-medium text-white"
               onClick={(event) => {
                 event.stopPropagation();
                 onRestore(row.id);
@@ -177,7 +211,7 @@ export const ListRow = ({
             {onPermanentDelete === undefined ? null : (
               <button
                 aria-label="Delete bookmark permanently"
-                className="text-ink-faint rounded-md p-1.5 hover:text-[var(--color-danger)]"
+                className="text-ink-faint hover:text-danger rounded-md p-1.5"
                 onClick={(event) => {
                   event.stopPropagation();
                   onPermanentDelete(row.id);

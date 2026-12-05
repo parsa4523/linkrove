@@ -17,6 +17,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { tv } from "tailwind-variants";
 
 import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
 import { Favicon } from "../bookmarks/cards/favicon";
@@ -32,6 +33,61 @@ import type {
   PaletteEntry,
   PaletteScope,
 } from "./palette-model";
+
+const paletteVariants = tv({
+  defaultVariants: {
+    tagBadge: false,
+  },
+  slots: {
+    badge:
+      "bg-sunk text-ink-2 flex-none rounded-full px-1.5 py-0.25 font-sans text-xs leading-tight font-medium whitespace-nowrap",
+    clear:
+      "bg-sunk text-ink-2 hover:text-ink inline-flex size-5 flex-none cursor-pointer items-center justify-center rounded-full",
+    cmdRow:
+      "text-ink-2 hover:bg-ink/5 data-[selected=true]:bg-sunk data-[selected=true]:text-ink data-[selected=true]:ring-line flex cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 font-sans text-sm leading-tight data-[disabled=true]:cursor-default data-[disabled=true]:opacity-40 data-[selected=true]:ring-1 data-[selected=true]:ring-inset [&>svg]:size-3.5 [&>svg]:flex-none [&>svg]:self-center",
+    cmdShortcut: "text-ink-3 ml-auto flex-none font-sans text-xs leading-tight",
+    empty:
+      "text-ink-3 flex flex-col items-center gap-2 px-3.5 py-6 text-center font-sans text-sm leading-snug",
+    emptyCta:
+      "border-line bg-sunk text-ink hover:border-accent inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 font-sans text-xs leading-tight font-medium",
+    footer:
+      "border-line bg-sunk/50 text-ink-3 flex items-center justify-between gap-2.5 border-t px-3.5 py-2 font-sans text-xs leading-tight",
+    footerHints: "flex flex-wrap items-center gap-3",
+    groupHead: "flex items-center justify-between",
+    hint: "inline-flex items-center gap-1.25",
+    input:
+      "text-ink placeholder:text-ink-3 min-w-0 flex-1 border-0 bg-transparent py-0.5 font-sans text-sm leading-snug focus-visible:outline-none",
+    inputIcon: "text-ink-3 size-3.75 flex-none",
+    inputWrap:
+      "border-line focus-within:shadow-underline flex items-center gap-2.5 border-b px-3.5 py-3",
+    kbd: "border-line bg-sunk text-ink-3 inline-flex flex-none items-center justify-center rounded-md border px-1.5 py-0.5 font-mono text-xs leading-tight font-medium whitespace-nowrap",
+    list: "[&_[cmdk-group]+[cmdk-group]_[cmdk-group-heading]]:border-line [&_[cmdk-group-heading]]:text-ink-3 [&_[cmdk-group-heading]]:tracking-label max-h-96 overflow-auto p-1.5 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:font-sans [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:leading-none [&_[cmdk-group-heading]]:font-semibold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group]+[cmdk-group]_[cmdk-group-heading]]:mt-1 [&_[cmdk-group]+[cmdk-group]_[cmdk-group-heading]]:border-t [&_[cmdk-group]+[cmdk-group]_[cmdk-group-heading]]:pt-2.5",
+    mark: "bg-accent-soft text-accent-deep rounded-xs px-0.5",
+    root: "border-line bg-surface shadow-palette w-155 max-w-11/12 overflow-hidden rounded-lg border",
+    row: "group text-ink hover:bg-ink/5 data-[selected=true]:bg-sunk data-[selected=true]:ring-line flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 font-sans text-sm leading-tight data-[selected=true]:ring-1 data-[selected=true]:ring-inset",
+    rowKeys:
+      "flex flex-none items-center gap-1 opacity-0 transition-opacity duration-100 ease-out group-data-[selected=true]:opacity-100",
+    rowMain: "flex min-w-0 flex-1 flex-col gap-0.5",
+    rowMeta: "flex min-w-0 items-center gap-1.5",
+    rowTitle: "truncate font-medium",
+    rowTitleLine: "flex min-w-0 items-center gap-1.5",
+    rowUrl:
+      "text-ink-3 group-data-[selected=true]:text-ink-2 truncate font-sans text-xs leading-tight",
+    scope:
+      "text-ink-2 hover:bg-ink/6 hover:text-ink aria-pressed:bg-accent aria-pressed:text-on-accent inline-flex cursor-pointer items-center gap-1.25 rounded-full border border-transparent px-2.5 py-1 font-sans text-xs leading-tight font-medium whitespace-nowrap",
+    scopeCount: "text-xs opacity-85",
+    scopes:
+      "border-line flex items-center gap-1.5 overflow-x-auto border-b px-3.5 py-2",
+  },
+  variants: {
+    tagBadge: {
+      false: {},
+      true: {
+        badge: "bg-accent-soft text-accent",
+      },
+    },
+  },
+});
 
 interface CommandPaletteProps {
   /** Archives the current wall selection (⌘⌫ parity from the palette). */
@@ -58,11 +114,12 @@ const HighlightText = ({
   readonly text: string;
 }): ReactNode => {
   const spans = splitMatchSpans(text, query);
+  const markClass = paletteVariants().mark();
   return (
     <>
       {spans.map((span, index) =>
         span.match ? (
-          <mark className="p-mark" key={`${String(index)}:${span.text}`}>
+          <mark className={markClass} key={`${String(index)}:${span.text}`}>
             {span.text}
           </mark>
         ) : (
@@ -254,6 +311,8 @@ export const CommandPalette = ({
   const totalShown = filtered.bookmarks.length + filtered.commands.length;
   const trimmedQuery = query.trim();
 
+  const styles = paletteVariants();
+
   return (
     <AnimatePresence>
       {open ? (
@@ -261,7 +320,7 @@ export const CommandPalette = ({
           <motion.div
             animate={{ opacity: 1 }}
             aria-hidden
-            className="absolute inset-0 bg-black/25 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-black/25 backdrop-blur-xs"
             exit={{ opacity: 0 }}
             initial={{ opacity: 0 }}
             onClick={() => onOpenChange(false)}
@@ -271,7 +330,7 @@ export const CommandPalette = ({
             transform; a translateX() class would be clobbered by motion. */}
           <motion.div
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            className="absolute top-[96px] left-1/2"
+            className="absolute top-24 left-1/2"
             exit={{ opacity: 0, scale: 0.96, y: -6 }}
             initial={{ opacity: 0, scale: 0.96, y: -6 }}
             style={{ transformOrigin: "top center", x: "-50%" }}
@@ -280,7 +339,7 @@ export const CommandPalette = ({
             <Command
               aria-label="Search bookmarks and commands"
               aria-modal="true"
-              className="palette"
+              className={styles.root()}
               loop
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) {
@@ -323,14 +382,15 @@ export const CommandPalette = ({
               role="dialog"
               shouldFilter={false}
             >
-              <div className="p-input-wrap">
+              <div className={styles.inputWrap()}>
                 <Search
                   aria-hidden
-                  className="p-input-icon"
+                  className={styles.inputIcon()}
                   strokeWidth={1.8}
                 />
                 <Command.Input
                   autoFocus
+                  className={styles.input()}
                   onValueChange={setQuery}
                   placeholder="Search bookmarks, #tags, or commands…"
                   ref={inputRef}
@@ -339,7 +399,7 @@ export const CommandPalette = ({
                 {query === "" ? null : (
                   <button
                     aria-label="Clear search"
-                    className="p-clear"
+                    className={styles.clear()}
                     onClick={() => {
                       setQuery("");
                       inputRef.current?.focus();
@@ -349,17 +409,21 @@ export const CommandPalette = ({
                     <X className="size-3" strokeWidth={2} />
                   </button>
                 )}
-                <kbd className="p-kbd">Esc</kbd>
+                <kbd className={styles.kbd()}>Esc</kbd>
               </div>
 
-              <div aria-label="Search scope" className="p-scopes" role="group">
+              <div
+                aria-label="Search scope"
+                className={styles.scopes()}
+                role="group"
+              >
                 {PALETTE_SCOPES.map((option) => {
                   const active = scope === option.id;
                   const count = scopeCountOf(filtered.counts, option.id);
                   return (
                     <button
                       aria-pressed={active}
-                      className="p-scope"
+                      className={styles.scope()}
                       key={option.id}
                       onClick={() => {
                         setScope(option.id);
@@ -368,15 +432,15 @@ export const CommandPalette = ({
                       type="button"
                     >
                       <span>{option.label}</span>
-                      <span className="p-scope-count">{count}</span>
+                      <span className={styles.scopeCount()}>{count}</span>
                     </button>
                   );
                 })}
               </div>
 
-              <Command.List className="p-list max-h-96 overflow-auto">
+              <Command.List className={styles.list()}>
                 {totalShown === 0 ? (
-                  <div className="p-empty" role="status">
+                  <div className={styles.empty()} role="status">
                     <p>
                       {trimmedQuery === ""
                         ? "No items in this scope."
@@ -385,7 +449,7 @@ export const CommandPalette = ({
                     {trimmedQuery === "" ||
                     trimmedQuery.startsWith("#") ? null : (
                       <button
-                        className="p-empty-cta"
+                        className={styles.emptyCta()}
                         onClick={() => {
                           closeAndRun(onCreateBookmark);
                         }}
@@ -401,7 +465,7 @@ export const CommandPalette = ({
                 {filtered.bookmarks.length > 0 ? (
                   <Command.Group
                     heading={
-                      <span className="p-group-head">
+                      <span className={styles.groupHead()}>
                         <span>
                           {trimmedQuery === ""
                             ? "Recent bookmarks"
@@ -413,7 +477,7 @@ export const CommandPalette = ({
                   >
                     {filtered.bookmarks.map((entry) => (
                       <Command.Item
-                        className="p-row"
+                        className={styles.row()}
                         data-bookmark-id={entry.id}
                         key={entry.id}
                         onSelect={() => {
@@ -431,9 +495,9 @@ export const CommandPalette = ({
                           pageUrl={entry.url}
                           title={entry.title}
                         />
-                        <div className="p-row-main">
-                          <div className="p-row-title-line">
-                            <span className="p-t">
+                        <div className={styles.rowMain()}>
+                          <div className={styles.rowTitleLine()}>
+                            <span className={styles.rowTitle()}>
                               <HighlightText
                                 query={query}
                                 text={
@@ -449,12 +513,12 @@ export const CommandPalette = ({
                               />
                             ) : null}
                           </div>
-                          <div className="p-row-meta">
-                            <span className="p-u">
+                          <div className={styles.rowMeta()}>
+                            <span className={styles.rowUrl()}>
                               <HighlightText query={query} text={entry.host} />
                             </span>
                             {entry.collectionName === null ? null : (
-                              <span className="p-badge">
+                              <span className={styles.badge()}>
                                 <HighlightText
                                   query={query}
                                   text={entry.collectionName}
@@ -462,16 +526,19 @@ export const CommandPalette = ({
                               </span>
                             )}
                             {entry.tags.slice(0, 2).map((tag) => (
-                              <span className="p-badge p-badge-tag" key={tag}>
+                              <span
+                                className={styles.badge({ tagBadge: true })}
+                                key={tag}
+                              >
                                 #<HighlightText query={query} text={tag} />
                               </span>
                             ))}
                           </div>
                         </div>
-                        <div aria-hidden className="p-row-keys">
-                          <kbd className="p-kbd">↵</kbd>
+                        <div aria-hidden className={styles.rowKeys()}>
+                          <kbd className={styles.kbd()}>↵</kbd>
                           {onReveal === undefined ? null : (
-                            <kbd className="p-kbd">⌘↵</kbd>
+                            <kbd className={styles.kbd()}>⌘↵</kbd>
                           )}
                         </div>
                       </Command.Item>
@@ -482,7 +549,7 @@ export const CommandPalette = ({
                 {filtered.commands.length > 0 ? (
                   <Command.Group
                     heading={
-                      <span className="p-group-head">
+                      <span className={styles.groupHead()}>
                         <span>Commands</span>
                         <span>{filtered.commands.length}</span>
                       </span>
@@ -490,7 +557,7 @@ export const CommandPalette = ({
                   >
                     {filtered.commands.map((command) => (
                       <Command.Item
-                        className="pcmd"
+                        className={styles.cmdRow()}
                         disabled={command.disabled}
                         key={command.id}
                         onSelect={() => {
@@ -502,25 +569,27 @@ export const CommandPalette = ({
                         <span>
                           <HighlightText query={query} text={command.label} />
                         </span>
-                        <span className="pck">{command.shortcut}</span>
+                        <span className={styles.cmdShortcut()}>
+                          {command.shortcut}
+                        </span>
                       </Command.Item>
                     ))}
                   </Command.Group>
                 ) : null}
               </Command.List>
 
-              <div className="p-footer">
-                <div className="p-footer-hints">
-                  <span className="p-hint">
-                    <kbd className="p-kbd">↵</kbd> Open
+              <div className={styles.footer()}>
+                <div className={styles.footerHints()}>
+                  <span className={styles.hint()}>
+                    <kbd className={styles.kbd()}>↵</kbd> Open
                   </span>
                   {onReveal === undefined ? null : (
-                    <span className="p-hint">
-                      <kbd className="p-kbd">⌘↵</kbd> Reveal &amp; edit
+                    <span className={styles.hint()}>
+                      <kbd className={styles.kbd()}>⌘↵</kbd> Reveal &amp; edit
                     </span>
                   )}
-                  <span className="p-hint">
-                    <kbd className="p-kbd">Tab</kbd> Next scope
+                  <span className={styles.hint()}>
+                    <kbd className={styles.kbd()}>Tab</kbd> Next scope
                   </span>
                 </div>
                 <span>

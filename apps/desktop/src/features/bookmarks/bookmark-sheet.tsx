@@ -18,7 +18,7 @@ import { CardSizePicker } from "../../ui/card-size-picker";
 import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { FieldRow } from "../../ui/field-row";
 import { SCRIM_FADE } from "../../ui/motion";
-import { SheetShell } from "../../ui/sheet-shell";
+import { SheetShell, sheetShellVariants } from "../../ui/sheet-shell";
 import { UrlPreview } from "../../ui/url-preview";
 import { Favicon } from "./cards/favicon";
 import { buildCollectionTree } from "./collection-model";
@@ -88,7 +88,9 @@ const SheetFavoriteButton = ({
   <button
     aria-label={favorited ? "Remove from favorites" : "Add to favorites"}
     aria-pressed={favorited}
-    className={`bicon ${favorited ? "text-[var(--color-warn)]" : ""}`}
+    className={sheetShellVariants().closeButton({
+      className: favorited ? "text-warn" : undefined,
+    })}
     onClick={onToggle}
     title={favorited ? "Favorited" : "Add to favorites"}
     type="button"
@@ -256,7 +258,7 @@ export const SheetBody = ({
       <motion.div
         animate={{ opacity: 1 }}
         aria-hidden
-        className="app-no-drag fixed inset-0 z-40 bg-black/25 backdrop-blur-[2px]"
+        className="app-no-drag fixed inset-0 z-40 bg-black/25 backdrop-blur-xs"
         exit={{ opacity: 0 }}
         initial={{ opacity: 0 }}
         onClick={s.requestClose}

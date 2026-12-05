@@ -22,7 +22,7 @@ export const AppearancePanel = () => {
   const current = prefs.theme;
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-ink text-[15px] font-semibold">Appearance</h2>
+      <h2 className="text-ink text-md font-semibold">Appearance</h2>
       <div className="border-line bg-surface flex w-fit items-center gap-1 rounded-full border p-1">
         {OPTIONS.map((option) => (
           <button

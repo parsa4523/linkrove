@@ -81,7 +81,7 @@ export const BackupPanel = () => {
 
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-ink text-[15px] font-semibold">Backup</h2>
+      <h2 className="text-ink text-md font-semibold">Backup</h2>
       <p className="text-ink-soft text-xs">
         Save your library to a readable file, or merge a backup into this one.
         Importing adds what is missing and never overwrites what is already
@@ -125,7 +125,7 @@ export const BackupPanel = () => {
           {feedback.text}
         </p>
       )}
-      <p className="text-ink-faint text-[11px]">
+      <p className="text-ink-faint text-xs">
         The file is plain text and not encrypted. It holds your bookmarks,
         collections and tags; images are fetched again after an import.
       </p>

@@ -78,7 +78,7 @@ export const buildConfirmSpec = (args: {
               <p className="text-ink truncate text-xs font-semibold">
                 {targetRow.title === "" ? "Untitled" : targetRow.title}
               </p>
-              <p className="text-ink-3 truncate text-[11px]">
+              <p className="text-ink-3 truncate text-xs">
                 {[host, collectionNameOf(targetRow.parentId)]
                   .filter(Boolean)
                   .join(" · ")}

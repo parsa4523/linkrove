@@ -95,7 +95,7 @@ const SpecBar = ({
     return null;
   }
   return (
-    <div className="text-ink-faint mb-1.5 flex items-center justify-between px-1 font-mono text-[10px]">
+    <div className="text-ink-faint text-2xs mb-1.5 flex items-center justify-between px-1 font-mono">
       <span className="inline-flex items-center gap-1.5">
         <span
           className="inline-block size-1.5 rounded-full"
@@ -209,10 +209,10 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
             </button>
           )}
           <div>
-            <h1 className="font-display text-ink text-[15px] font-semibold tracking-[-0.01em]">
+            <h1 className="font-display text-ink tracking-snug text-md font-semibold">
               Card System Gallery
             </h1>
-            <p className="text-ink-faint text-[11px]">
+            <p className="text-ink-faint text-xs">
               Dynamic Variant × Size showcase
             </p>
           </div>
@@ -242,7 +242,7 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
           <div className="bg-surface-muted inline-flex rounded-lg p-0.5">
             {WIDTH_PRESETS.map((presetWidth) => (
               <button
-                className={`rounded-md px-2 py-1 font-mono text-[11px] font-medium ${
+                className={`rounded-md px-2 py-1 font-mono text-xs font-medium ${
                   cardWidth === presetWidth
                     ? "bg-surface text-ink shadow-xs"
                     : "text-ink-faint hover:text-ink"
@@ -262,7 +262,7 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
             {(["normal", "selected", "trashed", "fresh"] as const).map(
               (preset) => (
                 <button
-                  className={`rounded-md px-2 py-1 text-[11px] font-medium capitalize ${
+                  className={`rounded-md px-2 py-1 text-xs font-medium capitalize ${
                     statePreset === preset
                       ? "bg-surface text-ink shadow-xs"
                       : "text-ink-faint hover:text-ink"
@@ -280,7 +280,7 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
           </div>
 
           <button
-            className={`border-line rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+            className={`border-line rounded-lg border px-2.5 py-1 text-xs font-semibold ${
               showLabels
                 ? "bg-accent-soft text-accent-deep"
                 : "bg-surface text-ink-faint"
@@ -295,7 +295,7 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
 
           <button
             aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-            className="border-line bg-surface text-ink-soft hover:text-ink inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+            className="border-line bg-surface text-ink-soft hover:text-ink inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium"
             onClick={() => {
               setDark((previous) => !previous);
             }}
@@ -313,7 +313,7 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
 
       <main className="min-h-0 flex-1 overflow-auto p-6">
         {tab === "masonry" ? (
-          <div className="mx-auto w-full max-w-[1360px]" ref={wallRef}>
+          <div className="mx-auto w-full max-w-340" ref={wallRef}>
             <div
               className="relative mx-auto"
               style={{ height: wallLayout.wallHeight, width: totalWallWidth }}
@@ -370,7 +370,7 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
             </div>
           </div>
         ) : (
-          <div className="mx-auto flex max-w-[1100px] flex-col gap-8">
+          <div className="mx-auto flex max-w-275 flex-col gap-8">
             {MATRIX_GROUPS.map((group) => {
               const site = detectSite(group.fixture.row.url ?? "");
               return (
@@ -379,7 +379,7 @@ export const CardGallery = ({ onBack }: CardGalleryProps) => {
                     <h2 className="font-display text-ink text-sm font-semibold">
                       {group.label}
                     </h2>
-                    <span className="text-ink-faint font-mono text-[11px]">
+                    <span className="text-ink-faint font-mono text-xs">
                       SiteVariant: {site.variant}
                     </span>
                   </div>

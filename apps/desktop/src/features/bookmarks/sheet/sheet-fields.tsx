@@ -1,11 +1,11 @@
 // Title/URL/Description fields of the bookmark sheet — edit mode is Title-first,
 // add mode is URL-first with auto-scheme indicator and "Fetched from page" chip.
-// Note: URL and Title keep `.tfield` as the first two inputs in `.bshell` so the
-// smoke test selector order stays deterministic.
+// Note: URL and Title keep `data-slot="text-field"` as the first two inputs in
+// `[data-slot="sheet-shell"]` so the smoke test selector order stays deterministic.
 import { Check, Loader2 } from "lucide-react";
 
 import { FieldRow } from "../../../ui/field-row";
-import { TextField } from "../../../ui/text-field";
+import { TextField, textFieldVariants } from "../../../ui/text-field";
 import type { NodeRow } from "./commits";
 import { savedLabelOf } from "./commits";
 
@@ -61,7 +61,7 @@ export const SheetFields = ({
   url,
 }: SheetFieldsProps) => {
   const urlHint = urlInvalid ? (
-    <p className="text-danger text-[11px] leading-none" role="alert">
+    <p className="text-danger text-xs leading-none" role="alert">
       Enter a valid link (e.g. https://example.com)
     </p>
   ) : null;
@@ -101,7 +101,7 @@ export const SheetFields = ({
         <FieldRow label="Notes">
           <textarea
             aria-label="Notes"
-            className="tfield app-no-drag min-h-[60px] resize-y"
+            className={textFieldVariants({ className: "min-h-15 resize-y" })}
             onBlur={onDescriptionCommit}
             onChange={(event) => {
               onDescriptionChange(event.target.value);
@@ -135,7 +135,7 @@ export const SheetFields = ({
             value={url}
           />
           {showSchemeHint ? (
-            <span className="bg-accent-soft text-accent-deep pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium">
+            <span className="bg-accent-soft text-accent-deep text-2xs pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md px-1.5 py-0.5 font-mono font-medium">
               https://
             </span>
           ) : null}
@@ -150,7 +150,7 @@ export const SheetFields = ({
           value={title}
         />
         {metadataLoading ? (
-          <span className="text-ink-3 mt-1 inline-flex items-center gap-1.5 text-[11px]">
+          <span className="text-ink-3 mt-1 inline-flex items-center gap-1.5 text-xs">
             <Loader2 className="size-3 animate-spin" />
             Fetching page info…
           </span>
@@ -159,7 +159,7 @@ export const SheetFields = ({
         autoTitle &&
         fetchedTitle !== null &&
         fetchedTitle !== "" ? (
-          <span className="fetched">
+          <span className="bg-accent-soft text-accent-deep mt-2 inline-flex items-center gap-1.25 rounded-full px-2.5 py-1 font-sans text-xs leading-none font-medium">
             <Check className="size-3" strokeWidth={2.4} />
             Fetched from page
           </span>
@@ -168,7 +168,7 @@ export const SheetFields = ({
       <FieldRow label="Notes">
         <textarea
           aria-label="Notes"
-          className="tfield app-no-drag min-h-[56px] resize-y"
+          className={textFieldVariants({ className: "min-h-14 resize-y" })}
           onChange={(event) => {
             onDescriptionChange(event.target.value);
           }}
@@ -177,7 +177,7 @@ export const SheetFields = ({
           value={description}
         />
         {autoDescription && description.trim() !== "" ? (
-          <span className="text-ink-3 text-[11px]">
+          <span className="text-ink-3 text-xs">
             Auto-filled from page description
           </span>
         ) : null}
@@ -190,5 +190,9 @@ export const SheetMeta = ({ node }: { readonly node: NodeRow | null }) => {
   if (node === null) {
     return null;
   }
-  return <div className="meta">{savedLabelOf(node.createdAt)}</div>;
+  return (
+    <div className="text-ink-3 mt-4 font-sans text-xs leading-none">
+      {savedLabelOf(node.createdAt)}
+    </div>
+  );
 };

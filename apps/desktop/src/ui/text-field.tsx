@@ -1,5 +1,10 @@
 // The sheet's sunk text input — mirrors the Doop `TextField` (c29pscq2p0).
-// Visuals in the .tfield rules in index.css.
+import { tv } from "tailwind-variants";
+
+export const textFieldVariants = tv({
+  base: "app-no-drag border-line bg-sunk text-ink placeholder:text-ink-3 focus-visible:outline-accent w-full rounded-xl border px-3 py-2 font-sans text-sm leading-snug focus-visible:outline-2 focus-visible:-outline-offset-1",
+});
+
 interface TextFieldProps {
   readonly autoFocus?: boolean;
   readonly onBlur?: () => void;
@@ -28,7 +33,8 @@ export const TextField = ({
   value,
 }: TextFieldProps) => (
   <input
-    className="tfield app-no-drag"
+    className={textFieldVariants()}
+    data-slot="text-field"
     onChange={(event) => {
       onChange(event.target.value);
     }}

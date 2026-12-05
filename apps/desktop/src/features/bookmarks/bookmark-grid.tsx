@@ -226,7 +226,7 @@ export const BookmarkGrid = ({
                 <div key={sectionIndex}>
                   {label === null ? null : (
                     <div
-                      className="wsec"
+                      className="m-0 flex h-6 items-center gap-2.5"
                       style={{
                         left: 0,
                         position: "absolute",
@@ -234,11 +234,16 @@ export const BookmarkGrid = ({
                         top: section.top,
                       }}
                     >
-                      <span className="wsec-label">{label}</span>
-                      <span className="wsec-count">
+                      <span
+                        className="font-display text-ink tracking-snug text-md leading-none font-semibold"
+                        data-slot="section-label"
+                      >
+                        {label}
+                      </span>
+                      <span className="text-ink-faint font-sans text-xs leading-none font-medium">
                         {String(section.count)}
                       </span>
-                      <span className="wsec-rule" />
+                      <span className="bg-line h-px flex-1" />
                     </div>
                   )}
                   {[...section.positions.entries()].map(([id, slot]) => {

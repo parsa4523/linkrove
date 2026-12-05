@@ -414,7 +414,7 @@ export const CollectionSection = ({
         trailing={
           <button
             aria-label="New collection"
-            className="app-no-drag text-ink-faint hover:bg-ink/8 hover:text-ink flex size-5 items-center justify-center rounded-[5px]"
+            className="app-no-drag text-ink-faint hover:bg-ink/8 hover:text-ink flex size-5 items-center justify-center rounded-xs"
             onClick={() => {
               setOpen(true);
               onRootCreateChange(true);
@@ -488,7 +488,7 @@ export const CollectionSection = ({
               />
             ))}
             {collections.length === 0 && !rootCreateOpen ? (
-              <p className="text-ink-faint px-2.5 py-1 text-[11px]">
+              <p className="text-ink-faint px-2.5 py-1 text-xs">
                 No collections yet.
               </p>
             ) : null}

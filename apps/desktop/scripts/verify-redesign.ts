@@ -118,10 +118,10 @@ await evaluate(
 );
 await sleep(400);
 const filter = await evaluate(
-  `document.querySelector(".tbar-filter") !== null`
+  `document.querySelector('[data-slot="toolbar-filter"]') !== null`
 );
 if (filter !== true) {
-  fail("toolbar filter input (.tbar-filter) did not expand");
+  fail('toolbar filter input ([data-slot="toolbar-filter"]) did not expand');
 }
 log("toolbar filter expands on click");
 
@@ -135,7 +135,7 @@ log(`article count: ${cardCount}`);
 if (cardCount > 1) {
   await evaluate(
     `(() => {
-      const input = document.querySelector(".tbar-filter");
+      const input = document.querySelector('[data-slot="toolbar-filter"]');
       const setter = Object.getOwnPropertyDescriptor(
         window.HTMLInputElement.prototype, "value").set;
       setter.call(input, "zzzznomatch");
@@ -152,7 +152,7 @@ if (cardCount > 1) {
   log("filter narrows the wall to zero");
   await evaluate(
     `(() => {
-      const input = document.querySelector(".tbar-filter");
+      const input = document.querySelector('[data-slot="toolbar-filter"]');
       const setter = Object.getOwnPropertyDescriptor(
         window.HTMLInputElement.prototype, "value").set;
       setter.call(input, "");
@@ -162,7 +162,7 @@ if (cardCount > 1) {
   await sleep(400);
   // Collapse back to the resting search button (Escape clears + closes).
   await evaluate(
-    `document.querySelector(".tbar-filter").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`
+    `document.querySelector('[data-slot="toolbar-filter"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))`
   );
   await sleep(400);
   log("filter cleared");
@@ -179,14 +179,14 @@ const pressWindowKey = async (key: string, meta: boolean): Promise<void> => {
 
 await pressWindowKey("a", true);
 const selectedCount = (await evaluate(
-  'document.querySelectorAll(".card-selected").length'
+  'document.querySelectorAll("[data-selected=\\"true\\"]").length'
 )) as number;
 log(`selected cards after ⌘A: ${selectedCount}`);
 if (selectedCount === 0) {
   fail("⌘A selected no cards");
 }
 const checks = (await evaluate(
-  'document.querySelectorAll(".card-check").length'
+  'document.querySelectorAll("[data-slot=\\"card-check\\"]").length'
 )) as number;
 log(`check buttons rendered: ${checks}`);
 const barShown = await evaluate(
@@ -195,7 +195,7 @@ const barShown = await evaluate(
 log(`selection bar shown: ${barShown === true ? "yes" : "no"}`);
 await pressWindowKey("Escape", false);
 const cleared = (await evaluate(
-  'document.querySelectorAll(".card-selected").length'
+  'document.querySelectorAll("[data-selected=\\"true\\"]").length'
 )) as number;
 if (cleared !== 0) {
   fail(`Escape did not clear selection (${cleared} left)`);
@@ -209,10 +209,10 @@ await evaluate(
 );
 await sleep(500);
 const menuItems = (await evaluate(
-  `document.querySelectorAll(".menu-popup [role^=menuitem]").length`
+  `document.querySelectorAll('[data-slot="menu-popup"] [role^=menuitem]').length`
 )) as number;
 const sortItems = (await evaluate(
-  `[...document.querySelectorAll('.menu-popup [role="menuitemradio"]')].filter((el) => /Recently added|Title|URL/.test(el.textContent)).length`
+  `[...document.querySelectorAll('[data-slot="menu-popup"] [role="menuitemradio"]')].filter((el) => /Recently added|Title|URL/.test(el.textContent)).length`
 )) as number;
 log(`view menu items: ${menuItems} (sort: ${sortItems})`);
 if (sortItems !== 3) {
@@ -225,11 +225,11 @@ if (menuOpen !== true) {
   fail("view options trigger did not report its open state");
 }
 await evaluate(
-  `document.querySelector('.menu-popup').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`
+  `document.querySelector('[data-slot="menu-popup"]').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`
 );
 await sleep(400);
 const menuClosed = await evaluate(
-  `document.querySelector(".menu-popup") === null`
+  `document.querySelector('[data-slot="menu-popup"]') === null`
 );
 if (menuClosed !== true) {
   fail("view menu did not close on Escape");
@@ -238,7 +238,7 @@ log("view menu verified");
 
 // 6. Section headers appear when recency-sorted with fresh rows.
 const sectionLabels = (await evaluate(
-  'document.querySelectorAll(".wsec-label").length'
+  'document.querySelectorAll("[data-slot=\\"section-label\\"]").length'
 )) as number;
 log(`wall section headers: ${sectionLabels}`);
 

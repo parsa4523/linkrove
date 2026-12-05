@@ -4,8 +4,27 @@ import type { NodeSizeValue } from "@bookmark/schema/schema";
 // roving-tabindex radiogroup keyboard contract.
 import { motion } from "motion/react";
 import { useRef } from "react";
+import { tv } from "tailwind-variants";
 
 import { POP_SPRING } from "./motion";
+
+const cardSizePickerVariants = tv({
+  slots: {
+    pill: "bg-surface shadow-card absolute inset-0 rounded-full",
+    root: "bg-ink/6 inline-grid grid-cols-4 rounded-full p-0.75",
+    tab: "relative rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+  },
+  variants: {
+    checked: {
+      false: {
+        tab: "text-ink-3 hover:text-ink",
+      },
+      true: {
+        tab: "text-ink",
+      },
+    },
+  },
+});
 
 type SizeId = NodeSizeValue | null;
 
@@ -47,21 +66,21 @@ export const CardSizePicker = ({ onPick, size }: CardSizePickerProps) => {
     tabs.current[next]?.focus();
   };
 
+  const rootStyles = cardSizePickerVariants();
   return (
     <div
       aria-label="Card size"
-      className="bg-ink/[0.06] inline-grid grid-cols-4 rounded-full p-[3px]"
+      className={rootStyles.root()}
       onKeyDown={handleKeyDown}
       role="radiogroup"
     >
       {SIZES.map((option, index) => {
         const isChecked = activeIndex === index;
+        const tabStyles = cardSizePickerVariants({ checked: isChecked });
         return (
           <button
             aria-checked={isChecked}
-            className={`relative rounded-full px-3 py-1.5 text-[12px] font-medium transition-colors ${
-              isChecked ? "text-ink" : "text-ink-3 hover:text-ink"
-            }`}
+            className={tabStyles.tab()}
             key={option.id ?? "auto"}
             onClick={() => {
               onPick(option.id);
@@ -75,7 +94,7 @@ export const CardSizePicker = ({ onPick, size }: CardSizePickerProps) => {
           >
             {isChecked ? (
               <motion.span
-                className="bg-surface shadow-card absolute inset-0 rounded-full"
+                className={tabStyles.pill()}
                 layoutId="card-size-pill"
                 transition={POP_SPRING}
               />

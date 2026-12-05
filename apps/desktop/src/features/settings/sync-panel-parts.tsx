@@ -13,6 +13,7 @@ import type {
   SyncSnapshot,
 } from "../../lib/bridge";
 import { Button } from "../../ui/button";
+import { statusRowVariants } from "../../ui/status-row";
 import { QrCode } from "./qr-code";
 
 const formatRelativeTime = (iso: string | null): string => {
@@ -45,8 +46,7 @@ const transportBadgeOf = (
 ): { readonly className: string; readonly label: string } => {
   if (peer.connected && peer.activeTransport === "lan") {
     return {
-      className:
-        "bg-[color-mix(in_srgb,var(--color-fresh)_14%,transparent)] text-[var(--color-fresh)]",
+      className: "bg-fresh/14 text-fresh",
       label: "Wi-Fi (mDNS)",
     };
   }
@@ -126,7 +126,7 @@ export const IncomingRequestsList = ({
           <p className="text-ink text-xs font-semibold">
             {req.deviceName} wants to sync with this library
           </p>
-          <p className="text-ink-soft text-[11px]">
+          <p className="text-ink-soft text-xs">
             Confirm this 8-digit code matches the other screen:{" "}
             <span className="text-ink font-mono font-semibold tracking-wider">
               {req.sasCode}
@@ -169,20 +169,20 @@ export const PairDrawer = ({
   readonly onCopyLink: (link: string) => void;
   readonly session: ActivePairingSessionView;
 }) => (
-  <div className="bg-surface-muted grid grid-cols-1 items-center gap-4 rounded-xl p-4 sm:grid-cols-[120px_1fr]">
-    <div className="flex size-[120px] items-center justify-center rounded-xl bg-white p-2 shadow-xs">
+  <div className="bg-surface-muted flex flex-col gap-4 rounded-xl p-4 sm:flex-row sm:items-center">
+    <div className="flex size-30 shrink-0 items-center justify-center rounded-xl bg-white p-2 shadow-xs">
       <QrCode size={104} value={session.pairingLink} />
     </div>
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
       <p className="text-ink text-xs font-semibold">
         Scan on another device or enter this code on another computer
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="border-line bg-surface text-ink rounded-lg border px-3 py-1.5 font-mono text-xs font-semibold tracking-[0.06em]">
+        <span className="border-line bg-surface text-ink tracking-label rounded-lg border px-3 py-1.5 font-mono text-xs font-semibold">
           {session.code}
         </span>
         <button
-          className="border-line bg-surface text-ink hover:border-accent hover:text-accent rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition-colors"
+          className="border-line bg-surface text-ink hover:border-accent hover:text-accent rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
           onClick={() => {
             onCopyLink(session.pairingLink);
           }}
@@ -191,7 +191,7 @@ export const PairDrawer = ({
           {copied ? "Copied!" : "Copy pairing link"}
         </button>
       </div>
-      <p className="text-ink-faint text-[11px]">
+      <p className="text-ink-faint text-xs">
         Includes your Wi-Fi &amp; Tailscale endpoints automatically. Expires in
         5 minutes — your 24-word recovery key never appears in mDNS broadcasts.
       </p>
@@ -220,25 +220,28 @@ export const PairedDevicesList = ({
       <ul className="flex flex-col gap-2">
         {peers.map((peer) => {
           const badge = transportBadgeOf(peer);
+          const rowStyles = statusRowVariants({
+            dot: peer.connected ? "ok" : "idle",
+          });
           return (
             <li
-              className="strow flex-wrap"
+              className={rowStyles.root({ className: "flex-wrap" })}
               data-dot={peer.connected ? "ok" : "idle"}
               key={peer.peerId}
             >
-              <span aria-hidden className="stdot" />
-              <span className="stid">{peer.deviceName}</span>
+              <span aria-hidden className={rowStyles.dot()} />
+              <span className={rowStyles.name()}>{peer.deviceName}</span>
               <span
-                className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10.5px] font-medium ${badge.className}`}
+                className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${badge.className}`}
               >
                 {badge.label}
               </span>
-              <span className="stpath">{peerMetaText(peer)}</span>
-              <span className="stwhen">
+              <span className={rowStyles.path()}>{peerMetaText(peer)}</span>
+              <span className={rowStyles.when()}>
                 {formatRelativeTime(peer.lastSyncedAt)}
               </span>
               <button
-                className="stpill"
+                className={rowStyles.pill()}
                 onClick={() => {
                   onRemove(peer.peerId);
                 }}
@@ -266,6 +269,7 @@ export const NearbyDevicesList = ({
   if (!mdnsEnabled || peers.length === 0) {
     return null;
   }
+  const rowStyles = statusRowVariants({ dot: "idle" });
   return (
     <div className="flex flex-col gap-2">
       <div className="text-ink-soft flex items-center justify-between text-xs font-semibold">
@@ -274,16 +278,22 @@ export const NearbyDevicesList = ({
       </div>
       <ul className="flex flex-col gap-2">
         {peers.map((peer) => (
-          <li className="strow flex-wrap" data-dot="idle" key={peer.peerId}>
+          <li
+            className={rowStyles.root({ className: "flex-wrap" })}
+            data-dot="idle"
+            key={peer.peerId}
+          >
             <span
               aria-hidden
-              className="size-[7px] shrink-0 rounded-full bg-[var(--color-warn)]"
+              className="bg-warn size-1.75 shrink-0 rounded-full"
             />
-            <span className="stid">{peer.deviceName}</span>
-            <span className="stpath">{nearbyMetaText(peer)}</span>
+            <span className={rowStyles.name()}>{peer.deviceName}</span>
+            <span className={rowStyles.path()}>{nearbyMetaText(peer)}</span>
             <div className="ml-auto flex items-center gap-2">
               <button
-                className="stpill !bg-accent !text-on-accent"
+                className={rowStyles.pill({
+                  className: "bg-accent text-on-accent hover:brightness-108",
+                })}
                 disabled={peer.pairingStatus === "waitingApproval"}
                 onClick={() => {
                   onPair(peer.peerId);
@@ -348,7 +358,7 @@ export const TransportCards = ({
       <div className="text-ink-soft flex items-center justify-between text-xs font-semibold">
         <span>How devices find each other</span>
         <button
-          className="text-ink-faint hover:text-ink inline-flex items-center gap-1 text-[11px] font-medium"
+          className="text-ink-faint hover:text-ink inline-flex items-center gap-1 text-xs font-medium"
           onClick={onRefresh}
           type="button"
         >
@@ -382,11 +392,11 @@ export const TransportCards = ({
               />
             </button>
           </div>
-          <p className="text-ink-faint text-[11px]">
+          <p className="text-ink-faint text-xs">
             Zero setup. Automatically syncs with paired devices on the same home
             or office Wi-Fi across macOS, Windows, and Linux.
           </p>
-          <div className="border-line bg-surface text-ink flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-[11px]">
+          <div className="border-line bg-surface text-ink flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs">
             <span className="truncate">
               _bookmark._tcp.local · :{String(snapshot.relayPort)}
             </span>
@@ -401,7 +411,7 @@ export const TransportCards = ({
             </span>
           </div>
           {snapshot.mdnsError === null ? null : (
-            <p className="text-warn text-[11px]">{snapshot.mdnsError}</p>
+            <p className="text-warn text-xs">{snapshot.mdnsError}</p>
           )}
         </div>
 
@@ -430,14 +440,14 @@ export const TransportCards = ({
               />
             </button>
           </div>
-          <p className="text-ink-faint text-[11px]">
+          <p className="text-ink-faint text-xs">
             {tailscaleDescription(snapshot)}
           </p>
           {tsAddress === null ? null : (
-            <div className="border-line bg-surface text-ink flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-[11px]">
+            <div className="border-line bg-surface text-ink flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs">
               <span className="truncate">{tsAddress}</span>
               <button
-                className="border-line bg-surface-muted text-ink hover:text-accent shrink-0 rounded px-2 py-0.5 font-sans text-[10.5px] font-medium"
+                className="border-line bg-surface-muted text-ink hover:text-accent text-2xs shrink-0 rounded px-2 py-0.5 font-sans font-medium"
                 onClick={() => {
                   onCopyTsAddress(tsAddress);
                 }}
@@ -449,7 +459,7 @@ export const TransportCards = ({
           )}
           <div className="flex gap-2">
             <input
-              className="border-line bg-surface text-ink placeholder-ink-faint focus:border-accent min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-[11px] outline-none"
+              className="border-line bg-surface text-ink placeholder-ink-faint focus:border-accent min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none"
               onChange={(event) => {
                 setCustomRelayInput(event.target.value);
                 setCustomRelayError(null);
@@ -464,7 +474,7 @@ export const TransportCards = ({
               value={customRelayInput}
             />
             <button
-              className="border-line bg-surface text-ink hover:border-accent hover:text-accent shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+              className="border-line bg-surface text-ink hover:border-accent hover:text-accent shrink-0 rounded-lg border px-2.5 py-1 text-xs font-medium"
               disabled={customRelayInput.trim() === ""}
               onClick={() => {
                 void submitAdd();
@@ -475,18 +485,18 @@ export const TransportCards = ({
             </button>
           </div>
           {customRelayError === null ? null : (
-            <p className="text-danger text-[11px]">{customRelayError}</p>
+            <p className="text-danger text-xs">{customRelayError}</p>
           )}
           {snapshot.customRelays.length > 0 ? (
             <ul className="flex flex-col gap-1">
               {snapshot.customRelays.map((relay) => (
                 <li
-                  className="border-line bg-surface flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 font-mono text-[11px]"
+                  className="border-line bg-surface flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 font-mono text-xs"
                   key={relay.id}
                 >
                   <span className="text-ink truncate">{relay.url}</span>
                   <button
-                    className="text-ink-faint hover:text-danger shrink-0 font-sans text-[10.5px]"
+                    className="text-ink-faint hover:text-danger text-2xs shrink-0 font-sans"
                     onClick={() => {
                       void bridge.syncRemoveCustomRelay(relay.id);
                     }}
@@ -551,7 +561,7 @@ export const RecoverySection = ({
         type="button"
       >
         <span>Recovery phrase &amp; manual backup (advanced)</span>
-        <span className="inline-flex items-center gap-1 text-[11px]">
+        <span className="inline-flex items-center gap-1 text-xs">
           <span>{recoveryOpen ? "Hide" : "Show"}</span>
           {recoveryOpen ? (
             <ChevronUp className="size-3.5" />
@@ -571,7 +581,7 @@ export const RecoverySection = ({
             </span>
             <div className="flex shrink-0 items-center gap-1.5">
               <button
-                className="border-line bg-surface text-ink hover:text-accent rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+                className="border-line bg-surface text-ink hover:text-accent rounded-lg border px-2.5 py-1 text-xs font-medium"
                 onClick={() => {
                   setPhraseRevealed((prev) => !prev);
                 }}
@@ -581,7 +591,7 @@ export const RecoverySection = ({
               </button>
               {phraseRevealed ? (
                 <button
-                  className="border-line bg-surface text-ink hover:text-accent rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+                  className="border-line bg-surface text-ink hover:text-accent rounded-lg border px-2.5 py-1 text-xs font-medium"
                   onClick={() => {
                     onCopyMnemonic(evolu.appOwner.mnemonic);
                   }}
@@ -592,7 +602,7 @@ export const RecoverySection = ({
               ) : null}
             </div>
           </div>
-          <p className="text-ink-faint text-[11px]">
+          <p className="text-ink-faint text-xs">
             This phrase is the full backup of your library. With it, a new
             device restores everything, including what a backup file leaves out.
             Save it in a password manager.

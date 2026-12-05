@@ -144,7 +144,7 @@ const FullBleedView = ({
   );
   const scrimRevealClass =
     chrome === "quiet"
-      ? "translate-y-1 opacity-0 transition-[opacity,transform] duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
+      ? "translate-y-1 opacity-0 transition duration-200 ease-out group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
       : "";
   return (
     <div className="relative">
@@ -158,7 +158,7 @@ const FullBleedView = ({
         <FloatingContextPill favicon={faviconBadge} pill={pill} />
       )}
       <div
-        className={`absolute inset-x-0 bottom-0 z-[2] px-3.5 pt-12 pb-3 ${scrimRevealClass}`}
+        className={`absolute inset-x-0 bottom-0 z-2 px-3.5 pt-12 pb-3 ${scrimRevealClass}`}
       >
         <span
           aria-hidden
@@ -169,7 +169,7 @@ const FullBleedView = ({
           }}
         />
         {pill === null ? (
-          <span className="favicon-on-dark relative mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-[11px] font-medium text-white/95 backdrop-blur-md">
+          <span className="favicon-on-dark relative mb-2 inline-flex max-w-full items-center gap-1.5 rounded-full bg-white/15 px-2 py-1 text-xs font-medium text-white/95 backdrop-blur-md">
             <Favicon
               host={site.domain}
               logoUrl={logoUrl}
@@ -179,7 +179,7 @@ const FullBleedView = ({
             <span className="truncate">{site.brand ?? site.domain}</span>
           </span>
         ) : null}
-        <p className="font-display relative line-clamp-2 text-[15px] leading-[1.3] font-semibold tracking-[-0.01em] text-white">
+        <p className="font-display text-md tracking-snug relative line-clamp-2 leading-snug font-semibold text-white">
           {displayTitle}
         </p>
         <div className="relative">
@@ -204,11 +204,11 @@ const CompactMediaThumb = ({
 }) => {
   if (isVideo) {
     return (
-      <div className="bg-surface-muted border-line relative h-11 w-[66px] shrink-0 overflow-hidden rounded-lg border">
+      <div className="bg-surface-muted border-line relative h-11 w-16.5 shrink-0 overflow-hidden rounded-lg border">
         <ThumbImage domain={domain} src={cover.ref} title={displayTitle} />
         <span
           aria-hidden
-          className="absolute inset-0 flex items-center justify-center bg-black/30 text-[10px] text-white"
+          className="text-2xs absolute inset-0 flex items-center justify-center bg-black/30 text-white"
         >
           ▶
         </span>
@@ -254,7 +254,7 @@ const InsetSquareView = ({
             pageUrl={row.url}
             title={displayTitle}
           />
-          <p className="font-display text-ink mt-1 line-clamp-2 text-[13.5px] leading-[1.3] font-semibold tracking-[-0.01em]">
+          <p className="font-display text-ink tracking-snug mt-1 line-clamp-2 text-sm leading-snug font-semibold">
             {displayTitle}
           </p>
         </div>
@@ -289,7 +289,7 @@ const SocialMediaPreview = ({
       <div className="mt-2.5 grid grid-cols-2 gap-1.5">
         {mediaImages.slice(0, 2).map((remoteUrl) => (
           <div
-            className="bg-surface-muted border-line aspect-[4/3] overflow-hidden rounded-lg border"
+            className="bg-surface-muted border-line aspect-4/3 overflow-hidden rounded-lg border"
             key={remoteUrl}
           >
             <CapturedRemoteThumb
@@ -342,7 +342,7 @@ const SocialCompactView = ({
       pageUrl={row.url}
       title={displayTitle}
     />
-    <p className="text-ink mt-1 line-clamp-2 text-[13px] leading-[1.35] font-medium">
+    <p className="text-ink mt-1 line-clamp-2 text-sm leading-snug font-medium">
       {postBody}
     </p>
     <CardMeta compact label={meta} tone={toneColor} />
@@ -374,15 +374,15 @@ const SocialHeader = ({
     <div className="flex min-w-0 items-center gap-2">
       <AuthorAvatar avatarUrl={avatarUrl} name={authorName} seed={seed} />
       <div className="min-w-0">
-        <p className="text-ink truncate text-[12px] leading-tight font-semibold">
+        <p className="text-ink text-caption truncate leading-tight font-semibold">
           {authorName}
         </p>
-        <p className="text-ink-faint truncate text-[10.5px] leading-tight">
+        <p className="text-ink-faint text-2xs truncate leading-tight">
           {subHandle}
         </p>
       </div>
     </div>
-    <span className="bg-sunk text-ink-2 inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium">
+    <span className="bg-sunk text-ink-2 text-2xs inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 font-medium">
       <Favicon
         className="size-3 shrink-0"
         host={domain}
@@ -451,8 +451,8 @@ const SocialView = ({
       <p
         className={`text-ink mt-2 line-clamp-4 ${
           isQuoteScale
-            ? "font-display text-[14.5px] leading-[1.36] font-medium tracking-[-0.01em]"
-            : "text-[13px] leading-[1.42]"
+            ? "font-display text-md tracking-snug leading-snug font-medium"
+            : "text-sm leading-snug"
         }`}
       >
         {postBody}
@@ -479,7 +479,7 @@ const CodeStatsRow = ({ rich }: { readonly rich: RichPageMetadata | null }) => {
       ? "#6366f1"
       : (LANGUAGE_COLORS[rich.language] ?? "#6366f1");
   return (
-    <div className="text-ink-faint mt-2 flex flex-wrap items-center gap-3 text-[11px] leading-none">
+    <div className="text-ink-faint mt-2 flex flex-wrap items-center gap-3 text-xs leading-none">
       {rich.language === null ? null : (
         <span className="inline-flex items-center gap-1.5">
           <span
@@ -516,7 +516,7 @@ const CodeView = ({
     return (
       <div className="card-code-surface flex flex-col px-3 py-2.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="text-ink flex min-w-0 items-center gap-1.5 font-mono text-[11.5px] font-semibold">
+          <div className="text-ink flex min-w-0 items-center gap-1.5 font-mono text-xs font-semibold">
             <Favicon
               host={site.domain}
               logoUrl={logoUrl}
@@ -526,11 +526,11 @@ const CodeView = ({
             <span className="truncate">{site.repoPath ?? site.domain}</span>
           </div>
           {rich?.stars === null || rich?.stars === undefined ? (
-            <span className="bg-sunk text-ink-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium">
+            <span className="bg-sunk text-ink-2 text-2xs shrink-0 rounded-full px-2 py-0.5 font-medium">
               {site.brand ?? "Code"}
             </span>
           ) : (
-            <span className="text-ink-faint shrink-0 text-[10.5px] font-medium">
+            <span className="text-ink-faint text-2xs shrink-0 font-medium">
               ★ {formatCompactCount(rich.stars)}
             </span>
           )}
@@ -544,7 +544,7 @@ const CodeView = ({
   return (
     <div className="card-code-surface flex h-full flex-col px-3.5 py-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-ink flex min-w-0 items-center gap-1.5 font-mono text-[12px] font-semibold">
+        <div className="text-ink text-caption flex min-w-0 items-center gap-1.5 font-mono font-semibold">
           <Favicon
             host={site.domain}
             logoUrl={logoUrl}
@@ -553,15 +553,15 @@ const CodeView = ({
           />
           <span className="truncate">{site.repoPath ?? site.domain}</span>
         </div>
-        <span className="bg-sunk text-ink-2 shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium">
+        <span className="bg-sunk text-ink-2 text-2xs shrink-0 rounded-full px-2 py-0.5 font-medium">
           {site.brand ?? "Code"}
         </span>
       </div>
-      <p className="font-display text-ink mt-2 line-clamp-2 text-[14px] leading-[1.35] font-semibold tracking-[-0.01em]">
+      <p className="font-display text-ink tracking-snug mt-2 line-clamp-2 text-sm leading-snug font-semibold">
         {displayTitle}
       </p>
       {description === null ? null : (
-        <p className="text-ink-soft mt-1 line-clamp-2 text-[12px] leading-[1.4]">
+        <p className="text-ink-soft text-caption mt-1 line-clamp-2 leading-snug">
           {description}
         </p>
       )}
@@ -611,7 +611,7 @@ const SplitView = ({
       </div>
       <div className="flex flex-col px-3.5 pt-2.5 pb-3">
         {site.variant === "code" && site.repoPath !== null ? (
-          <div className="text-ink-soft flex min-w-0 items-center gap-1.5 font-mono text-[11px] font-semibold">
+          <div className="text-ink-soft flex min-w-0 items-center gap-1.5 font-mono text-xs font-semibold">
             <Favicon
               host={site.domain}
               logoUrl={logoUrl}
@@ -629,7 +629,7 @@ const SplitView = ({
             title={displayTitle}
           />
         )}
-        <p className="font-display text-ink mt-1.5 line-clamp-2 text-[14.5px] leading-[1.3] font-semibold tracking-[-0.01em]">
+        <p className="font-display text-ink text-md tracking-snug mt-1.5 line-clamp-2 leading-snug font-semibold">
           {displayTitle}
         </p>
         {site.variant === "code" ? <CodeStatsRow rich={rich} /> : null}
@@ -662,7 +662,7 @@ const PlainView = ({
           pageUrl={row.url}
           title={displayTitle}
         />
-        <p className="font-display text-ink mt-1 line-clamp-2 text-[13.5px] leading-[1.3] font-semibold tracking-[-0.01em]">
+        <p className="font-display text-ink tracking-snug mt-1 line-clamp-2 text-sm leading-snug font-semibold">
           {displayTitle}
         </p>
         <CardMeta compact label={meta} tone={toneColor} />
@@ -683,16 +683,16 @@ const PlainView = ({
         title={displayTitle}
       />
       <p
-        className={`font-display text-ink mt-2 tracking-[-0.01em] ${
+        className={`font-display text-ink tracking-snug mt-2 ${
           isExpressiveQuote
-            ? "line-clamp-4 text-[16px] leading-[1.34] font-semibold"
-            : "line-clamp-2 text-[15px] leading-[1.3] font-semibold"
+            ? "line-clamp-4 text-base leading-snug font-semibold"
+            : "text-md line-clamp-2 leading-snug font-semibold"
         }`}
       >
         {displayTitle}
       </p>
       {excerpt === null ? null : (
-        <p className="text-ink-soft mt-1.5 line-clamp-2 text-[12px] leading-[1.4]">
+        <p className="text-ink-soft text-caption mt-1.5 line-clamp-2 leading-snug">
           {excerpt}
         </p>
       )}

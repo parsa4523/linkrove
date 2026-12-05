@@ -38,7 +38,7 @@ export const AccordionHeader = ({
   <div className="flex items-center gap-1 px-1 pt-3 pb-1">
     <button
       aria-expanded={open}
-      className="app-no-drag text-ink-faint hover:text-ink flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 text-[10px] font-bold tracking-[0.08em] uppercase"
+      className="app-no-drag text-ink-faint hover:text-ink text-2xs tracking-label flex min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0.5 font-bold uppercase"
       onClick={onToggle}
       type="button"
     >

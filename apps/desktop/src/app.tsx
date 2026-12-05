@@ -664,7 +664,7 @@ export default function App() {
                       </span>
                       <div className="flex items-center gap-1.5">
                         <button
-                          className="bg-accent text-on-accent rounded-full px-3 py-1 text-[11px] font-medium"
+                          className="bg-accent text-on-accent rounded-full px-3 py-1 text-xs font-medium"
                           onClick={() => {
                             void bookmarkBridge().syncApprovePairingRequest({
                               ownerId: evolu.appOwner.id,
@@ -677,7 +677,7 @@ export default function App() {
                           Approve
                         </button>
                         <button
-                          className="border-line bg-surface text-ink rounded-full border px-3 py-1 text-[11px] font-medium"
+                          className="border-line bg-surface text-ink rounded-full border px-3 py-1 text-xs font-medium"
                           onClick={() => {
                             void bookmarkBridge().syncDeclinePairingRequest(
                               req.requestId

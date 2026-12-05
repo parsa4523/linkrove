@@ -3,7 +3,8 @@
 // error line. Commits flow through sheet/commits.ts helpers.
 import { useMemo, useRef, useState } from "react";
 
-import { TagChip } from "../../../ui/tag-chip";
+import { TagChip, tagChipVariants } from "../../../ui/tag-chip";
+import { textFieldVariants } from "../../../ui/text-field";
 
 interface TagFieldProps {
   readonly availableTags?: readonly string[];
@@ -78,7 +79,7 @@ export const TagField = ({
     <input
       aria-label="New tag name"
       autoFocus
-      className="tfield w-[140px] rounded-full"
+      className={textFieldVariants({ className: "w-35 rounded-full" })}
       onBlur={closeInput}
       onChange={(event) => {
         setDraft(event.target.value);
@@ -111,13 +112,15 @@ export const TagField = ({
     <TagChip label="+ Add tag" onClick={openInput} variant="add" />
   );
 
+  const activeChipStyles = tagChipVariants({ variant: "active" });
+
   return (
     <div className="flex w-full flex-col gap-2">
       <div className="flex flex-wrap gap-2">
         {tags.map((tag) => (
           <button
             aria-label={`Remove tag ${tag.label}`}
-            className="tc app-no-drag group"
+            className={activeChipStyles.root({ className: "group" })}
             data-variant="active"
             key={tag.tagId ?? tag.label.toLowerCase()}
             onClick={() => {
@@ -125,7 +128,7 @@ export const TagField = ({
             }}
             type="button"
           >
-            <span aria-hidden className="tc-dot" />
+            <span aria-hidden className={activeChipStyles.dot()} />
             <span>{tag.label}</span>
             <span
               aria-hidden
@@ -142,10 +145,10 @@ export const TagField = ({
           aria-label="Tag suggestions"
           className="flex flex-wrap items-center gap-1.5"
         >
-          <span className="text-ink-3 text-[11px]">Existing:</span>
+          <span className="text-ink-3 text-xs">Existing:</span>
           {suggestions.map((name) => (
             <button
-              className="border-line bg-sunk text-ink-2 hover:border-accent hover:text-ink rounded-full border border-dashed px-2 py-0.5 text-[11px] transition-colors"
+              className="border-line bg-sunk text-ink-2 hover:border-accent hover:text-ink rounded-full border border-dashed px-2 py-0.5 text-xs transition-colors"
               key={name}
               onMouseDown={(event) => {
                 // Prevent input blur from closing before the click commits.

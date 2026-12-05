@@ -31,7 +31,7 @@ export const SelectionBar = ({
     className="border-line bg-surface shadow-float fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2 rounded-full border px-3 py-2"
     role="toolbar"
   >
-    <span className="text-ink-2 ml-1 text-[13px] font-semibold">
+    <span className="text-ink-2 ml-1 text-sm font-semibold">
       {String(count)} selected
     </span>
     <MenuKit
@@ -52,7 +52,7 @@ export const SelectionBar = ({
       triggerLabel="Move to…"
     />
     <button
-      className="text-ink-2 hover:bg-ink/5 hover:text-ink flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[13px] font-medium"
+      className="text-ink-2 hover:bg-ink/5 hover:text-ink flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium"
       onClick={onArchive}
       type="button"
     >

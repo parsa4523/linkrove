@@ -4,8 +4,35 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { tv } from "tailwind-variants";
 
 import { Button } from "./button";
+
+const confirmDialogVariants = tv({
+  defaultVariants: {
+    variant: "accent",
+  },
+  slots: {
+    backdrop: "app-no-drag fixed inset-0 z-70 bg-black/30 backdrop-blur-xs",
+    checkbox: "accent-accent",
+    description: "text-ink-2 text-sm leading-relaxed",
+    popup:
+      "app-no-drag bg-surface shadow-float fixed top-1/2 left-1/2 z-70 flex w-105 max-w-11/12 -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl border p-5 outline-none",
+    title: "font-display text-base leading-tight font-semibold",
+  },
+  variants: {
+    variant: {
+      accent: {
+        popup: "border-line",
+        title: "text-ink",
+      },
+      danger: {
+        popup: "border-danger/40",
+        title: "text-danger",
+      },
+    },
+  },
+});
 
 export interface ConfirmDialogProps {
   readonly cancelLabel?: string;
@@ -40,23 +67,17 @@ export const ConfirmDialog = ({
     }
   }, [open]);
 
+  const styles = confirmDialogVariants({ variant });
+
   return (
     <AlertDialog.Root onOpenChange={onOpenChange} open={open}>
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="app-no-drag fixed inset-0 z-[70] bg-black/30 backdrop-blur-[2px]" />
-        <AlertDialog.Popup
-          className={`app-no-drag bg-surface shadow-float fixed top-1/2 left-1/2 z-[71] flex w-[min(420px,92vw)] -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl border p-5 outline-none ${
-            variant === "danger" ? "border-danger/40" : "border-line"
-          }`}
-        >
-          <AlertDialog.Title
-            className={`font-display text-base leading-tight font-semibold ${
-              variant === "danger" ? "text-danger" : "text-ink"
-            }`}
-          >
+        <AlertDialog.Backdrop className={styles.backdrop()} />
+        <AlertDialog.Popup className={styles.popup()}>
+          <AlertDialog.Title className={styles.title()}>
             {title}
           </AlertDialog.Title>
-          <AlertDialog.Description className="text-ink-2 text-[13px] leading-relaxed">
+          <AlertDialog.Description className={styles.description()}>
             {description}
           </AlertDialog.Description>
           {preview === undefined ? null : <div>{preview}</div>}
@@ -64,7 +85,7 @@ export const ConfirmDialog = ({
             <label className="text-ink-2 flex cursor-pointer items-center gap-2 text-xs select-none">
               <input
                 checked={checked}
-                className="accent-[var(--color-accent)]"
+                className={styles.checkbox()}
                 onChange={(event) => {
                   setChecked(event.target.checked);
                 }}

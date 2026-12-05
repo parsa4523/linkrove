@@ -43,19 +43,19 @@ const BentoTile = ({
   <button
     aria-label={ariaLabel}
     aria-pressed={active}
-    className={`app-no-drag flex w-full flex-col gap-0.5 rounded-[10px] border px-2.5 py-2 text-left transition-colors ${tileClassOf(active)}`}
+    className={`app-no-drag flex w-full flex-col gap-0.5 rounded-sm border px-2.5 py-2 text-left transition-colors ${tileClassOf(active)}`}
     data-id={dataId}
     onClick={onSelect}
     type="button"
   >
     <div className="flex items-center justify-between gap-1">
       <span className={active ? "text-accent" : "text-ink-faint"}>{icon}</span>
-      <span className="text-ink text-[12px] font-bold tabular-nums">
+      <span className="text-ink text-caption font-bold tabular-nums">
         {String(count)}
       </span>
     </div>
     <span
-      className={`truncate text-[11.5px] leading-tight ${
+      className={`text-caption truncate leading-tight ${
         active ? "text-ink font-semibold" : "text-ink-soft font-medium"
       }`}
     >
@@ -72,7 +72,7 @@ const RootDrop = ({ children }: { readonly children: ReactNode }) => {
   return (
     <div
       className={
-        isOver ? "bg-accent-soft ring-accent/60 rounded-[10px] ring-2" : ""
+        isOver ? "bg-accent-soft ring-accent/60 rounded-sm ring-2" : ""
       }
       ref={setNodeRef}
     >

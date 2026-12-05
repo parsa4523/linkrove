@@ -212,7 +212,7 @@ export const CollectionField = ({
               aria-selected={collectionId === null}
               className={`flex w-full items-center gap-2 truncate rounded-md px-2 py-1.5 text-left text-sm ${
                 collectionId === null
-                  ? "bg-accent-soft font-medium text-[var(--color-accent-deep)]"
+                  ? "bg-accent-soft text-accent-deep font-medium"
                   : "text-ink-2 hover:bg-sunk"
               }`}
               disabled={excluded.has("")}

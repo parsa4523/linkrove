@@ -1,7 +1,7 @@
 // Context menu kit over Base UI's ContextMenu: one root per surface. The
 // trigger wraps the whole surface and `targetOf` maps the right-clicked
 // element to a menu target, so a list of rows shares a single menu instead of
-// mounting one root per row. Visuals via .menu classes in index.css.
+// mounting one root per row.
 import { ContextMenu } from "@base-ui/react/context-menu";
 import {
   createContext,
@@ -11,6 +11,8 @@ import {
   useState,
 } from "react";
 import type { MouseEvent, ReactNode } from "react";
+
+import { menuVariants } from "./menu-kit";
 
 export interface ContextMenuFrameProps<T> {
   readonly children: ReactNode;
@@ -72,7 +74,8 @@ export const ContextMenuFrame = <T,>({
       <ContextMenu.Portal>
         <ContextMenu.Positioner>
           <ContextMenu.Popup
-            className="menu-popup"
+            className={menuVariants().popup()}
+            data-slot="menu-popup"
             finalFocus={() => {
               const hold = holdFocusRef.current;
               holdFocusRef.current = false;
@@ -113,9 +116,10 @@ export const MenuItem = ({
   onSelect,
 }: MenuItemSpec) => {
   const holdFocus = useContext(HoldFocusContext);
+  const styles = menuVariants({ danger: danger === true });
   return (
     <ContextMenu.Item
-      className={`menu-item${danger ? " menu-item-danger" : ""}`}
+      className={styles.item()}
       disabled={disabled}
       onClick={() => {
         if (keepFocus) {
@@ -125,12 +129,14 @@ export const MenuItem = ({
       }}
     >
       {icon === undefined ? null : (
-        <span aria-hidden className="menu-icon">
+        <span aria-hidden className={styles.icon()}>
           {icon}
         </span>
       )}
       <span className="flex-1 truncate">{label}</span>
-      {hint === undefined ? null : <span className="menu-hint">{hint}</span>}
+      {hint === undefined ? null : (
+        <span className={styles.hint()}>{hint}</span>
+      )}
     </ContextMenu.Item>
   );
 };

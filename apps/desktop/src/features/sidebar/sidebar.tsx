@@ -49,7 +49,7 @@ export const Sidebar = (props: SidebarProps) => (
     <div className="app-drag h-9 shrink-0" />
     <div className="mb-2 flex h-8 shrink-0 items-center gap-2 px-2.5">
       <div className="flex items-center gap-1.5">
-        <span className="font-display text-ink text-[17px] leading-none font-extrabold tracking-[-0.02em]">
+        <span className="font-display text-ink tracking-display text-lg leading-none font-extrabold">
           Bookmark
         </span>
         <span
@@ -73,13 +73,13 @@ export const Sidebar = (props: SidebarProps) => (
     </div>
 
     <button
-      className="bg-ink/5 text-ink-faint hover:bg-ink/10 app-no-drag rounded-row flex h-8 shrink-0 items-center gap-2 px-2.5 text-[12.5px]"
+      className="bg-ink/5 text-ink-faint hover:bg-ink/10 app-no-drag rounded-row text-caption flex h-8 shrink-0 items-center gap-2 px-2.5"
       onClick={props.onOpenPalette}
       type="button"
     >
       <Search className="size-3.5 shrink-0" />
       <span className="flex-1 truncate text-left">Search bookmarks…</span>
-      <kbd className="bg-surface text-ink-faint rounded-md px-1.5 py-0.5 text-[10.5px] font-medium">
+      <kbd className="bg-surface text-ink-faint text-2xs rounded-md px-1.5 py-0.5 font-medium">
         ⌘K
       </kbd>
     </button>
