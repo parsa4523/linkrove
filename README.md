@@ -9,6 +9,8 @@ See [AGENTS.md](AGENTS.md) for architecture, invariants, and commands.
 ```bash
 bun install                # postinstall fixes better-sqlite3 ABI for Electron
 bun run dev                # all apps via turbo (persistent)
+bun run dev:desktop        # desktop app only (no extension browser)
+bun run dev:extension      # extension dev browser only (no desktop app)
 bun run build              # turbo run build
 bun run check-types        # tsc --noEmit per package
 bun run test               # vitest per package

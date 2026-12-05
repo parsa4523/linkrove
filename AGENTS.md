@@ -9,6 +9,8 @@ Bookmark is a cross-browser bookmark library app: an Electron desktop shell, a W
 ```bash
 bun install                # postinstall runs husky + scripts/fix-sqlite-abi.sh (better-sqlite3 ABI fix for Electron)
 bun run dev                # all apps via turbo (persistent)
+bun run dev:desktop        # desktop app only (no extension browser)
+bun run dev:extension      # extension dev browser only (no desktop app)
 bun run build              # turbo run build
 bun run check-types        # turbo run check-types (tsc --noEmit per package)
 bun run test               # turbo run test (vitest per package)

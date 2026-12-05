@@ -8,6 +8,8 @@
   "type": "module",
   "scripts": {
     "dev": "turbo run dev",
+    "dev:desktop": "turbo run dev --filter=@bookmark/desktop",
+    "dev:extension": "turbo run dev --filter=extension",
     "build": "turbo run build",
     "check-types": "turbo run check-types",
     "test": "turbo run test",
