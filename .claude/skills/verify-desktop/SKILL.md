@@ -15,13 +15,13 @@ Primary (boots its own instance, leaves it running):
 cd apps/desktop && bun run smoke --keep
 ```
 
-- The script boots the app via `bun run dev` (vite-plugin-electron) with `REMOTE_DEBUGGING_PORT=9222`, then waits up to 90 s for the CDP page target titled `Bookmark`. Ready = the script prints `6/6 checks passed.` and `→ app left running with REMOTE_DEBUGGING_PORT=9222`.
+- The script boots the app via `bun run dev` (`electron-forge start`) with `REMOTE_DEBUGGING_PORT=9222`, then waits up to 90 s for the CDP page target titled `Bookmark`. Ready = the script prints `6/6 checks passed.` and `→ app left running with REMOTE_DEBUGGING_PORT=9222`.
 - From an empty data dir the dev renderer boots the Evolu owner db fresh; first boot is slower but succeeds.
 - **Cold-boot race**: the first run after a `pkill -9` can report false failures ("app renders ✗", add-button errors) because the DOM is read while React is still suspending on store boot. If smoke fails right after a kill, re-run once before hunting regressions. If boot times out with "waiting for the app window", a stale instance holds the single-instance lock — see Cleanup.
 - Attach mode: if CDP `http://127.0.0.1:9222/json` already lists a page target titled `Bookmark`, smoke attaches to that instance instead of booting.
 - Root `bun run dev` (turbo) also exposes CDP when `REMOTE_DEBUGGING_PORT=9222` is set (turbo `passThroughEnv`) and additionally starts the extension dev Chrome on :9223. Root dev needs a TTY — run it inside tmux (`REMOTE_DEBUGGING_PORT=9222 bun run dev` in a tmux session); under nohup/tty-less shells it dies silently ~30 s after boot.
-- Production renderer (separate OPFS store from dev — writes do not mix): `cd apps/desktop && bun run build:renderer && bunx electron . --remote-debugging-port=9222 &`.
-- Main-process iteration (electron/ source edits force vite-plugin-electron to restart Electron — the tty-less `bun run dev` that smoke spawns DIES on that restart): host dev in tmux instead — `tmux new-session -d -s bookmark 'cd apps/desktop && REMOTE_DEBUGGING_PORT=9222 bun run dev'` (retry once if tmux says "no server running"), then poll `http://127.0.0.1:9222/json` for the `Bookmark` page target and drive/attach as usual.
+- Production build (separate OPFS store from dev — writes do not mix): `cd apps/desktop && bun run package` produces the packaged `.app` under `out/`.
+- Main-process iteration (`electron/` source edits trigger `electron-forge start` `hotRestart: true` — the tty-less `bun run dev` that smoke spawns can exit on restart): host dev in tmux instead — `tmux new-session -d -s bookmark 'cd apps/desktop && REMOTE_DEBUGGING_PORT=9222 bun run dev'` (retry once if tmux says "no server running"), then poll `http://127.0.0.1:9222/json` for the `Bookmark` page target and drive/attach as usual.
 - Teardown for a smoke-booted instance: `pkill -9 -f Electron.app/Contents/MacOS` then verify with `pgrep -f Electron.app/Contents/MacOS` (empty). Plain `pkill Electron` can leave the browser process alive; the next boot then dies on the single-instance lock.
 
 ## Doctor

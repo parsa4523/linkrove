@@ -266,6 +266,9 @@ const main = async (): Promise<number> => {
   });
 
   await wsSend(ws, "Page.enable");
+  await wsSend(ws, "Page.addScriptToEvaluateOnNewDocument", {
+    source: PAGE_HELPERS,
+  });
   await wsSend(ws, "Runtime.evaluate", {
     expression: PAGE_HELPERS,
     returnByValue: true,
@@ -385,9 +388,12 @@ const main = async (): Promise<number> => {
   } else if (spawned !== undefined) {
     spawned.kill();
     await sleep(2000);
-    const stragglers = spawnSync("pgrep", ["-f", "apps/desktop/dist-electron"]);
+    const stragglers = spawnSync("pgrep", [
+      "-f",
+      "bookmark/node_modules/.bun/electron",
+    ]);
     if (stragglers.status === 0) {
-      spawnSync("pkill", ["-f", "apps/desktop/dist-electron"]);
+      spawnSync("pkill", ["-9", "-f", "bookmark/node_modules/.bun/electron"]);
     }
     console.log("\n→ app shut down (pass --keep to leave it running)");
   }

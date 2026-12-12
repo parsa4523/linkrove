@@ -30,15 +30,15 @@ import { isWebUrl } from "./page-metadata";
 const WINDOW_HEIGHT = 750;
 const WINDOW_WIDTH = 1100;
 
-const appRoot = (): string =>
-  process.env.APP_ROOT ?? path.join(import.meta.dirname, "../..");
+const rendererDist = (): string =>
+  path.join(import.meta.dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}`);
 
-const rendererDist = (): string => path.join(appRoot(), "dist");
+const publicDir = (): string =>
+  MAIN_WINDOW_VITE_DEV_SERVER_URL === undefined
+    ? rendererDist()
+    : path.join(import.meta.dirname, "../../public");
 
-const publicDir = (): string => process.env.VITE_PUBLIC ?? rendererDist();
-
-const preloadPath = (): string =>
-  path.join(import.meta.dirname, "../preload/index.mjs");
+const preloadPath = (): string => path.join(import.meta.dirname, "preload.mjs");
 
 const sendToAllWindows = (channel: string, payload: unknown): void => {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -101,7 +101,7 @@ export const createWindow = (): void => {
     width: WINDOW_WIDTH,
   });
   win = window;
-  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  const devUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL;
   if (devUrl === undefined || devUrl === "") {
     void window.loadFile(path.join(rendererDist(), "index.html"));
   } else {
@@ -122,8 +122,12 @@ export const createWindow = (): void => {
     }
     return { action: "deny" };
   });
-  // A plain navigation (no target=_blank) must not hijack the app window.
+  // A plain navigation (no target=_blank) must not hijack the app window,
+  // except dev-server reloads during development.
   window.webContents.on("will-navigate", (event, url) => {
+    if (devUrl !== undefined && devUrl !== "" && url.startsWith(devUrl)) {
+      return;
+    }
     if (isWebUrl(url)) {
       event.preventDefault();
       void shell.openExternal(url);

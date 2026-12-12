@@ -1,4 +1,6 @@
+.vite
 dist
 dist-electron
+out
 release
 !build/

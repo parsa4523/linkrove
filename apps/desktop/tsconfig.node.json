@@ -10,5 +10,11 @@
     "allowImportingTsExtensions": true,
     "allowSyntheticDefaultImports": true
   },
-  "include": ["electron", "vite.config.ts", "package.json"]
+  "include": [
+    "electron",
+    "forge.config.ts",
+    "vite.*.config.ts",
+    "vitest.config.ts",
+    "package.json"
+  ]
 }
