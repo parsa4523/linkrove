@@ -34,6 +34,7 @@ export interface ParsedNode {
 export interface CanonicalNode {
   deletedAt: Date | null;
   id: NodeId;
+  readonly isDeleted?: boolean | number | null;
   kind: CanonicalKind;
   parentId: NodeId | null;
   title: string;

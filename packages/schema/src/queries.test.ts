@@ -11,16 +11,19 @@ import {
   newTagId,
   newNodeId,
 } from "./ids.ts";
-import { bookmarks, duplicates, mappings } from "./queries.ts";
+import { bookmarks, collections, duplicates, mappings } from "./queries.ts";
 import { createTestClient, waitForRows } from "./test/node-client.ts";
 import type { TestClient } from "./test/node-client.ts";
 import {
   bookmarkPatch,
   bookmarkTagUpsert,
   bookmarkUpsert,
+  collectionPatch,
+  collectionUpsert,
   mappingPatch,
   mappingUpsert,
   nowIso,
+  tagPatch,
   tagUpsert,
 } from "./writes.ts";
 
@@ -161,5 +164,85 @@ describe("queries", () => {
     });
     const dupes = await client.evolu.loadQuery(duplicates.candidates());
     expect(dupes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("collections.descendantIds terminates on cyclic parentId graphs", async () => {
+    const colA = newNodeId();
+    const colB = newNodeId();
+    applyWrites(client.evolu, [
+      collectionUpsert(colA, { name: "Cycle A", parentId: null }),
+      collectionUpsert(colB, { name: "Cycle B", parentId: colA }),
+    ]);
+    await waitForRows(async () => {
+      const rows = await client.evolu.loadQuery(collections.byId(colB));
+      return rows.length === 1;
+    });
+    // Introduce a cycle: A -> B -> A
+    applyWrites(client.evolu, [collectionPatch(colA, { parentId: colB })]);
+    await waitForRows(async () => {
+      const rows = await client.evolu.loadQuery(collections.byId(colA));
+      return rows[0]?.parentId === colB;
+    });
+
+    const descendants = await client.evolu.loadQuery(
+      collections.descendantIds(colA)
+    );
+    const ids = descendants.map((row) => row.id).toSorted();
+    expect(ids).toEqual([colA, colB].toSorted());
+  });
+
+  it("inTag and inCollectionWithTag exclude bookmarks when the tag is deleted", async () => {
+    const col = newNodeId();
+    const bm = newNodeId();
+    const tagId = newTagId();
+    applyWrites(client.evolu, [
+      collectionUpsert(col, { name: "Tagged Col" }),
+      tagUpsert(tagId, { name: "ephemeral-tag" }),
+      bookmarkUpsert(bm, {
+        parentId: col,
+        title: "Tagged BM",
+        url: "https://tagged.test/item",
+      }),
+      bookmarkTagUpsert(mintBookmarkTagId(bm, tagId), {
+        bookmarkId: bm,
+        tagId,
+      }),
+    ]);
+    await waitForRows(async () => {
+      const rows = await client.evolu.loadQuery(bookmarks.inTag(tagId));
+      return rows.length === 1;
+    });
+
+    const beforeCol = await client.evolu.loadQuery(
+      bookmarks.inCollectionWithTag({
+        includeTrashed: false,
+        parentId: col,
+        tagId,
+      })
+    );
+    expect(beforeCol).toHaveLength(1);
+
+    applyWrites(client.evolu, [tagPatch(tagId, { deletedAt: nowIso() })]);
+    await waitForRows(async () => {
+      const rows = await client.evolu.loadQuery(bookmarks.inTag(tagId));
+      return rows.length === 0;
+    });
+
+    const afterCol = await client.evolu.loadQuery(
+      bookmarks.inCollectionWithTag({
+        includeTrashed: false,
+        parentId: col,
+        tagId,
+      })
+    );
+    expect(afterCol).toHaveLength(0);
+  });
+
+  it("zero-argument query factories return cached immutable query instances", () => {
+    expect(bookmarks.favorites()).toBe(bookmarks.favorites());
+    expect(bookmarks.libraryCounts()).toBe(bookmarks.libraryCounts());
+    expect(collections.tree()).toBe(collections.tree());
+    expect(duplicates.candidates()).toBe(duplicates.candidates());
+    expect(mappings.all()).toBe(mappings.all());
   });
 });

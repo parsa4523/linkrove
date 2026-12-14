@@ -61,11 +61,11 @@ export const mintBookmarkTagId = (
     createIdFromString(`${bookmarkId}:${tagId}`, pairIdNamespace)
   );
 
-export const newNodeId = (): NodeId =>
-  createId<"Node">({ randomBytes: createRandomBytes() });
+const randomBytes = createRandomBytes();
 
-export const newTagId = (): TagId =>
-  createId<"Tag">({ randomBytes: createRandomBytes() });
+export const newNodeId = (): NodeId => createId<"Node">({ randomBytes });
+
+export const newTagId = (): TagId => createId<"Tag">({ randomBytes });
 
 export const UiPrefRowId: UiPrefId = UiPrefIdBrand.orThrow(
   createIdFromString("ui-prefs")

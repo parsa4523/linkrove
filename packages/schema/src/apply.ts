@@ -9,6 +9,34 @@ import type { Evolu } from "@evolu/common";
 import type { BookmarkSchema } from "./schema.ts";
 import type { SchemaWrite } from "./writes.ts";
 
+const formatMutationError = (error: unknown): string => {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  try {
+    return JSON.stringify(error);
+  } catch {
+    return String(error);
+  }
+};
+
+const assertMutationResult = (
+  table: string,
+  id: string,
+  result: unknown
+): void => {
+  if (
+    typeof result === "object" &&
+    result !== null &&
+    "ok" in result &&
+    result.ok === false
+  ) {
+    const details =
+      "error" in result ? formatMutationError(result.error) : "unknown error";
+    throw new Error(`Evolu mutation failed for ${table} (${id}): ${details}`);
+  }
+};
+
 export const applyWrites = (
   evolu: Evolu<BookmarkSchema>,
   writes: readonly SchemaWrite[]
@@ -17,7 +45,11 @@ export const applyWrites = (
     switch (write.table) {
       case "_uiPref":
       case "bookmarkTag": {
-        evolu.upsert(write.table, { id: write.id, ...write.values });
+        const result: unknown = evolu.upsert(write.table, {
+          id: write.id,
+          ...write.values,
+        });
+        assertMutationResult(write.table, write.id, result);
         break;
       }
       case "_browserSource":
@@ -25,15 +57,16 @@ export const applyWrites = (
       case "collection":
       case "mapping":
       case "tag": {
-        if (write.kind === "upsert") {
-          evolu.upsert(write.table, { id: write.id, ...write.values });
-        } else {
-          evolu.update(write.table, { id: write.id, ...write.values });
-        }
+        const result: unknown =
+          write.kind === "upsert"
+            ? evolu.upsert(write.table, { id: write.id, ...write.values })
+            : evolu.update(write.table, { id: write.id, ...write.values });
+        assertMutationResult(write.table, write.id, result);
         break;
       }
       default: {
-        break;
+        const exhaustive: never = write;
+        throw new Error(`Unsupported schema write: ${String(exhaustive)}`);
       }
     }
   }

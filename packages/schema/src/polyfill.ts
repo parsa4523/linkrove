@@ -1,74 +1,16 @@
 // Polyfills Evolu needs on runtimes that predate the upsert proposal
-// (node 24.x, Electron main). Install before any Evolu code runs.
+// (node 24.x, Electron main). Delegates to @evolu/common's own spec-conformant
+// polyfill suite so Map/WeakMap upsert (including null/undefined stored values)
+// and resource-management globals match what Evolu expects.
 
-interface Upsertable<K, V> {
-  get: (key: K) => V | undefined;
-  has: (key: K) => boolean;
-  set: (key: K, value: V) => this;
-}
-
-const getOrInsert = function getOrInsert<K, V>(
-  this: Upsertable<K, V>,
-  key: K,
-  value: V
-): V {
-  if (!this.has(key)) {
-    this.set(key, value);
-  }
-  return this.get(key) ?? value;
-};
-
-// The upsert proposal's computed form takes a callback parameter by spec; the
-// no-callback lint rule does not apply to it.
-/* oxlint-disable promise/prefer-await-to-callbacks, node/callback-return -- proposal-mandated callback parameter */
-const getOrInsertComputed = function getOrInsertComputed<K, V>(
-  this: Upsertable<K, V>,
-  key: K,
-  callback: (key: K) => V
-): V {
-  if (!this.has(key)) {
-    const value = callback(key);
-    this.set(key, value);
-    return value;
-  }
-  return this.get(key) ?? callback(key);
-};
-/* oxlint-enable promise/prefer-await-to-callbacks, node/callback-return */
-
-const defineIfMissing = (
-  target: object,
-  name: string,
-  value: (...args: never[]) => unknown
-): void => {
-  const existing = Object.getOwnPropertyDescriptor(target, name)?.value;
-  if (typeof existing === "function") {
-    return;
-  }
-  Object.defineProperty(target, name, {
-    configurable: true,
-    enumerable: false,
-    value,
-    writable: true,
-  });
-};
+import { installPolyfills } from "@evolu/common/polyfills";
 
 /**
  * Installs Map.prototype.getOrInsert, Map.prototype.getOrInsertComputed,
- * WeakMap.prototype.getOrInsert, and WeakMap.prototype.getOrInsertComputed
- * per the ES upsert proposal. Existing implementations are left untouched, so
- * the call is idempotent and safe before Evolu's own polyfills.
+ * WeakMap.prototype.getOrInsert, WeakMap.prototype.getOrInsertComputed, and
+ * DisposableStack polyfills if missing. Existing implementations are left
+ * untouched, so the call is idempotent.
  */
 export const installEvoluNodePolyfills = (): void => {
-  defineIfMissing(Map.prototype, "getOrInsert", getOrInsert as never);
-  defineIfMissing(
-    Map.prototype,
-    "getOrInsertComputed",
-    getOrInsertComputed as never
-  );
-  defineIfMissing(WeakMap.prototype, "getOrInsert", getOrInsert as never);
-  defineIfMissing(
-    WeakMap.prototype,
-    "getOrInsertComputed",
-    getOrInsertComputed as never
-  );
+  installPolyfills();
 };

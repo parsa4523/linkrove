@@ -8,6 +8,15 @@ import {
   mintNodeId,
 } from "@bookmark/schema/ids";
 import type { MappingId, NodeId } from "@bookmark/schema/ids";
+import {
+  MAX_BOOKMARK_TITLE_LEN,
+  MAX_BROWSER_LEN,
+  MAX_COLLECTION_NAME_LEN,
+  MAX_EXTERNAL_ID_LEN,
+  MAX_MAPPING_KEY_LEN,
+  MAX_PROFILE_LEN,
+  MAX_URL_LEN,
+} from "@bookmark/schema/schema";
 import { normalizeUrl } from "@bookmark/schema/url";
 import {
   bookmarkUpsert,
@@ -44,14 +53,32 @@ type DateIso = UpsertWrite<"mapping">["values"]["lastSeenAt"] extends
 
 type RowChange = SchemaWrite;
 
-const MAX_BOOKMARK_TITLE_LEN = 1000;
-const MAX_COLLECTION_NAME_LEN = 200;
-const MAX_URL_LEN = 2000;
-
 const toIso = (date: Date): DateIso => date.toISOString() as DateIso;
 
-const clampText = (value: string, maxLen: number): string =>
+const clampPlain = (value: string, maxLen: number): string =>
   value.length > maxLen ? value.slice(0, maxLen) : value;
+
+/** Clamps free text to `maxLen` and trims AFTER slicing so a space landing on
+ * the slice boundary never violates Evolu's TrimmedString constraint. Falls
+ * back to `fallback` (or "Untitled") when the clamped result is empty. */
+const clampText = (
+  value: string,
+  maxLen: number,
+  fallback = "Untitled"
+): string => {
+  const trimmed = value.trim();
+  const sliced =
+    trimmed.length > maxLen ? trimmed.slice(0, maxLen).trim() : trimmed;
+  if (sliced !== "") {
+    return sliced;
+  }
+  const trimmedFallback = fallback.trim();
+  const slicedFallback =
+    trimmedFallback.length > maxLen
+      ? trimmedFallback.slice(0, maxLen).trim()
+      : trimmedFallback;
+  return slicedFallback === "" ? "Untitled" : slicedFallback;
+};
 
 type BookmarkParsedNode = ParsedNode & { kind: "bookmark"; url: string };
 type CollectionParsedNode = ParsedNode & { kind: "collection" };
@@ -67,6 +94,9 @@ const isValidBookmarkNode = (node: ParsedNode): node is BookmarkParsedNode => {
   return trimmed.length > 0 && trimmed.length <= MAX_URL_LEN;
 };
 
+const isRowDeleted = (row: CanonicalNode): boolean =>
+  row.isDeleted === true || row.isDeleted === 1;
+
 interface AddState {
   readonly browser: string;
   readonly canonicalById: Map<string, CanonicalNode>;
@@ -79,11 +109,29 @@ interface AddState {
   readonly profile: string;
 }
 
+/** Returns true only when `nodeId` AND every ancestor collection in
+ * `canonicalById` exist, are collections, and are neither archived nor
+ * permanently deleted (with cycle guard). */
 const isLiveCollection = (state: AddState, nodeId: NodeId): boolean => {
-  const row = state.canonicalById.get(nodeId);
-  return (
-    row === undefined || (row.kind === "collection" && row.deletedAt === null)
-  );
+  const visited = new Set<string>();
+  let cursor: NodeId | null = nodeId;
+  while (cursor !== null) {
+    if (visited.has(cursor)) {
+      return false;
+    }
+    visited.add(cursor);
+    const row = state.canonicalById.get(cursor);
+    if (
+      row === undefined ||
+      row.kind !== "collection" ||
+      row.deletedAt !== null ||
+      isRowDeleted(row)
+    ) {
+      return false;
+    }
+    cursor = row.parentId;
+  }
+  return true;
 };
 
 /**
@@ -113,8 +161,8 @@ const ensureAncestorChain = (
         baseParentId = existingMapping.nodeId;
         break;
       }
-      // Existing mapped collection is Archived/deleted in the app — place new
-      // bookmarks at Library root rather than hiding them inside Archived.
+      // Existing mapped collection is Archived, deleted, or dangling — place
+      // new bookmarks at Library root rather than hiding them.
       baseParentId = null;
       break;
     }
@@ -139,19 +187,16 @@ const ensureAncestorChain = (
     );
     const mappingId = mintMappingId(mappingKey);
     const nodeId = mintNodeId(mappingKey);
-    const name = clampText(
-      col.title.trim() === "" ? "Untitled" : col.title.trim(),
-      MAX_COLLECTION_NAME_LEN
-    );
+    const name = clampText(col.title, MAX_COLLECTION_NAME_LEN);
     state.changes.push(
       mappingUpsert(mappingId, {
-        key: mappingKey,
+        key: clampPlain(mappingKey, MAX_MAPPING_KEY_LEN),
         lastSeenAt: state.nowIso,
         nodeId,
       }),
       collectionUpsert(nodeId, {
         deletedAt: null,
-        externalId: col.externalId,
+        externalId: clampPlain(col.externalId, MAX_EXTERNAL_ID_LEN),
         name,
         originClientId: null,
         parentId: currentParentId,
@@ -175,6 +220,8 @@ const ensureAncestorChain = (
  */
 export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
   const { browser, canonical, mappings, now, parsed, profile } = input;
+  const safeBrowser = clampPlain(browser, MAX_BROWSER_LEN);
+  const safeProfile = clampPlain(profile, MAX_PROFILE_LEN);
   const knownUrls = new Set<string>();
   const canonicalById = new Map<string, CanonicalNode>();
 
@@ -235,24 +282,22 @@ export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
 
     const parentId = ensureAncestorChain(state, node.parentExternalId);
     const nodeId = mintNodeId(mappingKey);
-    const title = clampText(
-      node.title.trim() === "" ? url : node.title.trim(),
-      MAX_BOOKMARK_TITLE_LEN
-    );
+    const title = clampText(node.title, MAX_BOOKMARK_TITLE_LEN, url);
+    const safeMappingKey = clampPlain(mappingKey, MAX_MAPPING_KEY_LEN);
 
     state.changes.push(
       mappingUpsert(mappingId, {
-        key: mappingKey,
+        key: safeMappingKey,
         lastSeenAt: state.nowIso,
         nodeId,
       }),
       bookmarkUpsert(nodeId, {
         deletedAt: null,
-        externalId: node.externalId,
+        externalId: clampPlain(node.externalId, MAX_EXTERNAL_ID_LEN),
         originClientId: null,
         parentId,
-        sourceBrowser: browser,
-        sourceProfile: profile,
+        sourceBrowser: safeBrowser,
+        sourceProfile: safeProfile,
         title,
         url,
       })
@@ -261,7 +306,7 @@ export const treeDiff = (input: TreeDiffInput): TreeDiffResult => {
     knownUrls.add(urlNormalized);
     mappingById.set(mappingId, {
       id: mappingId,
-      key: mappingKey,
+      key: safeMappingKey,
       lastSeenAt: now,
       nodeId,
     });

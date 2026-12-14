@@ -228,4 +228,22 @@ describe("writes", () => {
     expect(tombstone?.deletedAt).not.toBeNull();
     expect(tombstone?.isDeleted).toBe(1);
   });
+
+  it("applyWrites throws with table/id/error details when a mutation returns ok: false", () => {
+    const id = newNodeId();
+    const fakeEvolu = {
+      update: () => ({ error: { type: "ValidationError" }, ok: false }),
+      upsert: () => ({ error: "bad payload", ok: false }),
+    } as unknown as typeof client.evolu;
+
+    expect(() =>
+      applyWrites(fakeEvolu, [
+        bookmarkUpsert(id, { title: "Fail", url: "https://fail.test" }),
+      ])
+    ).toThrow(new RegExp(`bookmark \\(${id}\\).*bad payload`, "u"));
+
+    expect(() =>
+      applyWrites(fakeEvolu, [bookmarkPatch(id, { title: "Fail patch" })])
+    ).toThrow(new RegExp(`bookmark \\(${id}\\).*ValidationError`, "u"));
+  });
 });

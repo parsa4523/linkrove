@@ -99,6 +99,7 @@ describe("treeDiff add-only twice-idempotence through the real applier", () => {
         .map((row) => ({
           deletedAt: row.deletedAt === null ? null : new Date(row.deletedAt),
           id: row.id,
+          isDeleted: row.isDeleted,
           kind: "bookmark" as const,
           parentId: row.parentId,
           title: row.title ?? "",
@@ -110,6 +111,7 @@ describe("treeDiff add-only twice-idempotence through the real applier", () => {
         .map((row) => ({
           deletedAt: row.deletedAt === null ? null : new Date(row.deletedAt),
           id: row.id,
+          isDeleted: row.isDeleted,
           kind: "collection" as const,
           parentId: row.parentId,
           title: row.name ?? "",
@@ -139,5 +141,103 @@ describe("treeDiff add-only twice-idempotence through the real applier", () => {
     });
     expect(runTwo.changes).toEqual([]);
     expect(runTwo.skippedCount).toBe(3);
+  });
+
+  it("handles boundary-clamped titles and overlong externalIds twice-idempotently through real applyWrites", async () => {
+    const longExtId = `ext-${"z".repeat(1300)}`;
+    const parsed: ParsedNode[] = [
+      {
+        externalId: longExtId,
+        index: 0,
+        kind: "bookmark",
+        parentExternalId: null,
+        title: `${"t".repeat(999)} trailing`,
+        url: "https://edge-case.example.com/item",
+      },
+    ];
+
+    const loadState = async () => {
+      const [mappingRows, bookmarkRows, collectionRows] = await Promise.all([
+        client.evolu.loadQuery(mappings.all()),
+        client.evolu.loadQuery(bookmarks.allIncludingTrashed()),
+        client.evolu.loadQuery(collections.allIncludingTrashed()),
+      ]);
+      const now = new Date();
+      const canonical: CanonicalNode[] = [
+        ...bookmarkRows
+          .filter((row) => row.id !== null)
+          .map((row) => ({
+            deletedAt: row.deletedAt === null ? null : new Date(row.deletedAt),
+            id: row.id,
+            isDeleted: row.isDeleted,
+            kind: "bookmark" as const,
+            parentId: row.parentId,
+            title: row.title ?? "",
+            url: row.url ?? null,
+            urlNormalized: row.urlNormalized ?? null,
+          })),
+        ...collectionRows
+          .filter((row) => row.id !== null)
+          .map((row) => ({
+            deletedAt: row.deletedAt === null ? null : new Date(row.deletedAt),
+            id: row.id,
+            isDeleted: row.isDeleted,
+            kind: "collection" as const,
+            parentId: row.parentId,
+            title: row.name ?? "",
+            url: null,
+            urlNormalized: null,
+          })),
+      ];
+      return {
+        canonical,
+        mappings: mappingRows.flatMap((row) =>
+          row.id === null || row.nodeId === null
+            ? []
+            : [
+                {
+                  id: row.id,
+                  key: row.key ?? "",
+                  lastSeenAt: now,
+                  nodeId: row.nodeId,
+                },
+              ]
+        ),
+        now,
+      };
+    };
+
+    const before = await loadState();
+    const first = treeDiff({
+      browser: BROWSER,
+      canonical: before.canonical,
+      mappings: before.mappings,
+      now: before.now,
+      parsed,
+      profile: PROFILE,
+    });
+    expect(first.changes.length).toBe(2);
+    applyWrites(client.evolu, first.changes);
+
+    await waitForRows(async () => {
+      const rows = await client.evolu.loadQuery(
+        bookmarks.allIncludingTrashed()
+      );
+      return rows.some(
+        (row) => row.url === "https://edge-case.example.com/item"
+      );
+    });
+
+    const after = await loadState();
+    const second = treeDiff({
+      browser: BROWSER,
+      canonical: after.canonical,
+      mappings: after.mappings,
+      now: after.now,
+      parsed,
+      profile: PROFILE,
+    });
+    expect(second.changes).toEqual([]);
+    expect(second.skippedCount).toBe(1);
   });
 });

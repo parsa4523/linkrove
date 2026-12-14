@@ -11,6 +11,7 @@ import {
   planBackupMerge,
 } from "./backup.ts";
 import type { BackupBookmark, BackupFile, LibrarySnapshot } from "./backup.ts";
+import { newNodeId, NodeIdBrand } from "./ids.ts";
 
 const bookmark = (overrides: Partial<BackupBookmark>): BackupBookmark => ({
   aspect: null,
@@ -84,6 +85,16 @@ describe("parseBackup", () => {
 
   it("rejects text over the size limit without parsing it", () => {
     expect(parseBackup("x".repeat(BACKUP_MAX_BYTES + 1))).toEqual({
+      error: "too-large",
+      ok: false,
+    });
+  });
+
+  it("checks UTF-8 byte length for multibyte strings near the limit", () => {
+    // Each "é" is 1 UTF-16 code unit but 2 UTF-8 bytes.
+    const multibyte = "é".repeat(Math.floor(BACKUP_MAX_BYTES / 2) + 1);
+    expect(multibyte.length).toBeLessThan(BACKUP_MAX_BYTES);
+    expect(parseBackup(multibyte)).toEqual({
       error: "too-large",
       ok: false,
     });
@@ -230,6 +241,56 @@ describe("buildBackup", () => {
     const built = buildBackup(rows, new Date("2026-12-03T10:00:00.000Z"));
     const parsed = parseBackup(JSON.stringify(built));
     expect(parsed).toEqual({ ok: true, value: built });
+  });
+
+  it("excludes permanently deleted tombstones and archived/deleted collections", () => {
+    const built = buildBackup({
+      bookmarks: [
+        ...rows.bookmarks,
+        {
+          aspect: null,
+          cardSize: null,
+          deletedAt: "2026-11-03T00:00:00.000Z",
+          description: null,
+          favoritedAt: null,
+          id: "bm-purged",
+          isDeleted: 1,
+          parentId: null,
+          title: "Purged",
+          url: "https://example.com/purged",
+          urlNormalized: "https://example.com/purged",
+        },
+      ],
+      collections: [
+        {
+          deletedAt: null,
+          id: "c-live",
+          isDeleted: null,
+          name: "Live",
+          parentId: null,
+        },
+        {
+          deletedAt: "2026-11-03T00:00:00.000Z",
+          id: "c-archived",
+          isDeleted: null,
+          name: "Archived",
+          parentId: null,
+        },
+        {
+          deletedAt: null,
+          id: "c-purged",
+          isDeleted: 1,
+          name: "Purged Col",
+          parentId: null,
+        },
+      ],
+      tagJoins: [],
+      tags: [],
+    });
+    expect(built.bookmarks.map((row) => row.id)).toEqual(["bm-1", "bm-2"]);
+    expect(built.collections).toEqual([
+      { id: "c-live", name: "Live", parentId: null },
+    ]);
   });
 });
 
@@ -408,22 +469,100 @@ describe("planBackupMerge", () => {
   });
 
   it("skips a collection that already exists and leaves its bookmarks in it", () => {
+    const c1 = newNodeId();
     const plan = planBackupMerge(
       file({
-        bookmarks: [bookmark({ parentId: "c1" })],
-        collections: [{ id: "c1", name: "Renamed locally", parentId: null }],
+        bookmarks: [bookmark({ parentId: c1 })],
+        collections: [{ id: c1, name: "Renamed locally", parentId: null }],
       }),
-      { ...EMPTY, collections: [{ id: "c1", name: "Reading", parentId: null }] }
+      { ...EMPTY, collections: [{ id: c1, name: "Reading", parentId: null }] }
     );
     expect(upsertsOf(plan, "collection")).toEqual([]);
     expect(plan.skippedCount).toBe(1);
-    expect(upsertsOf(plan, "bookmark")[0]).toMatchObject({ parentId: "c1" });
+    expect(upsertsOf(plan, "bookmark")[0]).toMatchObject({ parentId: c1 });
   });
 
-  it("creates nested collections and keeps the parent link", () => {
+  it("places newly imported bookmarks at root when their existing collection is archived", () => {
+    const cArchived = newNodeId();
     const plan = planBackupMerge(
       file({
-        bookmarks: [bookmark({ parentId: "c-child" })],
+        bookmarks: [bookmark({ parentId: cArchived })],
+        collections: [{ id: cArchived, name: "Old", parentId: null }],
+      }),
+      {
+        ...EMPTY,
+        collections: [
+          {
+            deletedAt: "2026-11-01T00:00:00.000Z",
+            id: cArchived,
+            name: "Old",
+            parentId: null,
+          },
+        ],
+      }
+    );
+    expect(upsertsOf(plan, "collection")).toEqual([]);
+    expect(upsertsOf(plan, "bookmark")[0]).toMatchObject({ parentId: null });
+  });
+
+  it("creates nested collections parents-before-children and keeps the parent link", () => {
+    const cRoot = newNodeId();
+    const cChild = newNodeId();
+    const plan = planBackupMerge(
+      file({
+        bookmarks: [bookmark({ parentId: cChild })],
+        collections: [
+          { id: cChild, name: "Child", parentId: cRoot },
+          { id: cRoot, name: "Root", parentId: null },
+        ],
+      }),
+      EMPTY
+    );
+    const cols = upsertsOf(plan, "collection");
+    expect(cols.map((row) => row.id)).toEqual([cRoot, cChild]);
+    expect(cols[0]).toMatchObject({ id: cRoot, parentId: null });
+    expect(cols[1]).toMatchObject({ id: cChild, parentId: cRoot });
+  });
+
+  it("breaks parent cycles in imported collections and emits parents before children", () => {
+    const colA = newNodeId();
+    const colB = newNodeId();
+    const colC = newNodeId();
+    const plan = planBackupMerge(
+      file({
+        collections: [
+          { id: colA, name: "A", parentId: colB },
+          { id: colB, name: "B", parentId: colA },
+          { id: colC, name: "Self", parentId: colC },
+        ],
+      }),
+      EMPTY
+    );
+    const cols = upsertsOf(plan, "collection");
+    expect(cols).toHaveLength(3);
+    const parentById = new Map(cols.map((row) => [row.id, row.parentId]));
+    // Cycle A <-> B is broken so at least one of them is a root.
+    expect(parentById.get(colA) === null || parentById.get(colB) === null).toBe(
+      true
+    );
+    // Self-cycle C -> C is broken to root.
+    expect(parentById.get(colC)).toBeNull();
+    // Every emitted collection's parent (if non-null) was emitted earlier.
+    const seen = new Set<unknown>();
+    for (const row of cols) {
+      if (row.parentId !== null) {
+        expect(seen.has(row.parentId)).toBe(true);
+      }
+      seen.add(row.id);
+    }
+  });
+
+  it("deterministically remints non-Evolu ids and remaps all references", () => {
+    const plan = planBackupMerge(
+      file({
+        bookmarks: [
+          bookmark({ id: "bm-1", parentId: "c-child", tags: ["reading"] }),
+        ],
         collections: [
           { id: "c-child", name: "Child", parentId: "c-root" },
           { id: "c-root", name: "Root", parentId: null },
@@ -431,11 +570,35 @@ describe("planBackupMerge", () => {
       }),
       EMPTY
     );
-    const byId = new Map(
-      upsertsOf(plan, "collection").map((row) => [row.id, row])
+    const cols = upsertsOf(plan, "collection");
+    const [rootCol, childCol] = cols;
+    const [bm] = upsertsOf(plan, "bookmark");
+    const [join] = upsertsOf(plan, "bookmarkTag");
+
+    expect(typeof rootCol?.id === "string" && NodeIdBrand.is(rootCol.id)).toBe(
+      true
     );
-    expect(byId.get("c-root")).toMatchObject({ parentId: null });
-    expect(byId.get("c-child")).toMatchObject({ parentId: "c-root" });
+    expect(
+      typeof childCol?.id === "string" && NodeIdBrand.is(childCol.id)
+    ).toBe(true);
+    expect(typeof bm?.id === "string" && NodeIdBrand.is(bm.id)).toBe(true);
+    expect(rootCol?.parentId).toBeNull();
+    expect(childCol?.parentId).toBe(rootCol?.id);
+    expect(bm?.parentId).toBe(childCol?.id);
+    expect(join?.bookmarkId).toBe(bm?.id);
+  });
+
+  it("drops bookmarks whose normalized URL exceeds MAX_URL_LEN without throwing", () => {
+    // 800 CJK chars is < 2000 raw UTF-16 chars, but percent-encoding expands
+    // each char to 9 ASCII chars (7200 > 2000).
+    const longNonAsciiUrl = `https://example.com/${"漢".repeat(800)}`;
+    expect(longNonAsciiUrl.length).toBeLessThanOrEqual(2000);
+    const plan = planBackupMerge(
+      file({ bookmarks: [bookmark({ id: "bm-long", url: longNonAsciiUrl })] }),
+      EMPTY
+    );
+    expect(plan.changes).toEqual([]);
+    expect(plan.droppedCount).toBe(1);
   });
 
   it("moves a collection or bookmark to the root when its parent is missing", () => {

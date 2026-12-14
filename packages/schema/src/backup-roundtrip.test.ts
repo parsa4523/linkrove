@@ -4,7 +4,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { applyWrites } from "./apply.ts";
-import { buildBackup, parseBackup, planBackupMerge } from "./backup.ts";
+import {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  buildBackup,
+  parseBackup,
+  planBackupMerge,
+} from "./backup.ts";
 import type { BackupFile, LibrarySnapshot } from "./backup.ts";
 import { mintBookmarkTagId, newNodeId, newTagId } from "./ids.ts";
 import { bookmarks, collections, tags } from "./queries.ts";
@@ -114,5 +120,60 @@ describe("backup merge through Evolu", () => {
     applyWrites(target.evolu, plan.changes);
     const rows = await target.evolu.loadQuery(bookmarks.allIncludingTrashed());
     expect(rows).toHaveLength(1);
+  });
+
+  it("remaps non-Evolu backup ids safely and applies through real applyWrites", async () => {
+    const legacyBackup: BackupFile = {
+      app: BACKUP_FORMAT,
+      bookmarks: [
+        {
+          aspect: null,
+          cardSize: null,
+          deletedAt: null,
+          description: null,
+          favoritedAt: null,
+          id: "bm-legacy-1",
+          parentId: "col-legacy-child",
+          tags: ["legacy"],
+          title: "Legacy Bookmark",
+          url: "https://legacy.example.com/page",
+        },
+      ],
+      collections: [
+        {
+          id: "col-legacy-child",
+          name: "Legacy Child",
+          parentId: "col-legacy-root",
+        },
+        { id: "col-legacy-root", name: "Legacy Root", parentId: null },
+      ],
+      exportedAt: "2026-12-03T00:00:00.000Z",
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+    };
+
+    const plan = planBackupMerge(legacyBackup, await snapshotOf(target));
+    expect(plan.droppedCount).toBe(0);
+    applyWrites(target.evolu, plan.changes);
+    await settle(target, 2);
+
+    const after = await snapshotOf(target);
+    const importedBm = after.bookmarks.find(
+      (row) => row.url === "https://legacy.example.com/page"
+    );
+    const importedChild = after.collections.find(
+      (row) => row.name === "Legacy Child"
+    );
+    const importedRoot = after.collections.find(
+      (row) => row.name === "Legacy Root"
+    );
+    expect(importedBm?.parentId).toBe(importedChild?.id);
+    expect(importedChild?.parentId).toBe(importedRoot?.id);
+    expect(importedRoot?.parentId).toBeNull();
+
+    // Second import of the exact same non-Evolu backup is a complete no-op.
+    const secondPlan = planBackupMerge(legacyBackup, after);
+    expect(secondPlan.changes).toEqual([]);
+    expect(secondPlan.skippedCount).toBe(3);
   });
 });

@@ -25,19 +25,35 @@ import {
   UiPrefIdBrand,
 } from "./ids.ts";
 
+// Shared column length limits — single source of truth for schema, backup,
+// ingest, and desktop validation.
+export const MAX_URL_LEN = 2000;
+export const MAX_BOOKMARK_TITLE_LEN = 1000;
+export const MAX_DESCRIPTION_LEN = 2000;
+export const MAX_COLLECTION_NAME_LEN = 200;
+export const MAX_TAG_NAME_LEN = 100;
+export const MAX_EXTERNAL_ID_LEN = 1000;
+export const MAX_MAPPING_KEY_LEN = 1200;
+export const MAX_BROWSER_LEN = 50;
+export const MAX_PROFILE_LEN = 100;
+
 // Column Types shared with the write builders so validation at the write
 // boundary uses the same instances the schema validates.
-export const Text2000 = maxLength(2000)(String);
-export const Text200 = maxLength(200)(String);
-export const Text1200 = maxLength(1200)(String);
-export const Text1000 = maxLength(1000)(String);
-export const Text100 = maxLength(100)(String);
-export const Text50 = maxLength(50)(String);
+export const Text2000 = maxLength(MAX_URL_LEN)(String);
+export const Text200 = maxLength(MAX_COLLECTION_NAME_LEN)(String);
+export const Text1200 = maxLength(MAX_MAPPING_KEY_LEN)(String);
+export const Text1000 = maxLength(MAX_EXTERNAL_ID_LEN)(String);
+export const Text100 = maxLength(MAX_PROFILE_LEN)(String);
+export const Text50 = maxLength(MAX_BROWSER_LEN)(String);
 export const Text20 = maxLength(20)(String);
-export const Path1000 = maxLength(1000)(String);
-export const Url2000NonEmpty = maxLength(2000)(NonEmptyTrimmedString);
-export const Name200NonEmpty = maxLength(200)(NonEmptyTrimmedString);
-export const TagName100NonEmpty = maxLength(100)(NonEmptyTrimmedString);
+export const Path1000 = Text1000;
+export const Url2000NonEmpty = maxLength(MAX_URL_LEN)(NonEmptyTrimmedString);
+export const Name200NonEmpty = maxLength(MAX_COLLECTION_NAME_LEN)(
+  NonEmptyTrimmedString
+);
+export const TagName100NonEmpty = maxLength(MAX_TAG_NAME_LEN)(
+  NonEmptyTrimmedString
+);
 
 // Per-bookmark cover crop; null = dynamic (cover-native ratio, clamped).
 // Ingest upserts never touch it (app-local concern; sync never overwrites it).
@@ -124,10 +140,14 @@ export type BookmarkTableName = keyof BookmarkSchema;
 // Indexes are declared at app creation (createEvolu config), never unique —
 // concurrent offline writes can violate uniqueness during sync.
 export const bookmarkIndexes: IndexesConfig = (create) => [
+  create("idx_bookmark_created_at").on("bookmark").column("createdAt"),
+  create("idx_bookmark_deleted_at").on("bookmark").column("deletedAt"),
+  create("idx_bookmark_favorited_at").on("bookmark").column("favoritedAt"),
   create("idx_bookmark_parent_id").on("bookmark").column("parentId"),
   create("idx_bookmark_url_normalized").on("bookmark").column("urlNormalized"),
   create("idx_bookmark_tag_bookmark_id").on("bookmarkTag").column("bookmarkId"),
   create("idx_bookmark_tag_tag_id").on("bookmarkTag").column("tagId"),
+  create("idx_collection_created_at").on("collection").column("createdAt"),
   create("idx_collection_parent_id").on("collection").column("parentId"),
   create("idx_mapping_node_id").on("mapping").column("nodeId"),
   create("idx_browser_source_key").on("_browserSource").column("sourceKey"),

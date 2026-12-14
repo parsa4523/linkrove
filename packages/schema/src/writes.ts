@@ -6,9 +6,14 @@
 // strip undefined keys (absent = column untouched; per-column HLC stamps
 // merge, matching the old upsert-by-id materializers).
 
-import { NonEmptyTrimmedString1000, NonNegativeInt } from "@evolu/common";
-import type {
+import {
   DateIso,
+  NonEmptyTrimmedString1000,
+  NonNegativeInt,
+  sqliteFalse,
+  sqliteTrue,
+} from "@evolu/common";
+import type {
   MutationValues,
   SqliteBoolean,
   StandardSchemaV1,
@@ -24,15 +29,14 @@ import type {
 } from "./ids.ts";
 import {
   Name200NonEmpty,
-  Path1000,
+  TagName100NonEmpty,
   Text100,
   Text1000,
   Text1200,
-  Text200,
   Text20,
+  Text200,
   Text2000,
   Text50,
-  TagName100NonEmpty,
   Url2000NonEmpty,
 } from "./schema.ts";
 import type {
@@ -92,10 +96,7 @@ const stripUndefined = <T extends object>(values: T): T =>
   ) as T;
 
 /** Timestamp helper for later phases: `nowIso()` for writes. */
-export const nowIso = (): DateIso => {
-  const value = new Date().toISOString();
-  return value as DateIso;
-};
+export const nowIso = (): DateIso => DateIso.orThrow(new Date().toISOString());
 
 // null clears the column (stays null), undefined omits it, a string is
 // validated against the column Type.
@@ -276,11 +277,11 @@ export const browserSourceUpsert = (
   kind: "upsert",
   table: "_browserSource",
   values: stripUndefined({
-    enabled: input.enabled ? 1 : 0,
+    enabled: input.enabled ? sqliteTrue : sqliteFalse,
     error: optText(Text200, input.error),
     isDeleted: input.isDeleted,
     lastIngestAt: input.lastIngestAt,
-    path: optText(Path1000, input.path),
+    path: optText(Text1000, input.path),
     sourceKey: Text200.orThrow(input.sourceKey),
     status: optText(Text20, input.status),
   }),
@@ -294,7 +295,7 @@ export const browserSourceDelete = (
   kind: "update",
   table: "_browserSource",
   values: {
-    isDeleted: 1 as SqliteBoolean,
+    isDeleted: sqliteTrue,
   },
 });
 
@@ -314,7 +315,7 @@ export const uiPrefUpsert = (
   table: "_uiPref",
   values: {
     gridDensity: optText(Text20, input.gridDensity) ?? null,
-    showTrashed: input.showTrashed ? 1 : 0,
+    showTrashed: input.showTrashed ? sqliteTrue : sqliteFalse,
     sortMode: Text20.orThrow(input.sortMode),
     theme: Text20.orThrow(input.theme),
     viewMode: Text20.orThrow(input.viewMode),
