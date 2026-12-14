@@ -2,6 +2,7 @@ export type LogLevel = "debug" | "error" | "info";
 
 export interface LogEntry {
   at: string;
+  id: number;
   level: LogLevel;
   message: string;
 }
@@ -22,9 +23,11 @@ export const createRingLogger = (
   nowIso: () => string
 ): RingLogger => {
   const buffer: LogEntry[] = [];
+  let nextId = 1;
 
   const push = (level: LogLevel, message: string): void => {
-    buffer.push({ at: nowIso(), level, message });
+    buffer.push({ at: nowIso(), id: nextId, level, message });
+    nextId += 1;
     while (buffer.length > capacity) {
       buffer.shift();
     }

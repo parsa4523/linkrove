@@ -15,7 +15,6 @@ mkdirSync(chromeProfileDir, { recursive: true });
 export default defineConfig({
   manifest: {
     description: "Capture bookmarks into the Bookmark desktop app.",
-    host_permissions: ["ws://127.0.0.1:49871/*"],
     name: "Bookmark",
     permissions: ["alarms", "bookmarks", "storage"],
   },

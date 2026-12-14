@@ -1,25 +1,35 @@
 import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
-import type { Browser, WireMessage } from "@bookmark/extension-protocol";
+import type {
+  Browser,
+  ClientHelloMessage,
+  SensorBatchAckMessage,
+  SensorBatchMessage,
+  ServerHelloMessage,
+  WireMessage,
+} from "@bookmark/extension-protocol";
 import { browser } from "wxt/browser";
 
 import { createBadge, findBadgeApi } from "./badge.ts";
 import type { Badge } from "./badge.ts";
 import {
-  SYNTHETIC_ROOT_IDS,
   chunkOps,
   computeTreeHash,
   createSensorCore,
   flattenBookmarkTree,
+  resolveAncestorOps,
 } from "./bookmarks-sensor.ts";
 import type {
-  BrowserBookmarkNodeLike,
+  BrowserBookmarkNode,
+  DebounceScheduler,
   SensorCore,
 } from "./bookmarks-sensor.ts";
 import { detectBrowser } from "./browser-detect.ts";
+import type { BrowserNavigatorLike } from "./browser-detect.ts";
 import {
   ACK_TIMEOUT_MS,
   ALARM_NAME,
   ALARM_PERIOD_MINUTES,
+  DEBOUNCE_MAX_WAIT_MS,
   DEBOUNCE_MS,
   KEEPALIVE_INTERVAL_MS,
   LOG_CAPACITY,
@@ -27,21 +37,20 @@ import {
   RECONNECT_BASE_MS,
   RECONNECT_MAX_MS,
   SNAPSHOT_CHUNK_SIZE,
-  STORAGE_KEYS,
   WS_URL,
 } from "./constants.ts";
 import { createRingLogger } from "./logger.ts";
 import type { LogEntry, RingLogger } from "./logger.ts";
 import { isPopupMessage } from "./popup-protocol.ts";
-import type { ExtensionStatus, PopupReply } from "./popup-protocol.ts";
-import { ReconnectingSocket } from "./socket.ts";
 import type {
-  ClientHelloMessage,
-  SensorBatchAckMessage,
-  SensorBatchMessage,
-  SensorCreatedMessage,
-  ServerHelloMessage,
-} from "./wire-types.ts";
+  ExtensionStatus,
+  PopupMessage,
+  PopupReply,
+} from "./popup-protocol.ts";
+import { ReconnectingSocket } from "./socket.ts";
+import type { SocketClient, SocketOptions, SocketState } from "./socket.ts";
+import { createExtensionStorage } from "./storage.ts";
+import type { ExtensionStorage } from "./storage.ts";
 
 interface EngineState {
   browserName: Browser | null;
@@ -55,11 +64,9 @@ interface EngineState {
   paired: boolean;
   paused: boolean;
   profileAlias: string | null;
-  socket: "closed" | "connecting" | "open";
+  socket: SocketState;
   syncing: boolean;
 }
-
-type StoredBag = Record<string, unknown>;
 
 interface PendingAck {
   readonly reject: (reason: Error) => void;
@@ -67,69 +74,113 @@ interface PendingAck {
   readonly timer: ReturnType<typeof setTimeout>;
 }
 
-const storage = {
-  get: async (keys: string | string[]): Promise<StoredBag> =>
-    (await browser.storage.local.get(keys)) as StoredBag,
-  remove: async (key: string): Promise<void> => {
-    await browser.storage.local.remove(key);
-  },
-  set: async (values: StoredBag): Promise<void> => {
-    await browser.storage.local.set(values);
-  },
-};
+export interface AlarmLike {
+  readonly name: string;
+}
+
+export interface EngineBrowserAdapter {
+  readonly alarms: {
+    readonly create: (
+      name: string,
+      info: { readonly periodInMinutes: number }
+    ) => Promise<void> | void;
+    readonly get: (name: string) => Promise<AlarmLike | undefined>;
+    readonly onAlarm: {
+      readonly addListener: (listener: (alarm: AlarmLike) => void) => void;
+    };
+  };
+  readonly bookmarks: {
+    readonly get: (id: string) => Promise<readonly BrowserBookmarkNode[]>;
+    readonly getTree: () => Promise<readonly BrowserBookmarkNode[]>;
+    readonly onCreated: {
+      readonly addListener: (
+        listener: (id: string, node: BrowserBookmarkNode) => void
+      ) => void;
+    };
+  };
+  readonly runtime: {
+    readonly id: string;
+    readonly onMessage: {
+      readonly addListener: (
+        listener: (
+          message: unknown,
+          sender: unknown,
+          sendResponse: (response?: unknown) => void
+        ) => boolean | undefined
+      ) => void;
+    };
+  };
+}
+
+export interface EngineDeps {
+  readonly ackTimeoutMs?: number;
+  readonly badge?: Badge;
+  readonly browserApi?: EngineBrowserAdapter;
+  readonly createSocket?: (options: SocketOptions) => SocketClient;
+  readonly debounceMaxWaitMs?: number;
+  readonly debounceMs?: number;
+  readonly keepaliveIntervalMs?: number;
+  readonly nav?: BrowserNavigatorLike;
+  readonly now?: () => number;
+  readonly pingStaleMs?: number;
+  readonly randomUuid?: () => string;
+  readonly scheduler?: DebounceScheduler;
+  readonly storage?: ExtensionStorage;
+  readonly userAgent?: string;
+}
 
 const describeError = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const readString = (value: unknown): string | null =>
-  typeof value === "string" ? value : null;
-
 const syncKeyOf = (ownerId: string | null, treeHash: string): string =>
   `${ownerId ?? "local"}:${treeHash}`;
 
-const resolveAncestorOps = async (
-  parentId: string | undefined,
-  happenedAt: string
-): Promise<SensorCreatedMessage[]> => {
-  const ancestors: SensorCreatedMessage[] = [];
-  const visited = new Set<string>();
-  let cursor = parentId;
+const defaultBrowserAdapter = (): EngineBrowserAdapter => ({
+  alarms: {
+    create: (name, info) => browser.alarms.create(name, info),
+    get: (name) => browser.alarms.get(name),
+    onAlarm: {
+      addListener: (listener) => {
+        browser.alarms.onAlarm.addListener(listener);
+      },
+    },
+  },
+  bookmarks: {
+    get: (id) => browser.bookmarks.get(id),
+    getTree: () => browser.bookmarks.getTree(),
+    onCreated: {
+      addListener: (listener) => {
+        browser.bookmarks.onCreated.addListener(listener);
+      },
+    },
+  },
+  runtime: {
+    get id(): string {
+      return browser.runtime.id;
+    },
+    onMessage: {
+      addListener: (listener) => {
+        browser.runtime.onMessage.addListener((raw, sender, sendResponse) =>
+          listener(raw, sender, sendResponse)
+        );
+      },
+    },
+  },
+});
 
-  while (
-    cursor !== undefined &&
-    !SYNTHETIC_ROOT_IDS.has(cursor) &&
-    !visited.has(cursor)
-  ) {
-    visited.add(cursor);
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- walk ancestor chain upward
-      const nodes = (await browser.bookmarks.get(
-        cursor
-      )) as readonly BrowserBookmarkNodeLike[];
-      const [node] = nodes;
-      if (node === undefined) {
-        break;
-      }
-      const nextParent =
-        node.parentId !== undefined && !SYNTHETIC_ROOT_IDS.has(node.parentId)
-          ? node.parentId
-          : null;
-      ancestors.push({
-        _tag: "created",
-        externalId: node.id,
-        happenedAt,
-        index: node.index ?? 0,
-        parentExternalId: nextParent,
-        title: node.title ?? "",
-        url: null,
-      });
-      cursor = node.parentId;
-    } catch {
-      break;
-    }
-  }
-  return ancestors.toReversed();
-};
+const defaultDebounceScheduler = (): DebounceScheduler => ({
+  schedule: (delayMs: number, fire: () => void) => {
+    const handle = setTimeout(fire, delayMs);
+    return () => {
+      clearTimeout(handle);
+    };
+  },
+});
+
+const defaultUserAgent = (): string =>
+  typeof navigator === "object" && navigator !== null
+    ? navigator.userAgent
+    : "";
 
 /**
  * Extension engine: connects to the desktop gateway on localhost, auto-pairs
@@ -137,15 +188,25 @@ const resolveAncestorOps = async (
  * captures live `onCreated` bookmarks while online, and keepsalive + alarm.
  */
 export class ExtensionEngine {
+  private readonly ackTimeoutMs: number;
   private readonly badge: Badge;
-  private readonly logger: RingLogger = createRingLogger(
-    LOG_CAPACITY,
-    (): string => new Date().toISOString()
-  );
+  private readonly browserApi: EngineBrowserAdapter;
+  private disposed = false;
+  private keepaliveHandle: ReturnType<typeof setInterval> | null = null;
+  private readonly keepaliveIntervalMs: number;
+  private liveEventSeq = 0;
+  private liveQueue: Promise<void> = Promise.resolve();
+  private readonly logger: RingLogger;
+  private readonly nav: BrowserNavigatorLike | undefined;
+  private readonly now: () => number;
   private readonly pendingAcks = new Map<string, PendingAck>();
+  private readonly pingStaleMs: number;
+  private readonly randomUuid: () => string;
+  private ready: Promise<void> = Promise.resolve();
+  private resyncForce = false;
   private resyncRequested = false;
   private readonly sensor: SensorCore;
-  private readonly socket: ReconnectingSocket;
+  private readonly socket: SocketClient;
   private readonly state: EngineState = {
     browserName: null,
     clientId: null,
@@ -161,16 +222,40 @@ export class ExtensionEngine {
     socket: "closed",
     syncing: false,
   };
+  private readonly storage: ExtensionStorage;
   private syncPromise: Promise<void> | null = null;
+  private readonly userAgent: string;
 
-  constructor() {
-    this.badge = createBadge(findBadgeApi());
-    this.socket = new ReconnectingSocket({
+  constructor(deps: EngineDeps = {}) {
+    this.ackTimeoutMs = deps.ackTimeoutMs ?? ACK_TIMEOUT_MS;
+    this.badge = deps.badge ?? createBadge(findBadgeApi());
+    this.browserApi = deps.browserApi ?? defaultBrowserAdapter();
+    this.keepaliveIntervalMs =
+      deps.keepaliveIntervalMs ?? KEEPALIVE_INTERVAL_MS;
+    this.nav = deps.nav;
+    this.now = deps.now ?? ((): number => Date.now());
+    this.pingStaleMs = deps.pingStaleMs ?? PING_STALE_MS;
+    this.randomUuid = deps.randomUuid ?? ((): string => crypto.randomUUID());
+    this.storage = deps.storage ?? createExtensionStorage();
+    this.userAgent = deps.userAgent ?? defaultUserAgent();
+
+    this.logger = createRingLogger(LOG_CAPACITY, (): string => this.nowIso());
+
+    const createSocket =
+      deps.createSocket ??
+      ((options: SocketOptions): SocketClient =>
+        new ReconnectingSocket(options));
+
+    this.socket = createSocket({
       events: {
         onClose: (): void => {
           this.state.socket = "closed";
           this.state.paired = false;
           this.rejectAllPendingAcks("socket closed");
+          void this.publishStatus();
+        },
+        onConnecting: (): void => {
+          this.state.socket = "connecting";
           void this.publishStatus();
         },
         onFrame: (message: WireMessage): void => {
@@ -187,32 +272,47 @@ export class ExtensionEngine {
       timing: { baseDelayMs: RECONNECT_BASE_MS, maxDelayMs: RECONNECT_MAX_MS },
       url: WS_URL,
     });
+
     this.sensor = createSensorCore({
       browser: (): Browser | null => this.state.browserName,
       browserClientId: (): string | null =>
         this.state.paired && this.state.clientId !== null
           ? this.state.clientId
           : null,
-      debounceMs: DEBOUNCE_MS,
-      newBatchId: (): string => crypto.randomUUID(),
+      chunkSize: SNAPSHOT_CHUNK_SIZE,
+      debounceMs: deps.debounceMs ?? DEBOUNCE_MS,
+      maxWaitMs: deps.debounceMaxWaitMs ?? DEBOUNCE_MAX_WAIT_MS,
+      newBatchId: (): string => this.randomUuid(),
       onBatch: (batch: SensorBatchMessage): void => {
-        void this.sendLiveBatch(batch);
+        this.enqueueLiveBatch(batch);
       },
-      scheduler: {
-        delay: (delayMs: number, fire: () => void): void => {
-          setTimeout(fire, delayMs);
-        },
-      },
+      scheduler: deps.scheduler ?? defaultDebounceScheduler(),
     });
   }
 
-  /** Registers every event listener and performs the initial connect. */
+  /** Registers every event listener synchronously and starts initialization. */
   start(): void {
     this.registerPopupBridge();
     this.registerAlarmWatchdog();
     this.registerBookmarkListeners();
     this.startKeepalive();
-    void this.init();
+    this.ready = this.init();
+  }
+
+  /** Stops keepalive timers, clears pending buffers/acks, and closes socket. */
+  dispose(): void {
+    this.disposed = true;
+    if (this.keepaliveHandle !== null) {
+      clearInterval(this.keepaliveHandle);
+      this.keepaliveHandle = null;
+    }
+    this.sensor.clear();
+    this.rejectAllPendingAcks("engine disposed");
+    this.socket.close();
+  }
+
+  private nowIso(): string {
+    return new Date(this.now()).toISOString();
   }
 
   // --- status snapshot + badge ---------------------------------------------
@@ -220,7 +320,7 @@ export class ExtensionEngine {
   private snapshot(): ExtensionStatus {
     return {
       browser: this.state.browserName,
-      connected: this.state.socket === "open",
+      connected: this.state.socket === "open" && this.state.paired,
       deviceName: this.state.deviceName,
       lastError: this.state.lastError,
       lastSyncedAt: this.state.lastSyncedAt,
@@ -231,9 +331,12 @@ export class ExtensionEngine {
   }
 
   private async publishStatus(): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
     const status = this.snapshot();
     await (status.paused ? this.badge.paused() : this.badge.clear());
-    await storage.set({ [STORAGE_KEYS.status]: status });
+    await this.storage.saveStatus(status);
   }
 
   // --- handshake + tree catch-up -------------------------------------------
@@ -241,9 +344,10 @@ export class ExtensionEngine {
   private clientHello(): ClientHelloMessage {
     return {
       _tag: "clientHello",
-      browser: this.state.browserName ?? detectBrowser(navigator.userAgent),
+      browser:
+        this.state.browserName ?? detectBrowser(this.userAgent, this.nav),
       browserClientId: this.state.clientId,
-      extensionId: browser.runtime.id,
+      extensionId: this.browserApi.runtime.id,
       profileAlias: this.state.profileAlias ?? "default",
       protocolVersion: PROTOCOL_VERSION,
       v: PROTOCOL_VERSION,
@@ -270,7 +374,7 @@ export class ExtensionEngine {
     const timer = setTimeout(() => {
       this.pendingAcks.delete(batch.batchId);
       reject(new Error(`ack timeout for batch ${batch.batchId}`));
-    }, ACK_TIMEOUT_MS);
+    }, this.ackTimeoutMs);
     this.pendingAcks.set(batch.batchId, { reject, resolve, timer });
     if (!this.socket.sendFrame(batch)) {
       clearTimeout(timer);
@@ -282,21 +386,26 @@ export class ExtensionEngine {
 
   private async clearSyncKey(): Promise<void> {
     this.state.lastSyncedKey = null;
-    await storage.remove(STORAGE_KEYS.lastSyncedKey);
+    await this.storage.clearSyncKey();
   }
 
   private triggerTreeSync(force = false): Promise<void> {
     if (this.syncPromise !== null) {
       this.resyncRequested = true;
+      this.resyncForce ||= force;
       return this.syncPromise;
     }
     const run = async (): Promise<void> => {
+      let nextForce = force;
       try {
         do {
           this.resyncRequested = false;
+          this.resyncForce = false;
           // oxlint-disable-next-line no-await-in-loop -- serial tree catch-up passes
-          await this.performTreeSync(force);
+          await this.performTreeSync(nextForce);
+          nextForce = this.resyncForce;
         } while (
+          !this.disposed &&
           this.resyncRequested &&
           this.state.socket === "open" &&
           this.state.paired
@@ -310,9 +419,9 @@ export class ExtensionEngine {
   }
 
   private async performTreeSync(force: boolean): Promise<void> {
-    const { browserName } = this.state;
-    const { clientId, ownerId } = this.state;
+    const { browserName, clientId, ownerId } = this.state;
     if (
+      this.disposed ||
       browserName === null ||
       clientId === null ||
       !this.state.paired ||
@@ -326,9 +435,8 @@ export class ExtensionEngine {
     await this.publishStatus();
 
     try {
-      const roots =
-        (await browser.bookmarks.getTree()) as readonly BrowserBookmarkNodeLike[];
-      const happenedAt = new Date().toISOString();
+      const roots = await this.browserApi.bookmarks.getTree();
+      const happenedAt = this.nowIso();
       const ops = flattenBookmarkTree(roots, happenedAt);
       const treeHash = await computeTreeHash(ops);
       const nextKey = syncKeyOf(ownerId, treeHash);
@@ -346,7 +454,7 @@ export class ExtensionEngine {
       for (const chunk of chunks) {
         const batch: SensorBatchMessage = {
           _tag: "sensorBatch",
-          batchId: crypto.randomUUID(),
+          batchId: this.randomUuid(),
           browser: browserName,
           browserClientId: clientId,
           ops: chunk,
@@ -365,14 +473,16 @@ export class ExtensionEngine {
 
       this.state.paused = paused;
       if (paused) {
+        await this.storage.savePaused(true);
         this.logger.info("sync paused in desktop app");
       } else {
         this.state.lastSyncedKey = nextKey;
-        this.state.lastSyncedAt = new Date().toISOString();
-        await storage.set({
-          [STORAGE_KEYS.lastSyncedAt]: this.state.lastSyncedAt,
-          [STORAGE_KEYS.lastSyncedKey]: nextKey,
-        });
+        this.state.lastSyncedAt = this.nowIso();
+        await this.storage.saveSyncResult(
+          this.state.lastSyncedAt,
+          nextKey,
+          false
+        );
         this.logger.info(`tree synced (${String(ops.length)} items)`);
       }
     } catch (error) {
@@ -385,26 +495,105 @@ export class ExtensionEngine {
     }
   }
 
+  private splitLiveBatch(batch: SensorBatchMessage): SensorBatchMessage[] {
+    if (batch.ops.length <= SNAPSHOT_CHUNK_SIZE) {
+      return [batch];
+    }
+    const chunks = chunkOps(batch.ops, SNAPSHOT_CHUNK_SIZE);
+    return chunks.map((chunk, index) => ({
+      ...batch,
+      batchId: index === 0 ? batch.batchId : this.randomUuid(),
+      ops: chunk,
+    }));
+  }
+
+  private enqueueLiveBatch(batch: SensorBatchMessage): void {
+    const previous = this.liveQueue;
+    const run = async (): Promise<void> => {
+      try {
+        await previous;
+      } catch {
+        // Keep queue alive if an earlier task rejected.
+      }
+      await this.sendLiveBatch(batch);
+    };
+    this.liveQueue = run();
+  }
+
   private async sendLiveBatch(batch: SensorBatchMessage): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
     if (this.syncPromise !== null) {
       // Tree sync is already in flight; flag a follow-up check instead of
       // racing an incremental batch ahead of parent chunks.
       this.resyncRequested = true;
       return;
     }
+
+    const seqBeforeSend = this.liveEventSeq;
+    const subBatches = this.splitLiveBatch(batch);
+
     try {
-      await this.clearSyncKey();
-      const ack = await this.sendBatchAwaitAck(batch);
-      this.state.paused = ack.paused === true;
-      if (ack.ok && ack.paused !== true) {
-        this.state.lastSyncedAt = new Date().toISOString();
-        await storage.set({
-          [STORAGE_KEYS.lastSyncedAt]: this.state.lastSyncedAt,
-        });
-        this.logger.info(`captured ${String(batch.ops.length)} item(s)`);
+      let capturedCount = 0;
+      let rejectedBatchId: string | null = null;
+      let paused = false;
+
+      for (const subBatch of subBatches) {
+        // oxlint-disable-next-line no-await-in-loop -- preserve chunk order for large live bursts
+        const ack = await this.sendBatchAwaitAck(subBatch);
+        if (!ack.ok) {
+          rejectedBatchId = subBatch.batchId;
+          break;
+        }
+        if (ack.paused === true) {
+          paused = true;
+          break;
+        }
+        capturedCount += subBatch.ops.length;
       }
+
+      if (rejectedBatchId !== null) {
+        const msg = `live batch ${rejectedBatchId} rejected by app`;
+        this.state.lastError = msg;
+        this.logger.error(msg);
+        await this.clearSyncKey();
+        void this.triggerTreeSync();
+        return;
+      }
+
+      if (paused) {
+        this.state.paused = true;
+        await this.storage.savePaused(true);
+        this.logger.info("sync paused in desktop app");
+        return;
+      }
+
+      this.state.paused = false;
+      this.state.lastError = null;
+      this.state.lastSyncedAt = this.nowIso();
+
+      let nextKey: string | null = null;
+      if (this.liveEventSeq === seqBeforeSend) {
+        const roots = await this.browserApi.bookmarks.getTree();
+        const treeOps = flattenBookmarkTree(roots, this.state.lastSyncedAt);
+        const treeHash = await computeTreeHash(treeOps);
+        if (this.liveEventSeq === seqBeforeSend) {
+          nextKey = syncKeyOf(this.state.ownerId, treeHash);
+          this.state.lastSyncedKey = nextKey;
+        }
+      }
+
+      await this.storage.saveSyncResult(
+        this.state.lastSyncedAt,
+        nextKey,
+        false
+      );
+      this.logger.info(`captured ${String(capturedCount)} item(s)`);
     } catch (error) {
-      this.logger.error(`live capture failed: ${describeError(error)}`);
+      const msg = describeError(error);
+      this.state.lastError = msg;
+      this.logger.error(`live capture failed: ${msg}`);
     } finally {
       await this.publishStatus();
     }
@@ -423,17 +612,19 @@ export class ExtensionEngine {
   }
 
   private async handleServerHello(message: ServerHelloMessage): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
     this.state.clientId = message.browserClientId;
     this.state.deviceName = message.deviceName;
     this.state.ownerId = message.ownerId;
     this.state.paired = true;
     this.state.lastError = null;
-    await storage.set({
-      [STORAGE_KEYS.clientId]: message.browserClientId,
-      ...(message.deviceName === null
-        ? {}
-        : { [STORAGE_KEYS.deviceName]: message.deviceName }),
-    });
+    await this.storage.saveHandshake(
+      message.browserClientId,
+      message.deviceName
+    );
+    await this.publishStatus();
     this.logger.info(`connected — client ${message.browserClientId}`);
     await this.triggerTreeSync();
   }
@@ -449,7 +640,7 @@ export class ExtensionEngine {
         break;
       }
       case "pong": {
-        this.state.lastPongAt = Date.now();
+        this.state.lastPongAt = this.now();
         break;
       }
       case "sensorBatchAck": {
@@ -470,7 +661,7 @@ export class ExtensionEngine {
 
   private handleSocketOpen(): void {
     this.state.socket = "open";
-    this.state.lastPongAt = Date.now();
+    this.state.lastPongAt = this.now();
     this.logger.info("socket open — sending hello");
     this.socket.sendFrame(this.clientHello());
     void this.publishStatus();
@@ -478,13 +669,13 @@ export class ExtensionEngine {
 
   private async handleBookmarkCreated(
     id: string,
-    node: BrowserBookmarkNodeLike
+    node: BrowserBookmarkNode
   ): Promise<void> {
-    if (node.url === undefined) {
+    await this.ready;
+    if (this.disposed || node.url === undefined) {
       return;
     }
-    // Invalidate cached treeHash even if offline or busy so next sync catches up.
-    await this.clearSyncKey();
+    this.liveEventSeq += 1;
     if (this.state.socket !== "open" || !this.state.paired) {
       return;
     }
@@ -492,20 +683,20 @@ export class ExtensionEngine {
       this.resyncRequested = true;
       return;
     }
-    const happenedAt = new Date().toISOString();
-    const ancestors = await resolveAncestorOps(node.parentId, happenedAt);
-    const parentExternalId =
-      node.parentId !== undefined && !SYNTHETIC_ROOT_IDS.has(node.parentId)
-        ? node.parentId
-        : null;
+    const happenedAt = this.nowIso();
+    const resolved = await resolveAncestorOps(
+      node.parentId,
+      happenedAt,
+      (cursor) => this.browserApi.bookmarks.get(cursor)
+    );
     this.sensor.pushCreated([
-      ...ancestors,
+      ...resolved.ancestors,
       {
         _tag: "created",
         externalId: id,
         happenedAt,
         index: node.index ?? 0,
-        parentExternalId,
+        parentExternalId: resolved.parentExternalId,
         title: node.title ?? "",
         url: node.url,
       },
@@ -513,8 +704,8 @@ export class ExtensionEngine {
   }
 
   private registerBookmarkListeners(): void {
-    browser.bookmarks.onCreated.addListener((id, node) => {
-      void this.handleBookmarkCreated(id, node as BrowserBookmarkNodeLike);
+    this.browserApi.bookmarks.onCreated.addListener((id, node) => {
+      void this.handleBookmarkCreated(id, node);
     });
   }
 
@@ -525,86 +716,104 @@ export class ExtensionEngine {
     return { error, logs, ok: error === null, status: this.snapshot() };
   }
 
+  private async handlePopupMessage(
+    message: PopupMessage,
+    sendResponse: (response?: unknown) => void
+  ): Promise<void> {
+    await this.ready;
+    if (message.kind === "bmkSyncNow") {
+      void this.triggerTreeSync(true);
+    }
+    sendResponse(this.replyFor(null));
+  }
+
   private registerPopupBridge(): void {
-    browser.runtime.onMessage.addListener((raw, _sender, sendResponse) => {
-      if (!isPopupMessage(raw)) {
-        sendResponse({
-          error: "unknown message",
-          logs: [],
-          ok: false,
-          status: null,
-        });
-        return;
+    this.browserApi.runtime.onMessage.addListener(
+      (raw, _sender, sendResponse) => {
+        if (!isPopupMessage(raw)) {
+          return;
+        }
+        void this.handlePopupMessage(raw, sendResponse);
+        return true;
       }
-      if (raw.kind === "bmkSyncNow") {
-        void this.triggerTreeSync(true);
-      }
-      sendResponse(this.replyFor(null));
-    });
+    );
   }
 
   // --- keepalive + alarm watchdog -------------------------------------------
 
   private startKeepalive(): void {
-    setInterval(() => {
-      if (this.socket.state !== "open") {
+    this.keepaliveHandle = setInterval(() => {
+      if (this.disposed || this.socket.state !== "open") {
         return;
       }
-      const now = Date.now();
+      const now = this.now();
       const lastPong = this.state.lastPongAt;
-      if (lastPong !== null && now - lastPong > PING_STALE_MS) {
+      if (lastPong !== null && now - lastPong > this.pingStaleMs) {
         this.state.lastError = "keepalive timeout";
         this.logger.error("keepalive timeout — reopening socket");
         this.socket.reopen();
         return;
       }
       this.socket.sendFrame({ _tag: "ping", t: now, v: PROTOCOL_VERSION });
-    }, KEEPALIVE_INTERVAL_MS);
+    }, this.keepaliveIntervalMs);
+  }
+
+  private async handleAlarm(): Promise<void> {
+    await this.ready;
+    if (this.disposed) {
+      return;
+    }
+    if (this.socket.state === "open" || this.socket.state === "connecting") {
+      return;
+    }
+    this.logger.info("alarm watchdog reconnecting");
+    this.socket.open();
   }
 
   private registerAlarmWatchdog(): void {
-    browser.alarms.create(ALARM_NAME, {
-      periodInMinutes: ALARM_PERIOD_MINUTES,
-    });
-    browser.alarms.onAlarm.addListener((alarm) => {
+    this.browserApi.alarms.onAlarm.addListener((alarm) => {
       if (alarm.name !== ALARM_NAME) {
         return;
       }
-      if (this.socket.state === "open" || this.socket.state === "connecting") {
-        return;
-      }
-      this.logger.info("alarm watchdog reconnecting");
-      this.socket.open();
+      void this.handleAlarm();
     });
   }
 
   // --- init ------------------------------------------------------------------
 
+  private async ensureAlarm(): Promise<void> {
+    const existing = await this.browserApi.alarms.get(ALARM_NAME);
+    if (existing === undefined) {
+      await this.browserApi.alarms.create(ALARM_NAME, {
+        periodInMinutes: ALARM_PERIOD_MINUTES,
+      });
+    }
+  }
+
   private async init(): Promise<void> {
-    this.state.browserName = detectBrowser(navigator.userAgent);
+    this.state.browserName = detectBrowser(this.userAgent, this.nav);
     try {
-      const bag = await storage.get([
-        STORAGE_KEYS.clientId,
-        STORAGE_KEYS.deviceName,
-        STORAGE_KEYS.lastSyncedAt,
-        STORAGE_KEYS.lastSyncedKey,
-        STORAGE_KEYS.profileAlias,
-      ]);
-      this.state.clientId = readString(bag[STORAGE_KEYS.clientId]);
-      this.state.deviceName = readString(bag[STORAGE_KEYS.deviceName]);
-      this.state.lastSyncedAt = readString(bag[STORAGE_KEYS.lastSyncedAt]);
-      this.state.lastSyncedKey = readString(bag[STORAGE_KEYS.lastSyncedKey]);
-      let profileAlias = readString(bag[STORAGE_KEYS.profileAlias]);
+      const persisted = await this.storage.loadEngineState();
+      this.state.clientId = persisted.clientId;
+      this.state.deviceName = persisted.deviceName;
+      this.state.lastSyncedAt = persisted.lastSyncedAt;
+      this.state.lastSyncedKey = persisted.lastSyncedKey;
+      this.state.paused = persisted.paused;
+      let { profileAlias } = persisted;
       if (profileAlias === null || profileAlias === "") {
-        profileAlias = crypto.randomUUID();
-        await storage.set({ [STORAGE_KEYS.profileAlias]: profileAlias });
+        profileAlias = this.randomUuid();
+        await this.storage.saveProfileAlias(profileAlias);
       }
       this.state.profileAlias = profileAlias;
+      await this.ensureAlarm();
     } catch (error) {
       this.logger.error(`init failed: ${describeError(error)}`);
     }
+    if (this.disposed) {
+      return;
+    }
     this.logger.info("engine up");
-    this.socket.open();
     await this.publishStatus();
+    this.socket.open();
   }
 }

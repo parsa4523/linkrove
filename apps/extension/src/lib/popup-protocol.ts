@@ -1,6 +1,5 @@
 import type { LogEntry } from "./logger.ts";
-
-export type SocketStateLabel = "closed" | "connecting" | "open";
+import type { SocketState } from "./socket.ts";
 
 /** Snapshot the background persists to storage.local for the popup. */
 export interface ExtensionStatus {
@@ -10,7 +9,7 @@ export interface ExtensionStatus {
   lastError: string | null;
   lastSyncedAt: string | null;
   paused: boolean;
-  socket: SocketStateLabel;
+  socket: SocketState;
   syncing: boolean;
 }
 
@@ -37,6 +36,26 @@ type UnknownRecord = Record<string, unknown>;
 const isRecord = (value: unknown): value is UnknownRecord =>
   typeof value === "object" && value !== null;
 
+const isNullableString = (value: unknown): value is string | null =>
+  value === null || typeof value === "string";
+
+const isSocketState = (value: unknown): value is SocketState =>
+  value === "closed" || value === "connecting" || value === "open";
+
+const isLogEntry = (value: unknown): value is LogEntry => {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value.at === "string" &&
+    typeof value.id === "number" &&
+    (value.level === "debug" ||
+      value.level === "error" ||
+      value.level === "info") &&
+    typeof value.message === "string"
+  );
+};
+
 export const isPopupMessage = (value: unknown): value is PopupMessage => {
   if (!isRecord(value)) {
     return false;
@@ -48,11 +67,27 @@ export const isExtensionStatus = (value: unknown): value is ExtensionStatus => {
   if (!isRecord(value)) {
     return false;
   }
-  const record: UnknownRecord = value;
   return (
-    typeof record.connected === "boolean" &&
-    typeof record.paused === "boolean" &&
-    typeof record.syncing === "boolean" &&
-    typeof record.socket === "string"
+    isNullableString(value.browser) &&
+    typeof value.connected === "boolean" &&
+    isNullableString(value.deviceName) &&
+    isNullableString(value.lastError) &&
+    isNullableString(value.lastSyncedAt) &&
+    typeof value.paused === "boolean" &&
+    isSocketState(value.socket) &&
+    typeof value.syncing === "boolean"
+  );
+};
+
+export const isPopupReply = (value: unknown): value is PopupReply => {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    isNullableString(value.error) &&
+    Array.isArray(value.logs) &&
+    value.logs.every((entry) => isLogEntry(entry)) &&
+    typeof value.ok === "boolean" &&
+    (value.status === null || isExtensionStatus(value.status))
   );
 };

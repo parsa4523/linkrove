@@ -8,30 +8,40 @@ interface BadgeTextDetails {
   text: string;
 }
 
-interface BadgeApi {
+export interface BadgeApi {
   setBadgeBackgroundColor: (details: BadgeColorDetails) => Promise<void>;
   setBadgeText: (details: BadgeTextDetails) => Promise<void>;
+}
+
+export interface BrowserBadgeHost {
+  readonly action?: unknown;
+  readonly browserAction?: unknown;
 }
 
 const COLOR_PAUSED = "#f59e0b";
 
 const noop = (): Promise<void> => Promise.resolve();
 
+const isBadgeApi = (candidate: unknown): candidate is BadgeApi =>
+  typeof candidate === "object" &&
+  candidate !== null &&
+  "setBadgeText" in candidate &&
+  "setBadgeBackgroundColor" in candidate;
+
 /**
- * Resolves the action API (`browser.action`), returning null on browsers that
- * do not expose it.
+ * Resolves the action API (`browser.action` in MV3, falling back to
+ * `browser.browserAction` in Firefox MV2), returning null when unavailable.
  */
-export const findBadgeApi = (): BadgeApi | null => {
-  const candidate: unknown = browser.action;
-  if (typeof candidate !== "object" || candidate === null) {
-    return null;
+export const findBadgeApi = (
+  host: BrowserBadgeHost = browser as BrowserBadgeHost
+): BadgeApi | null => {
+  if (isBadgeApi(host.action)) {
+    return host.action;
   }
-  if (
-    !("setBadgeText" in candidate && "setBadgeBackgroundColor" in candidate)
-  ) {
-    return null;
+  if (isBadgeApi(host.browserAction)) {
+    return host.browserAction;
   }
-  return candidate as BadgeApi;
+  return null;
 };
 
 export interface Badge {
