@@ -1,6 +1,6 @@
 // Wire protocol between browser extensions, the Electron gateway, and the renderer.
 // JSON frames over WS (extension leg) and IPC (main <-> renderer leg). Envelope version `v: 1`.
-import { Schema } from "effect";
+import { Cause, Exit, Schema } from "effect";
 
 export const PROTOCOL_VERSION = 1;
 export const EXTENSION_WS_PORT = 49_871;
@@ -25,7 +25,7 @@ const frameFields = { v: Schema.Literal(1) };
 export const SensorCreated = Schema.TaggedStruct("created", {
   externalId: Schema.String,
   happenedAt: Schema.String,
-  index: Schema.Number,
+  index: Schema.Int,
   parentExternalId: Schema.NullOr(Schema.String),
   title: Schema.String,
   url: Schema.NullOr(Schema.String),
@@ -43,7 +43,7 @@ export const ClientHello = Schema.TaggedStruct("clientHello", {
   browserClientId: Schema.NullOr(Schema.String),
   extensionId: Schema.String,
   profileAlias: Schema.String,
-  protocolVersion: Schema.Number,
+  protocolVersion: Schema.Int,
 });
 export type ClientHelloMessage = typeof ClientHello.Type;
 
@@ -70,19 +70,19 @@ export const SensorBatchAck = Schema.TaggedStruct("sensorBatchAck", {
   browserClientId: Schema.String,
   ok: Schema.Boolean,
   paused: Schema.optionalKey(Schema.Boolean),
-  skippedCount: Schema.Number,
+  skippedCount: Schema.Int,
 });
 export type SensorBatchAckMessage = typeof SensorBatchAck.Type;
 
 export const Ping = Schema.TaggedStruct("ping", {
   ...frameFields,
-  t: Schema.Number,
+  t: Schema.Finite,
 });
 export type PingMessage = typeof Ping.Type;
 
 export const Pong = Schema.TaggedStruct("pong", {
   ...frameFields,
-  t: Schema.Number,
+  t: Schema.Finite,
 });
 export type PongMessage = typeof Pong.Type;
 
@@ -110,24 +110,24 @@ export type Result<T, E> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: E };
 
-const decodeMessage = Schema.decodeUnknownSync(WireMessageUnion);
-const encodeMessage = Schema.encodeSync(WireMessageUnion);
+const WireMessageJson = Schema.fromJsonString(WireMessageUnion);
+const decodeFrameExit = Schema.decodeUnknownExit(WireMessageJson);
+const encodeFrameSync = Schema.encodeSync(WireMessageJson);
 
 /** Parse a JSON frame; returns a tagged error string on failure. */
 export const parseFrame = (json: string): Result<WireMessage, string> => {
-  try {
-    const parsed: unknown = JSON.parse(json);
-    return { ok: true, value: decodeMessage(parsed) };
-  } catch (error) {
-    return {
-      error: error instanceof Error ? error.message : String(error),
-      ok: false,
-    };
+  const exit = decodeFrameExit(json);
+  if (Exit.isSuccess(exit)) {
+    return { ok: true, value: exit.value };
   }
+  return {
+    error: Cause.pretty(exit.cause),
+    ok: false,
+  };
 };
 
 export const encodeFrame = (message: WireMessage): string =>
-  JSON.stringify(encodeMessage(message));
+  encodeFrameSync(message);
 
 // --- Page metadata (main-process extraction, IPC to renderer) ---
 
@@ -137,11 +137,11 @@ export const RichPageMetadataSchema = Schema.Struct({
   authorHandle: Schema.NullOr(Schema.String),
   authorName: Schema.NullOr(Schema.String),
   duration: Schema.NullOr(Schema.String),
-  forks: Schema.NullOr(Schema.Number),
+  forks: Schema.NullOr(Schema.Finite),
   language: Schema.NullOr(Schema.String),
   mediaImages: Schema.Array(Schema.String),
   price: Schema.NullOr(Schema.String),
-  stars: Schema.NullOr(Schema.Number),
+  stars: Schema.NullOr(Schema.Finite),
   text: Schema.NullOr(Schema.String),
 });
 export type RichPageMetadata = typeof RichPageMetadataSchema.Type;

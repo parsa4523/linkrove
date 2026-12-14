@@ -6,12 +6,17 @@ import { isIPv4 } from "node:net";
 
 import Bonjour from "bonjour-service";
 import type { Browser, Service } from "bonjour-service";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Predicate } from "effect";
 
 import { Logger } from "./logger.ts";
 import { isLoopbackAddress } from "./tailscale.ts";
 
 export const MDNS_SERVICE_TYPE = "bookmark";
+export const MAX_DISCOVERED_PEERS = 128;
+
+const MIN_PORT = 1;
+const MAX_PORT = 65_535;
+const IPV6_LINK_LOCAL_REGEX = /^fe[89ab][0-9a-f]:/iu;
 
 export interface DiscoveredLanPeer {
   readonly addresses: readonly string[];
@@ -46,12 +51,33 @@ export class MdnsDiscovery extends Context.Service<
   MdnsDiscoveryService
 >()("bookmark/server-core/MdnsDiscovery") {}
 
+export interface MdnsBonjourFactory {
+  readonly create: (onError: (error: unknown) => void) => {
+    readonly destroy: () => void;
+    readonly find: (opts: { readonly type: string }) => Browser;
+    readonly publish: (opts: {
+      readonly name: string;
+      readonly port: number;
+      readonly txt: Record<string, string>;
+      readonly type: string;
+    }) => Service;
+  };
+}
+
+const isLinkLocalAddress = (addr: string): boolean => {
+  const lower = addr.trim().toLowerCase();
+  return lower.startsWith("169.254.") || IPV6_LINK_LOCAL_REGEX.test(lower);
+};
+
+const isValidPort = (port: number): boolean =>
+  Number.isInteger(port) && port >= MIN_PORT && port <= MAX_PORT;
+
 const extractTxtString = (txt: unknown, key: string): string | null => {
-  if (typeof txt !== "object" || txt === null) {
+  if (!Predicate.isObject(txt)) {
     return null;
   }
-  const value = (txt as Record<string, unknown>)[key];
-  if (typeof value === "string" && value !== "") {
+  const value = txt[key];
+  if (Predicate.isString(value) && value !== "") {
     return value;
   }
   if (Buffer.isBuffer(value)) {
@@ -61,30 +87,34 @@ const extractTxtString = (txt: unknown, key: string): string | null => {
   return null;
 };
 
-const pickBestHost = (service: Service): string | null => {
+export const pickBestHost = (service: Service): string | null => {
   const addresses = service.addresses ?? [];
   // Prefer non-loopback, non-link-local IPv4 LAN address.
   const ipv4 = addresses.find(
     (addr) =>
-      isIPv4(addr) && !isLoopbackAddress(addr) && !addr.startsWith("169.254.")
+      isIPv4(addr) && !isLoopbackAddress(addr) && !isLinkLocalAddress(addr)
   );
   if (ipv4 !== undefined) {
     return ipv4;
   }
-  const nonLoopback = addresses.find((addr) => !isLoopbackAddress(addr));
-  if (nonLoopback !== undefined) {
-    return nonLoopback;
+  const nonLinkLocal = addresses.find(
+    (addr) => !isLoopbackAddress(addr) && !isLinkLocalAddress(addr)
+  );
+  if (nonLinkLocal !== undefined) {
+    return nonLinkLocal;
   }
+  const referer = service.referer?.address;
   if (
-    service.referer?.address !== undefined &&
-    !isLoopbackAddress(service.referer.address)
+    referer !== undefined &&
+    !isLoopbackAddress(referer) &&
+    !isLinkLocalAddress(referer)
   ) {
-    return service.referer.address;
+    return referer;
   }
   return service.host || null;
 };
 
-const parseDiscoveredService = (
+export const parseDiscoveredService = (
   service: Service,
   ownPeerId: string
 ): DiscoveredLanPeer | null => {
@@ -93,7 +123,7 @@ const parseDiscoveredService = (
     return null;
   }
   const host = pickBestHost(service);
-  if (host === null || service.port <= 0) {
+  if (host === null || !isValidPort(service.port)) {
     return null;
   }
   const deviceName =
@@ -108,14 +138,21 @@ const parseDiscoveredService = (
   };
 };
 
-export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
+const defaultBonjourFactory: MdnsBonjourFactory = {
+  create: (onError) => new Bonjour({}, onError),
+};
+
+export const makeMdnsDiscoveryLive = (
+  factory: MdnsBonjourFactory = defaultBonjourFactory
+): Layer.Layer<MdnsDiscovery, never, Logger> =>
   Layer.effect(
     MdnsDiscovery,
     Effect.gen(function* MdnsDiscoveryEffect() {
       const logger = yield* Logger;
       const peers = new Map<string, DiscoveredLanPeer>();
+      const serviceKeyToPeerId = new Map<string, string>();
       const listeners = new Set<MdnsListener>();
-      let bonjour: Bonjour | null = null;
+      let bonjour: ReturnType<MdnsBonjourFactory["create"]> | null = null;
       let browser: Browser | null = null;
       let published: Service | null = null;
       let active = false;
@@ -125,6 +162,23 @@ export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
         const list = [...peers.values()];
         for (const listener of listeners) {
           listener(list);
+        }
+      };
+
+      const recordServiceKeys = (service: Service, peerId: string): void => {
+        if (service.fqdn !== "") {
+          serviceKeyToPeerId.set(service.fqdn, peerId);
+        }
+        if (service.name !== "") {
+          serviceKeyToPeerId.set(service.name, peerId);
+        }
+      };
+
+      const removePeerKeys = (peerId: string): void => {
+        for (const [key, mappedPeerId] of serviceKeyToPeerId.entries()) {
+          if (mappedPeerId === peerId) {
+            serviceKeyToPeerId.delete(key);
+          }
         }
       };
 
@@ -154,6 +208,7 @@ export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
           }
           bonjour = null;
         }
+        serviceKeyToPeerId.clear();
         if (peers.size > 0) {
           peers.clear();
           emit();
@@ -163,10 +218,17 @@ export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
       const startMdns = (args: MdnsStartArgs): void => {
         stopMdns();
         currentError = null;
+        if (!isValidPort(args.port)) {
+          currentError = `invalid mDNS port: ${String(args.port)}`;
+          logger.warn("mdns failed to start", { message: currentError });
+          return;
+        }
         try {
-          const instance = new Bonjour({}, (error: unknown) => {
+          const instance = factory.create((socketWarning: unknown) => {
             const message =
-              error instanceof Error ? error.message : String(error);
+              socketWarning instanceof Error
+                ? socketWarning.message
+                : String(socketWarning);
             currentError = message;
             logger.warn("mdns socket warning", { message });
           });
@@ -191,12 +253,27 @@ export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
             if (parsed === null) {
               return;
             }
+            if (
+              !peers.has(parsed.peerId) &&
+              peers.size >= MAX_DISCOVERED_PEERS
+            ) {
+              logger.warn("mdns peer cap reached; ignoring additional peer", {
+                peerId: parsed.peerId,
+              });
+              return;
+            }
             peers.set(parsed.peerId, parsed);
+            recordServiceKeys(service, parsed.peerId);
             emit();
           });
           nextBrowser.on("down", (service: Service) => {
-            const peerId = extractTxtString(service.txt, "peerId");
+            const peerId =
+              extractTxtString(service.txt, "peerId") ??
+              serviceKeyToPeerId.get(service.fqdn) ??
+              serviceKeyToPeerId.get(service.name) ??
+              null;
             if (peerId !== null && peers.delete(peerId)) {
+              removePeerKeys(peerId);
               emit();
             }
           });
@@ -206,6 +283,7 @@ export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
             `mdns advertising _${MDNS_SERVICE_TYPE}._tcp.local on port ${String(args.port)}`
           );
         } catch (error) {
+          stopMdns();
           currentError = error instanceof Error ? error.message : String(error);
           active = false;
           logger.warn("mdns failed to start", { message: currentError });
@@ -239,3 +317,6 @@ export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
       });
     })
   );
+
+export const MdnsDiscoveryLive: Layer.Layer<MdnsDiscovery, never, Logger> =
+  makeMdnsDiscoveryLive();

@@ -158,4 +158,163 @@ describe("pairing crypto and input parser", () => {
     });
     expect(parsePairingInput("not valid input").kind).toBe("invalid");
   });
+
+  it("rejects tampered ciphertext, short GCM tags, bad IV length, and wrong keys", () => {
+    const alice = generateEphemeralX25519();
+    const bob = generateEphemeralX25519();
+    const eve = generateEphemeralX25519();
+    const transcript = {
+      initiatorCertFingerprint: "1".repeat(64),
+      initiatorPeerId: "peer-a",
+      initiatorPubB64: alice.publicKeyB64,
+      responderCertFingerprint: "2".repeat(64),
+      responderPeerId: "peer-b",
+      responderPubB64: bob.publicKeyB64,
+    };
+    const aliceKeys = derivePairingKeys({
+      peerPublicKeyB64: bob.publicKeyB64,
+      privateKey: alice.privateKey,
+      transcript,
+    });
+    const wrongKeys = derivePairingKeys({
+      peerPublicKeyB64: bob.publicKeyB64,
+      privateKey: eve.privateKey,
+      transcript,
+    });
+    const payloadSchema = Schema.Struct({ secret: Schema.String });
+    const decode = Schema.decodeUnknownSync(payloadSchema);
+    const encrypted = encryptPairingPayload(aliceKeys.tunnelKey, {
+      secret: "top-secret",
+    });
+    const parsed = JSON.parse(encrypted) as {
+      ct: string;
+      iv: string;
+      tag: string;
+    };
+
+    // Wrong key
+    expect(() =>
+      decryptPairingPayload(wrongKeys.tunnelKey, encrypted, decode)
+    ).toThrow();
+
+    // Tampered ciphertext
+    const ctBuf = Buffer.from(parsed.ct, "base64url");
+    ctBuf[0] = (ctBuf[0] ?? 0) === 0 ? 1 : 0;
+    expect(() =>
+      decryptPairingPayload(
+        aliceKeys.tunnelKey,
+        JSON.stringify({ ...parsed, ct: ctBuf.toString("base64url") }),
+        decode
+      )
+    ).toThrow();
+
+    // Truncated 4-byte GCM tag
+    const shortTag = Buffer.from(parsed.tag, "base64url")
+      .subarray(0, 4)
+      .toString("base64url");
+    expect(() =>
+      decryptPairingPayload(
+        aliceKeys.tunnelKey,
+        JSON.stringify({ ...parsed, tag: shortTag }),
+        decode
+      )
+    ).toThrow("Invalid AES-GCM auth tag length");
+
+    // Wrong IV length
+    const shortIv = Buffer.from(parsed.iv, "base64url")
+      .subarray(0, 8)
+      .toString("base64url");
+    expect(() =>
+      decryptPairingPayload(
+        aliceKeys.tunnelKey,
+        JSON.stringify({ ...parsed, iv: shortIv }),
+        decode
+      )
+    ).toThrow("Invalid AES-GCM IV length");
+  });
+
+  it("prevents transcript collisions when peerIds contain pipe delimiters", () => {
+    const alice = generateEphemeralX25519();
+    const bob = generateEphemeralX25519();
+    const fpA = "a".repeat(64);
+    const fpB = "b".repeat(64);
+
+    const t1 = {
+      initiatorCertFingerprint: fpA,
+      initiatorPeerId: `peer|${fpA}`,
+      initiatorPubB64: alice.publicKeyB64,
+      responderCertFingerprint: fpB,
+      responderPeerId: "bob",
+      responderPubB64: bob.publicKeyB64,
+    };
+    const t2 = {
+      initiatorCertFingerprint: fpA,
+      initiatorPeerId: "peer",
+      initiatorPubB64: `${fpA}|${alice.publicKeyB64}`,
+      responderCertFingerprint: fpB,
+      responderPeerId: "bob",
+      responderPubB64: bob.publicKeyB64,
+    };
+    const k1 = derivePairingKeys({
+      peerPublicKeyB64: bob.publicKeyB64,
+      privateKey: alice.privateKey,
+      transcript: t1,
+    });
+    const k2 = derivePairingKeys({
+      peerPublicKeyB64: bob.publicKeyB64,
+      privateKey: alice.privateKey,
+      transcript: t2,
+    });
+    expect(k1.tunnelKey.equals(k2.tunnelKey)).toBe(false);
+  });
+
+  it("rejects invalid pairing links in parsePairingInput", () => {
+    const base = {
+      certFingerprint: "ab".repeat(32),
+      deviceName: "Mac",
+      endpoints: ["wss://192.168.1.10:49872"],
+      peerId: "peer-1",
+      sessionId: "sess-1",
+      token: "tok-1",
+      v: 1 as const,
+    };
+
+    // Too many endpoints (> 16)
+    const tooManyEndpoints = encodePairingLink({
+      ...base,
+      endpoints: Array.from(
+        { length: 17 },
+        (_, i) => `wss://192.168.1.${String(i + 1)}:49872`
+      ),
+    });
+    expect(parsePairingInput(tooManyEndpoints).kind).toBe("invalid");
+
+    // Non-TLS endpoint URL
+    const httpEndpoint = encodePairingLink({
+      ...base,
+      endpoints: ["http://192.168.1.10:49872"],
+    });
+    expect(parsePairingInput(httpEndpoint).kind).toBe("invalid");
+
+    // Non-URL endpoint
+    const badEndpoint = encodePairingLink({
+      ...base,
+      endpoints: ["not-a-url"],
+    });
+    expect(parsePairingInput(badEndpoint).kind).toBe("invalid");
+
+    // Invalid (non-hex) fingerprint
+    const badFp = encodePairingLink({
+      ...base,
+      certFingerprint: "z".repeat(64),
+    });
+    expect(parsePairingInput(badFp).kind).toBe("invalid");
+
+    // Short fingerprint
+    const shortFp = encodePairingLink({
+      ...base,
+      certFingerprint: "abcd",
+    });
+    expect(parsePairingInput(shortFp).kind).toBe("invalid");
+  });
 });

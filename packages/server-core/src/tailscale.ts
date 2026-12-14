@@ -1,13 +1,15 @@
 // Tailscale auto-detection and IP classification (no CLI errors propagate;
 // degrades gracefully when Tailscale is absent or stopped).
 import { execFile } from "node:child_process";
+import { isIPv4, isIPv6 } from "node:net";
 import { promisify } from "node:util";
 
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 
 const execFileAsync = promisify(execFile);
 
 const TAILSCALE_TIMEOUT_MS = 2000;
+const TAILSCALE_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
 const TAILSCALE_CANDIDATES_BY_PLATFORM: Record<string, readonly string[]> = {
   darwin: [
     "tailscale",
@@ -42,6 +44,9 @@ export const EMPTY_TAILSCALE_INFO: TailscaleInfo = {
   tailscaleIp: null,
 };
 
+const IPV4_DECIMAL_REGEX =
+  /^(?<a0>\d{1,3})\.(?<a1>\d{1,3})\.(?<a2>\d{1,3})\.(?<a3>\d{1,3})$/u;
+
 const stripMappedPrefix = (address: string): string => {
   const lower = address.trim().toLowerCase();
   if (lower.startsWith("::ffff:")) {
@@ -50,13 +55,37 @@ const stripMappedPrefix = (address: string): string => {
   return lower;
 };
 
-/** Returns true if `address` is loopback (127.0.0.0/8 or ::1). */
+const parseStrictIpv4Octets = (
+  candidate: string
+): readonly [number, number, number, number] | null => {
+  if (!isIPv4(candidate)) {
+    return null;
+  }
+  const match = IPV4_DECIMAL_REGEX.exec(candidate);
+  if (match?.groups === undefined) {
+    return null;
+  }
+  const o0 = Number(match.groups.a0);
+  const o1 = Number(match.groups.a1);
+  const o2 = Number(match.groups.a2);
+  const o3 = Number(match.groups.a3);
+  if (o0 > 255 || o1 > 255 || o2 > 255 || o3 > 255) {
+    return null;
+  }
+  return [o0, o1, o2, o3];
+};
+
+/** Returns true if `address` is loopback (127.0.0.0/8, ::1, or localhost). */
 export const isLoopbackAddress = (address: string | undefined): boolean => {
   if (address === undefined || address === "") {
     return false;
   }
   const clean = stripMappedPrefix(address);
-  return clean === "::1" || clean.startsWith("127.");
+  if (clean === "::1" || clean === "localhost") {
+    return true;
+  }
+  const octets = parseStrictIpv4Octets(clean);
+  return octets !== null && octets[0] === 127;
 };
 
 /**
@@ -68,26 +97,43 @@ export const isTailscaleAddress = (address: string | undefined): boolean => {
     return false;
   }
   const clean = stripMappedPrefix(address);
-  if (clean.startsWith("fd7a:115c:a1e0:")) {
+  if (clean.startsWith("fd7a:115c:a1e0:") && isIPv6(clean)) {
     return true;
   }
-  const parts = clean.split(".");
-  if (parts.length !== 4) {
+  const octets = parseStrictIpv4Octets(clean);
+  if (octets === null) {
     return false;
   }
-  const octets = parts.map((part) => Math.trunc(Number(part)));
-  if (
-    octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)
-  ) {
-    return false;
-  }
-  const first = octets[0] ?? -1;
-  const second = octets[1] ?? -1;
+  const [first, second] = octets;
   return first === 100 && second >= 64 && second <= 127;
 };
 
+const TailscaleSelfSchema = Schema.Struct({
+  DNSName: Schema.optionalKey(Schema.Unknown),
+  TailscaleIPs: Schema.optionalKey(Schema.Unknown),
+});
+
+const TailscalePeerSchema = Schema.Struct({
+  DNSName: Schema.optionalKey(Schema.Unknown),
+  HostName: Schema.optionalKey(Schema.Unknown),
+  Online: Schema.optionalKey(Schema.Unknown),
+  TailscaleIPs: Schema.optionalKey(Schema.Unknown),
+});
+
+const TailscaleStatusJsonSchema = Schema.fromJsonString(
+  Schema.Struct({
+    BackendState: Schema.optionalKey(Schema.Unknown),
+    Peer: Schema.optionalKey(Schema.Unknown),
+    Self: Schema.optionalKey(Schema.Unknown),
+  })
+);
+
+const decodeStatusJson = Schema.decodeUnknownOption(TailscaleStatusJsonSchema);
+const decodeSelf = Schema.decodeUnknownOption(TailscaleSelfSchema);
+const decodePeer = Schema.decodeUnknownOption(TailscalePeerSchema);
+
 const trimTrailingDot = (value: unknown): string | null => {
-  if (typeof value !== "string") {
+  if (!Predicate.isString(value)) {
     return null;
   }
   const trimmed = value.trim().replace(/\.$/u, "");
@@ -99,72 +145,71 @@ const firstIpv4 = (ips: unknown): string | null => {
     return null;
   }
   for (const item of ips) {
-    if (typeof item === "string" && item.includes(".")) {
+    if (Predicate.isString(item) && isIPv4(item)) {
       return item;
     }
   }
-  return typeof ips[0] === "string" ? ips[0] : null;
+  const first: unknown = ips[0];
+  return Predicate.isString(first) ? first : null;
 };
 
 /** Parse output from `tailscale status --json`. */
 export const parseTailscaleStatusJson = (raw: string): TailscaleInfo => {
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== "object" || parsed === null) {
-      return EMPTY_TAILSCALE_INFO;
-    }
-    const record = parsed as Record<string, unknown>;
-    const backendState =
-      typeof record.BackendState === "string" ? record.BackendState : "";
-    const running = backendState === "Running";
-
-    const selfObj =
-      typeof record.Self === "object" && record.Self !== null
-        ? (record.Self as Record<string, unknown>)
-        : null;
-    const dnsName = trimTrailingDot(selfObj?.DNSName);
-    const tailscaleIp = firstIpv4(selfObj?.TailscaleIPs);
-
-    const peers: TailscalePeerInfo[] = [];
-    if (typeof record.Peer === "object" && record.Peer !== null) {
-      for (const value of Object.values(
-        record.Peer as Record<string, unknown>
-      )) {
-        if (typeof value !== "object" || value === null) {
-          continue;
-        }
-        const peerObj = value as Record<string, unknown>;
-        const peerDns = trimTrailingDot(peerObj.DNSName);
-        if (peerDns === null) {
-          continue;
-        }
-        const hostName =
-          typeof peerObj.HostName === "string" && peerObj.HostName !== ""
-            ? peerObj.HostName
-            : peerDns;
-        peers.push({
-          dnsName: peerDns,
-          hostName,
-          online: peerObj.Online === true,
-          tailscaleIp: firstIpv4(peerObj.TailscaleIPs),
-        });
-      }
-    }
-
-    return {
-      dnsName,
-      installed: true,
-      peers,
-      running,
-      tailscaleIp,
-    };
-  } catch {
+  const decoded = decodeStatusJson(raw);
+  if (Option.isNone(decoded)) {
     return EMPTY_TAILSCALE_INFO;
   }
+  const record = decoded.value;
+  const backendState = Predicate.isString(record.BackendState)
+    ? record.BackendState
+    : "";
+  const running = backendState === "Running";
+
+  const selfOpt = decodeSelf(record.Self);
+  const dnsName = Option.isSome(selfOpt)
+    ? trimTrailingDot(selfOpt.value.DNSName)
+    : null;
+  const tailscaleIp = Option.isSome(selfOpt)
+    ? firstIpv4(selfOpt.value.TailscaleIPs)
+    : null;
+
+  const peers: TailscalePeerInfo[] = [];
+  if (Predicate.isObject(record.Peer)) {
+    for (const value of Object.values(record.Peer)) {
+      const peerOpt = decodePeer(value);
+      if (Option.isNone(peerOpt)) {
+        continue;
+      }
+      const peerObj = peerOpt.value;
+      const peerDns = trimTrailingDot(peerObj.DNSName);
+      if (peerDns === null) {
+        continue;
+      }
+      const hostName =
+        Predicate.isString(peerObj.HostName) && peerObj.HostName !== ""
+          ? peerObj.HostName
+          : peerDns;
+      peers.push({
+        dnsName: peerDns,
+        hostName,
+        online: peerObj.Online === true,
+        tailscaleIp: firstIpv4(peerObj.TailscaleIPs),
+      });
+    }
+  }
+
+  return {
+    dnsName,
+    installed: true,
+    peers,
+    running,
+    tailscaleIp,
+  };
 };
 
 const runTailscaleBinary = async (binary: string): Promise<string> => {
   const { stdout } = await execFileAsync(binary, ["status", "--json"], {
+    maxBuffer: TAILSCALE_MAX_BUFFER_BYTES,
     timeout: TAILSCALE_TIMEOUT_MS,
   });
   return stdout;
@@ -174,35 +219,33 @@ export const detectTailscaleStatus = async (): Promise<TailscaleInfo> => {
   const candidates = TAILSCALE_CANDIDATES_BY_PLATFORM[process.platform] ?? [
     "tailscale",
   ];
+  let sawInstalled = false;
   for (const binary of candidates) {
     try {
       // oxlint-disable-next-line no-await-in-loop -- probe candidate binaries sequentially
       const stdout = await runTailscaleBinary(binary);
       return parseTailscaleStatusJson(stdout);
     } catch (error) {
-      const code =
-        typeof error === "object" && error !== null
-          ? (error as { code?: unknown }).code
-          : undefined;
-      if (code === "ENOENT") {
-        continue;
+      if (Predicate.isObject(error)) {
+        const { stdout } = error;
+        if (Predicate.isString(stdout) && stdout.trim().startsWith("{")) {
+          return parseTailscaleStatusJson(stdout);
+        }
+        if (error.code !== "ENOENT") {
+          sawInstalled = true;
+        }
       }
-      // Binary exists (e.g. daemon stopped / exited non-zero) — check stderr/stdout if present.
-      const stdout =
-        typeof error === "object" && error !== null
-          ? (error as { stdout?: unknown }).stdout
-          : undefined;
-      if (typeof stdout === "string" && stdout.trim().startsWith("{")) {
-        return parseTailscaleStatusJson(stdout);
-      }
-      return {
-        dnsName: null,
-        installed: true,
-        peers: [],
-        running: false,
-        tailscaleIp: null,
-      };
+      // Continue probing remaining candidate binaries on any exec error.
     }
+  }
+  if (sawInstalled) {
+    return {
+      dnsName: null,
+      installed: true,
+      peers: [],
+      running: false,
+      tailscaleIp: null,
+    };
   }
   return EMPTY_TAILSCALE_INFO;
 };

@@ -13,26 +13,37 @@ import {
   hkdfSync,
   randomBytes,
   randomInt,
+  scryptSync,
   timingSafeEqual,
 } from "node:crypto";
 import type { KeyObject } from "node:crypto";
 
 import { Schema } from "effect";
 
-import { normalizeFingerprint } from "./x509.ts";
-
-export { createPrivateKey } from "node:crypto";
+import { isValidFingerprint, normalizeFingerprint } from "./x509.ts";
 
 export const PAIRING_LINK_PREFIX = "bookmark://pair/v1#";
 export const PAIRING_TTL_MS = 5 * 60 * 1000;
 export const PAIRING_MAX_CODE_ATTEMPTS = 5;
+export const MAX_PAIRING_ENDPOINTS = 16;
 
 const AES_IV_BYTES = 12;
 const AES_KEY_BYTES = 32;
+const AES_TAG_BYTES = 16;
 const PAIRING_CODE_MODULO = 100_000_000;
 const SAS_CODE_MODULO = 100_000_000;
+const SAS_REJECTION_LIMIT =
+  Math.floor(0x1_00_00_00_00 / SAS_CODE_MODULO) * SAS_CODE_MODULO;
+const SAS_BLOCK_BYTES = 64;
 const PAIRING_CODE_DIGITS = 8;
 const CODE_GROUP_LENGTH = 4;
+const SCRYPT_KEY_BYTES = 32;
+const SCRYPT_OPTIONS = {
+  N: 16_384,
+  maxmem: 32 * 1024 * 1024,
+  p: 1,
+  r: 8,
+} as const;
 
 export interface EphemeralKeyPair {
   readonly privateKey: KeyObject;
@@ -131,7 +142,26 @@ const buildTranscriptBuffer = (transcript: PairingTranscript): Buffer => {
     normalizeFingerprint(transcript.responderCertFingerprint),
     transcript.responderPubB64,
   ];
-  return Buffer.from(parts.join("|"), "utf-8");
+  const encoded = parts.map(
+    (part) => `${String(Buffer.byteLength(part, "utf-8"))}:${part}`
+  );
+  return Buffer.from(encoded.join("|"), "utf-8");
+};
+
+const deriveUnbiasedSasCode = (sharedSecret: Buffer, salt: Buffer): string => {
+  for (let round = 0; ; round += 1) {
+    const info =
+      round === 0 ? "bookmark-sas-v1" : `bookmark-sas-v1:${String(round)}`;
+    const block = Buffer.from(
+      hkdfSync("sha256", sharedSecret, salt, info, SAS_BLOCK_BYTES)
+    );
+    for (let offset = 0; offset + 4 <= block.byteLength; offset += 4) {
+      const candidate = block.readUInt32BE(offset);
+      if (candidate < SAS_REJECTION_LIMIT) {
+        return formatPairingCode(String(candidate % SAS_CODE_MODULO));
+      }
+    }
+  }
 };
 
 /**
@@ -154,12 +184,7 @@ export const derivePairingKeys = (args: {
     publicKey: peerPub,
   });
   const salt = buildTranscriptBuffer(args.transcript);
-
-  const sasBytes = Buffer.from(
-    hkdfSync("sha256", sharedSecret, salt, "bookmark-sas-v1", 4)
-  );
-  const sasValue = sasBytes.readUInt32BE(0) % SAS_CODE_MODULO;
-  const sasCode = formatPairingCode(String(sasValue));
+  const sasCode = deriveUnbiasedSasCode(sharedSecret, salt);
 
   const keyInfo =
     args.psk === undefined
@@ -172,23 +197,30 @@ export const derivePairingKeys = (args: {
   return { sasCode, sharedSecret, tunnelKey };
 };
 
-/** Compute an HMAC proof of a pairing secret (token or 8-digit code) bound to ECDH sharedSecret + transcript. */
+/** Compute a scrypt-hardened HMAC proof of a pairing secret bound to ECDH sharedSecret + transcript. */
 export const computePairingProof = (args: {
   readonly secret: string;
   readonly sharedSecret: Buffer;
   readonly transcript: PairingTranscript;
 }): string => {
+  const transcriptBytes = buildTranscriptBuffer(args.transcript);
   const hmacKey = Buffer.from(
     hkdfSync(
       "sha256",
       args.sharedSecret,
-      buildTranscriptBuffer(args.transcript),
+      transcriptBytes,
       "bookmark-proof-v1",
       32
     )
   );
+  const stretchedSecret = scryptSync(
+    args.secret,
+    transcriptBytes,
+    SCRYPT_KEY_BYTES,
+    SCRYPT_OPTIONS
+  );
   return createHmac("sha256", hmacKey)
-    .update(args.secret, "utf-8")
+    .update(stretchedSecret)
     .digest("base64url");
 };
 
@@ -249,12 +281,18 @@ export const decryptPairingPayload = <T>(
   decode: (value: unknown) => T
 ): T => {
   const envelope = decodeEncryptedEnvelope(JSON.parse(encoded));
-  const decipher = createDecipheriv(
-    "aes-256-gcm",
-    tunnelKey,
-    Buffer.from(envelope.iv, "base64url")
-  );
-  decipher.setAuthTag(Buffer.from(envelope.tag, "base64url"));
+  const iv = Buffer.from(envelope.iv, "base64url");
+  if (iv.byteLength !== AES_IV_BYTES) {
+    throw new Error("Invalid AES-GCM IV length");
+  }
+  const tag = Buffer.from(envelope.tag, "base64url");
+  if (tag.byteLength !== AES_TAG_BYTES) {
+    throw new Error("Invalid AES-GCM auth tag length");
+  }
+  const decipher = createDecipheriv("aes-256-gcm", tunnelKey, iv, {
+    authTagLength: AES_TAG_BYTES,
+  });
+  decipher.setAuthTag(tag);
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(envelope.ct, "base64url")),
     decipher.final(),
@@ -262,10 +300,73 @@ export const decryptPairingPayload = <T>(
   return decode(JSON.parse(plaintext.toString("utf-8")));
 };
 
+const isValidPairingEndpoint = (raw: string): boolean => {
+  try {
+    const parsed = new URL(raw);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "wss:") &&
+      parsed.hostname !== ""
+    );
+  } catch {
+    return false;
+  }
+};
+
 /** Encode a pairing link (`bookmark://pair/v1#...`) for QR / clipboard sharing. */
 export const encodePairingLink = (payload: PairingLinkPayload): string => {
   const json = JSON.stringify(payload);
   return `${PAIRING_LINK_PREFIX}${Buffer.from(json, "utf-8").toString("base64url")}`;
+};
+
+const parsePairingLink = (encoded: string): ParsedPairingInput => {
+  try {
+    const json = Buffer.from(encoded, "base64url").toString("utf-8");
+    const decoded = decodePairingLinkPayload(JSON.parse(json));
+    if (decoded.endpoints.length === 0) {
+      return {
+        kind: "invalid",
+        reason: "Pairing link contains no reachable endpoints.",
+      };
+    }
+    if (decoded.endpoints.length > MAX_PAIRING_ENDPOINTS) {
+      return {
+        kind: "invalid",
+        reason: "Pairing link contains too many endpoints.",
+      };
+    }
+    if (!decoded.endpoints.every(isValidPairingEndpoint)) {
+      return {
+        kind: "invalid",
+        reason: "Pairing link contains an invalid endpoint URL.",
+      };
+    }
+    const normalizedFingerprint = normalizeFingerprint(decoded.certFingerprint);
+    if (!isValidFingerprint(normalizedFingerprint)) {
+      return {
+        kind: "invalid",
+        reason: "Pairing link has an invalid certificate fingerprint.",
+      };
+    }
+    if (
+      decoded.peerId === "" ||
+      decoded.sessionId === "" ||
+      decoded.token === ""
+    ) {
+      return {
+        kind: "invalid",
+        reason: "Pairing link is missing required session fields.",
+      };
+    }
+    return {
+      kind: "link",
+      payload: {
+        ...decoded,
+        certFingerprint: normalizedFingerprint,
+      },
+    };
+  } catch {
+    return { kind: "invalid", reason: "Malformed pairing link." };
+  }
 };
 
 /** Parse user input in the "Join existing library" box. */
@@ -276,26 +377,7 @@ export const parsePairingInput = (rawInput: string): ParsedPairingInput => {
   }
 
   if (trimmed.startsWith(PAIRING_LINK_PREFIX)) {
-    const encoded = trimmed.slice(PAIRING_LINK_PREFIX.length);
-    try {
-      const json = Buffer.from(encoded, "base64url").toString("utf-8");
-      const decoded = decodePairingLinkPayload(JSON.parse(json));
-      if (decoded.endpoints.length === 0) {
-        return {
-          kind: "invalid",
-          reason: "Pairing link contains no reachable endpoints.",
-        };
-      }
-      return {
-        kind: "link",
-        payload: {
-          ...decoded,
-          certFingerprint: normalizeFingerprint(decoded.certFingerprint),
-        },
-      };
-    } catch {
-      return { kind: "invalid", reason: "Malformed pairing link." };
-    }
+    return parsePairingLink(trimmed.slice(PAIRING_LINK_PREFIX.length));
   }
 
   const codeMatch = DIGIT_CODE_REGEX.exec(trimmed);

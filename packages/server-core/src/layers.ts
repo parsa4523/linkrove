@@ -1,9 +1,6 @@
 // Layer compositions:
-// - AppLive: full Electron main runtime (Config, Logger, SqlClient, capture
+// - makeAppLive: full Electron main runtime (Config, Logger, SqlClient, capture
 //   store, extension gateway, embedded Evolu relay, mDNS/Tailscale peer sync).
-import { homedir } from "node:os";
-import path from "node:path";
-
 import { Layer } from "effect";
 
 import { CaptureStoreLive } from "./capture-store.ts";
@@ -47,23 +44,16 @@ const coreFromConfig = (
   return Layer.mergeAll(core, CaptureStoreLive.pipe(Layer.provide(core)));
 };
 
-const defaultUserDataDir = (): string =>
-  process.env.BOOKMARK_USER_DATA_DIR ?? path.join(homedir(), ".bookmark");
-
 export const makeAppLive = (
   args: ConfigLayerArgs
 ): Layer.Layer<AppServices> => {
   const core = coreFromConfig(makeConfigLayer(args));
   const base = Layer.mergeAll(
     core,
-    ExtensionGatewayLive.pipe(Layer.provide(core)),
+    ExtensionGatewayLive.pipe(Layer.provide(core), Layer.orDie),
     EvoluRelayLive.pipe(Layer.provide(core)),
     MdnsDiscoveryLive.pipe(Layer.provide(core)),
     TailscaleLive
   );
   return Layer.mergeAll(base, SyncCoordinatorLive.pipe(Layer.provide(base)));
 };
-
-export const AppLive: Layer.Layer<AppServices> = makeAppLive({
-  userDataDir: defaultUserDataDir(),
-});

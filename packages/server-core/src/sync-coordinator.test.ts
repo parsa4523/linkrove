@@ -3,6 +3,8 @@
 // peer revocation, and mDNS transport toggle enforcement.
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import https from "node:https";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17,12 +19,15 @@ import { LoggerLive } from "./logger.ts";
 import { MdnsDiscovery } from "./mdns.ts";
 import type { DiscoveredLanPeer, MdnsListener } from "./mdns.ts";
 import {
-  makeSyncCoordinatorLive,
   SyncCoordinator,
+  makeSyncCoordinatorLive,
 } from "./sync-coordinator.ts";
 import type { PairingCompletedEvent } from "./sync-coordinator.ts";
+import { classifyInboundTransport } from "./sync/peer-gateway.ts";
+import { tlsJsonRequest } from "./sync/peer-tls-client.ts";
 import { EMPTY_TAILSCALE_INFO, Tailscale } from "./tailscale.ts";
 import type { TailscaleInfo } from "./tailscale.ts";
+import { generateSelfSignedCert } from "./x509.ts";
 
 const OWNER_ID = "aaaaaaaaaaaaaaaaaaaaAg";
 const OWNER_MNEMONIC =
@@ -330,5 +335,129 @@ describe("SyncCoordinator", () => {
       bob.coordinator.joinWithInput(session2.code)
     );
     expect(joined.kind).toBe("paired");
+  });
+
+  it("rejects TLS fingerprint mismatch at handshake time before sending HTTP headers", async () => {
+    const cert = generateSelfSignedCert("wrong-peer");
+    let serverSawRequest = false;
+    const server = https.createServer(
+      { cert: cert.certPem, key: cert.keyPem },
+      (_req, res) => {
+        serverSawRequest = true;
+        res.writeHead(200);
+        res.end("{}");
+      }
+    );
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      const wrongFingerprint =
+        cert.fingerprint === "a".repeat(64) ? "b".repeat(64) : "a".repeat(64);
+      await expect(
+        tlsJsonRequest({
+          expectedFingerprint: wrongFingerprint,
+          headers: { authorization: "Bearer secret-token-must-not-leak" },
+          host: "127.0.0.1",
+          method: "GET",
+          path: "/peer/info",
+          port,
+        })
+      ).rejects.toThrow("Peer TLS certificate fingerprint mismatch");
+
+      // Give server event loop a tick to ensure no HTTP request arrived.
+      await sleep(30);
+      expect(serverSawRequest).toBe(false);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+      await once(server, "close");
+    }
+  });
+
+  it("closes active inbound sockets when mDNS transport is toggled off", async () => {
+    expect(classifyInboundTransport("100.64.0.5")).toBe("tailscale");
+    expect(classifyInboundTransport("192.168.1.42")).toBe("mdns");
+    expect(classifyInboundTransport("127.0.0.1")).toBe("other");
+
+    const alice = await createTestNode({ deviceName: "Alice Mac" });
+    const bob = await createTestNode({ deviceName: "Bob ThinkPad" });
+    nodes.push(alice, bob);
+
+    await alice.runtime.runPromise(alice.relay.registerOwner(OWNER_ID));
+    await bob.runtime.runPromise(bob.relay.registerOwner(OWNER_ID));
+
+    const session = await alice.runtime.runPromise(
+      alice.coordinator.startPairingSession(OWNER_MNEMONIC, OWNER_ID)
+    );
+    const joined = await bob.runtime.runPromise(
+      bob.coordinator.joinWithInput(session.pairingLink)
+    );
+    expect(joined.kind).toBe("paired");
+
+    const aliceSnap = alice.coordinator.getSnapshot();
+    const bobSnap = bob.coordinator.getSnapshot();
+    const peerUrl = bobSnap.desiredRelayUrls.find((u) =>
+      u.includes(`/peer/${aliceSnap.peerId}/`)
+    );
+    expect(peerUrl).toBeDefined();
+
+    const bridgeWs = new WebSocket(`${peerUrl ?? ""}?ownerId=${OWNER_ID}`);
+    const openCtrl = new AbortController();
+    const openTimer = setTimeout(() => openCtrl.abort(), 4000);
+    await once(bridgeWs, "message", { signal: openCtrl.signal });
+    clearTimeout(openTimer);
+
+    const closePromise = once(bridgeWs, "close");
+    // Disabling mDNS on Alice must immediately close Alice's inbound socket.
+    await alice.runtime.runPromise(alice.coordinator.setMdnsEnabled(false));
+    await closePromise;
+
+    // New inbound connections on disabled mDNS transport are rejected.
+    expect(await tryWsOpen(`${peerUrl ?? ""}?ownerId=${OWNER_ID}`)).toBe(false);
+  });
+
+  it("allows only one winner under concurrent /pair/redeem races", async () => {
+    const alice = await createTestNode({ deviceName: "Alice Mac" });
+    const bob = await createTestNode({ deviceName: "Bob ThinkPad" });
+    const carol = await createTestNode({ deviceName: "Carol Mini" });
+    nodes.push(alice, bob, carol);
+
+    await alice.runtime.runPromise(alice.relay.registerOwner(OWNER_ID));
+    const session = await alice.runtime.runPromise(
+      alice.coordinator.startPairingSession(OWNER_MNEMONIC, OWNER_ID)
+    );
+
+    const [bobResult, carolResult] = await Promise.allSettled([
+      bob.runtime.runPromise(
+        bob.coordinator.joinWithInput(session.pairingLink)
+      ),
+      carol.runtime.runPromise(
+        carol.coordinator.joinWithInput(session.pairingLink)
+      ),
+    ]);
+
+    const fulfilled = [bobResult, carolResult].filter(
+      (r) => r.status === "fulfilled"
+    );
+    const rejected = [bobResult, carolResult].filter(
+      (r) => r.status === "rejected"
+    );
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(alice.coordinator.getSnapshot().pairedPeers).toHaveLength(1);
+    expect(alice.coordinator.getSnapshot().activePairingSession).toBeNull();
+  });
+
+  it("fails addCustomRelay with a typed SyncCoordinatorError on invalid URLs", async () => {
+    const alice = await createTestNode({ deviceName: "Alice Mac" });
+    nodes.push(alice);
+
+    await expect(
+      alice.runtime.runPromise(
+        alice.coordinator.addCustomRelay("https://not-a-ws-relay.example")
+      )
+    ).rejects.toThrow("Relay URL must start with ws:// or wss://");
   });
 });

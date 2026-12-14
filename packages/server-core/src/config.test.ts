@@ -36,6 +36,10 @@ describe("envPort", () => {
     expect(envPort("0", 49_871)).toBe(49_871);
     expect(envPort("70000", 49_871)).toBe(49_871);
     expect(envPort("abc", 49_871)).toBe(49_871);
+    expect(envPort("5000abc", 49_871)).toBe(49_871);
+    expect(envPort("5000.5", 49_871)).toBe(49_871);
+    expect(envPort("-1", 49_871)).toBe(49_871);
+    expect(envPort("", 49_871)).toBe(49_871);
   });
 });
 

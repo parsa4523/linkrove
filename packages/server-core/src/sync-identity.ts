@@ -2,9 +2,15 @@
 // relays, and transport settings stored under <userData>/sync-state.json.
 // Never persists Evolu mnemonics or owner secrets.
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
 import { certFingerprintFromPem, generateSelfSignedCert } from "./x509.ts";
 
@@ -100,17 +106,42 @@ export const writeSyncState = (
   filePath: string,
   state: PersistedSyncState
 ): void => {
-  const tmpPath = `${filePath}.tmp`;
-  writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`, {
-    encoding: "utf-8",
-    mode: 0o600,
-  });
-  renameSync(tmpPath, filePath);
+  const tmpPath = `${filePath}.tmp-${randomUUID()}`;
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(state, null, 2)}\n`, {
+      encoding: "utf-8",
+      mode: 0o600,
+    });
+    renameSync(tmpPath, filePath);
+  } catch (error) {
+    try {
+      if (existsSync(tmpPath)) {
+        unlinkSync(tmpPath);
+      }
+    } catch {
+      // Ignore cleanup failure.
+    }
+    throw error;
+  }
+};
+
+export type SyncIdentityWarningHandler = (
+  message: string,
+  details: Record<string, unknown>
+) => void;
+
+const defaultWarn: SyncIdentityWarningHandler = (message) => {
+  try {
+    Effect.runSync(Effect.logWarning(message));
+  } catch {
+    // Logging must never crash identity recovery.
+  }
 };
 
 /** Load or initialize persistent sync state (peerId, TLS identity, peers, settings). */
 export const loadOrCreateSyncIdentity = (
-  filePath: string
+  filePath: string,
+  onWarn: SyncIdentityWarningHandler = defaultWarn
 ): LoadedSyncIdentity => {
   if (existsSync(filePath)) {
     try {
@@ -118,8 +149,20 @@ export const loadOrCreateSyncIdentity = (
       const state = decodeSyncState(parsed);
       const fingerprint = certFingerprintFromPem(state.certPem);
       return { fingerprint, state };
-    } catch {
-      // Fall through to regenerate fresh state if unreadable/corrupt.
+    } catch (error) {
+      const backupPath = `${filePath}.corrupt-${String(Date.now())}`;
+      let backedUp = false;
+      try {
+        renameSync(filePath, backupPath);
+        backedUp = true;
+      } catch {
+        // Keep moving so fresh identity can still be written.
+      }
+      onWarn("corrupt sync-state.json detected; regenerating sync identity", {
+        backupPath: backedUp ? backupPath : null,
+        error: error instanceof Error ? error.message : String(error),
+        filePath,
+      });
     }
   }
   const fresh = createFreshSyncState();

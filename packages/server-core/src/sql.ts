@@ -4,13 +4,14 @@
 // blobs, image captures and page covers. The sync eventlog lives in Evolu's
 // own relay db (`evolu-relay.db`, owned by the EvoluRelay service); bytes stay
 // in files under `<userData>/captures/` (see docs/implementation-notes.md).
+import { RichPageMetadataSchema } from "@bookmark/extension-protocol";
 import type {
   PageMetadata,
   RichPageMetadata,
 } from "@bookmark/extension-protocol";
 import BetterSqlite3 from "better-sqlite3";
 import type Database from "better-sqlite3";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Option, Schema } from "effect";
 
 import { Config } from "./config.ts";
 
@@ -104,6 +105,15 @@ export class SqlError extends Schema.TaggedError<SqlError>()("SqlError", {
 const textOrNullColumn = (value: SqlValue | undefined): string | null =>
   value === undefined || value === null ? null : String(value);
 
+export interface SaveCapturedBlobArgs {
+  readonly byteSize: number;
+  readonly contentHash: string;
+  readonly kind: string;
+  readonly mime: string;
+  readonly nowMs: number;
+  readonly remoteUrl: string;
+}
+
 /** Synchronous, throwing core — trivially testable; the service wraps it. */
 export interface SqliteCore {
   readonly close: () => void;
@@ -146,6 +156,7 @@ export interface SqliteCore {
     meta: PageMetadata,
     nowMs: number
   ) => void;
+  readonly saveCapturedBlob: (args: SaveCapturedBlobArgs) => void;
   readonly siteFaviconGet: (host: string) => SiteFaviconRow | null;
   readonly siteFaviconSet: (
     host: string,
@@ -156,23 +167,21 @@ export interface SqliteCore {
   ) => void;
 }
 
-const ensurePageMetadataRichColumn = (db: Database.Database): void => {
-  const columns = db.prepare("PRAGMA table_info(page_metadata)").all() as {
-    name?: string;
-  }[];
-  if (!columns.some((col) => col.name === "rich_json")) {
-    db.exec("ALTER TABLE page_metadata ADD COLUMN rich_json TEXT");
-  }
-};
+const decodeRichJson = Schema.decodeUnknownOption(
+  Schema.fromJsonString(RichPageMetadataSchema)
+);
 
-const ensureSiteFaviconTierColumn = (db: Database.Database): void => {
-  const columns = db.prepare("PRAGMA table_info(site_favicon)").all() as {
+const ensureColumn = (
+  db: Database.Database,
+  table: string,
+  column: string,
+  alterSql: string
+): void => {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as {
     name?: string;
   }[];
-  if (!columns.some((col) => col.name === "tier")) {
-    db.exec(
-      "ALTER TABLE site_favicon ADD COLUMN tier INTEGER NOT NULL DEFAULT 0"
-    );
+  if (!columns.some((col) => col.name === column)) {
+    db.exec(alterSql);
   }
 };
 
@@ -180,34 +189,71 @@ const parseRichJson = (raw: SqlValue | undefined): RichPageMetadata | null => {
   if (typeof raw !== "string" || raw === "") {
     return null;
   }
-  try {
-    return JSON.parse(raw) as RichPageMetadata;
-  } catch {
-    return null;
-  }
+  return Option.getOrNull(decodeRichJson(raw));
 };
 
 const initSchema = (db: Database.Database): void => {
   db.pragma("journal_mode = WAL");
+  db.pragma("busy_timeout = 5000");
   db.exec(PAGE_METADATA_TABLE_SQL);
-  ensurePageMetadataRichColumn(db);
+  ensureColumn(
+    db,
+    "page_metadata",
+    "rich_json",
+    "ALTER TABLE page_metadata ADD COLUMN rich_json TEXT"
+  );
   db.exec(IMAGE_BLOB_TABLE_SQL);
   db.exec(IMAGE_CAPTURE_TABLE_SQL);
   db.exec(PAGE_COVER_TABLE_SQL);
   db.exec(SITE_FAVICON_TABLE_SQL);
-  ensureSiteFaviconTierColumn(db);
+  ensureColumn(
+    db,
+    "site_favicon",
+    "tier",
+    "ALTER TABLE site_favicon ADD COLUMN tier INTEGER NOT NULL DEFAULT 0"
+  );
 };
 
 export const makeSqliteCore = (db: Database.Database): SqliteCore => {
   initSchema(db);
+
+  const imageBlobGetStmt = db.prepare(IMAGE_BLOB_GET_SQL);
+  const imageBlobSetStmt = db.prepare(IMAGE_BLOB_SET_SQL);
+  const imageCaptureGetStmt = db.prepare(IMAGE_CAPTURE_GET_SQL);
+  const imageCaptureSetCapturedStmt = db.prepare(
+    IMAGE_CAPTURE_SET_CAPTURED_SQL
+  );
+  const imageCaptureSetFailedStmt = db.prepare(IMAGE_CAPTURE_SET_FAILED_SQL);
+  const pageCoverGetStmt = db.prepare(PAGE_COVER_GET_SQL);
+  const pageCoverSetStmt = db.prepare(PAGE_COVER_SET_SQL);
+  const pageMetadataGetStmt = db.prepare(PAGE_METADATA_GET_SQL);
+  const pageMetadataSetStmt = db.prepare(PAGE_METADATA_SET_SQL);
+  const siteFaviconGetStmt = db.prepare(SITE_FAVICON_GET_SQL);
+  const siteFaviconSetStmt = db.prepare(SITE_FAVICON_SET_SQL);
+
+  const saveCapturedBlobTx = db.transaction((args: SaveCapturedBlobArgs) => {
+    imageBlobSetStmt.run(
+      args.byteSize,
+      args.nowMs,
+      args.contentHash,
+      args.mime
+    );
+    imageCaptureSetCapturedStmt.run(
+      args.contentHash,
+      args.nowMs,
+      args.kind,
+      args.mime,
+      args.remoteUrl,
+      args.nowMs
+    );
+  });
+
   const core: SqliteCore = {
     close: () => {
       db.close();
     },
     imageBlobGet: (contentHash) => {
-      const row = db.prepare(IMAGE_BLOB_GET_SQL).get(contentHash) as
-        | SqlRow
-        | undefined;
+      const row = imageBlobGetStmt.get(contentHash) as SqlRow | undefined;
       if (row === undefined) {
         return null;
       }
@@ -219,12 +265,10 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       };
     },
     imageBlobSet: (contentHash, mime, byteSize, nowMs) => {
-      db.prepare(IMAGE_BLOB_SET_SQL).run(byteSize, nowMs, contentHash, mime);
+      imageBlobSetStmt.run(byteSize, nowMs, contentHash, mime);
     },
     imageCaptureGet: (remoteUrl) => {
-      const row = db.prepare(IMAGE_CAPTURE_GET_SQL).get(remoteUrl) as
-        | SqlRow
-        | undefined;
+      const row = imageCaptureGetStmt.get(remoteUrl) as SqlRow | undefined;
       if (row === undefined) {
         return null;
       }
@@ -241,7 +285,7 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       };
     },
     imageCaptureSetCaptured: (remoteUrl, kind, contentHash, mime, nowMs) => {
-      db.prepare(IMAGE_CAPTURE_SET_CAPTURED_SQL).run(
+      imageCaptureSetCapturedStmt.run(
         contentHash,
         nowMs,
         kind,
@@ -251,7 +295,7 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       );
     },
     imageCaptureSetFailed: (remoteUrl, kind, failedReason, nowMs) => {
-      db.prepare(IMAGE_CAPTURE_SET_FAILED_SQL).run(
+      imageCaptureSetFailedStmt.run(
         nowMs,
         failedReason,
         kind,
@@ -263,9 +307,7 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       initSchema(db);
     },
     pageCoverGet: (pageUrl) => {
-      const row = db.prepare(PAGE_COVER_GET_SQL).get(pageUrl) as
-        | SqlRow
-        | undefined;
+      const row = pageCoverGetStmt.get(pageUrl) as SqlRow | undefined;
       if (row === undefined) {
         return null;
       }
@@ -278,18 +320,10 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       };
     },
     pageCoverSet: (pageUrl, remoteUrl, contentHash, source, nowMs) => {
-      db.prepare(PAGE_COVER_SET_SQL).run(
-        contentHash,
-        pageUrl,
-        remoteUrl,
-        source,
-        nowMs
-      );
+      pageCoverSetStmt.run(contentHash, pageUrl, remoteUrl, source, nowMs);
     },
     pageMetadataGet: (url, nowMs) => {
-      const row = db.prepare(PAGE_METADATA_GET_SQL).get(url) as
-        | SqlRow
-        | undefined;
+      const row = pageMetadataGetStmt.get(url) as SqlRow | undefined;
       if (row === undefined) {
         return null;
       }
@@ -313,7 +347,7 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
         meta.rich === null || meta.rich === undefined
           ? null
           : JSON.stringify(meta.rich);
-      db.prepare(PAGE_METADATA_SET_SQL).run(
+      pageMetadataSetStmt.run(
         meta.description,
         nowMs,
         meta.image,
@@ -323,10 +357,11 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
         url
       );
     },
+    saveCapturedBlob: (args) => {
+      saveCapturedBlobTx(args);
+    },
     siteFaviconGet: (host) => {
-      const row = db.prepare(SITE_FAVICON_GET_SQL).get(host) as
-        | SqlRow
-        | undefined;
+      const row = siteFaviconGetStmt.get(host) as SqlRow | undefined;
       if (row === undefined) {
         return null;
       }
@@ -339,13 +374,7 @@ export const makeSqliteCore = (db: Database.Database): SqliteCore => {
       };
     },
     siteFaviconSet: (host, remoteUrl, contentHash, nowMs, tier = 0) => {
-      db.prepare(SITE_FAVICON_SET_SQL).run(
-        contentHash,
-        host,
-        remoteUrl,
-        tier,
-        nowMs
-      );
+      siteFaviconSetStmt.run(contentHash, host, remoteUrl, tier, nowMs);
     },
   };
   return core;
@@ -355,9 +384,10 @@ const attempt = <A>(
   message: string,
   thunk: () => A
 ): Effect.Effect<A, SqlError> =>
-  Effect.sync(thunk).pipe(
-    Effect.catchDefect((defect) => new SqlError({ cause: defect, message }))
-  );
+  Effect.try({
+    catch: (cause) => new SqlError({ cause, message }),
+    try: thunk,
+  });
 
 export interface SqlClientService {
   readonly close: () => Effect.Effect<void, SqlError>;
@@ -406,6 +436,9 @@ export interface SqlClientService {
     meta: PageMetadata,
     nowMs: number
   ) => Effect.Effect<void, SqlError>;
+  readonly saveCapturedBlob: (
+    args: SaveCapturedBlobArgs
+  ) => Effect.Effect<void, SqlError>;
   readonly siteFaviconGet: (
     host: string
   ) => Effect.Effect<SiteFaviconRow | null, SqlError>;
@@ -423,48 +456,124 @@ export class SqlClient extends Context.Service<SqlClient, SqlClientService>()(
 ) {}
 
 export const makeSqlClient = (core: SqliteCore): SqlClientService => ({
-  close: () =>
-    attempt("close cache database", () => {
+  close: Effect.fn("SqlClient.close")(function* close() {
+    yield* attempt("close cache database", () => {
       core.close();
-    }),
-  imageBlobGet: (contentHash) =>
-    attempt("read image blob row", () => core.imageBlobGet(contentHash)),
-  imageBlobSet: (contentHash, mime, byteSize, nowMs) =>
-    attempt("write image blob row", () => {
+    });
+  }),
+  imageBlobGet: Effect.fn("SqlClient.imageBlobGet")(function* imageBlobGet(
+    contentHash: string
+  ) {
+    return yield* attempt("read image blob row", () =>
+      core.imageBlobGet(contentHash)
+    );
+  }),
+  imageBlobSet: Effect.fn("SqlClient.imageBlobSet")(function* imageBlobSet(
+    contentHash: string,
+    mime: string,
+    byteSize: number,
+    nowMs: number
+  ) {
+    yield* attempt("write image blob row", () => {
       core.imageBlobSet(contentHash, mime, byteSize, nowMs);
-    }),
-  imageCaptureGet: (remoteUrl) =>
-    attempt("read image capture row", () => core.imageCaptureGet(remoteUrl)),
-  imageCaptureSetCaptured: (remoteUrl, kind, contentHash, mime, nowMs) =>
-    attempt("write captured image row", () => {
-      core.imageCaptureSetCaptured(remoteUrl, kind, contentHash, mime, nowMs);
-    }),
-  imageCaptureSetFailed: (remoteUrl, kind, failedReason, nowMs) =>
-    attempt("write failed image capture row", () => {
-      core.imageCaptureSetFailed(remoteUrl, kind, failedReason, nowMs);
-    }),
-  init: () =>
-    attempt("init cache database", () => {
+    });
+  }),
+  imageCaptureGet: Effect.fn("SqlClient.imageCaptureGet")(
+    function* imageCaptureGet(remoteUrl: string) {
+      return yield* attempt("read image capture row", () =>
+        core.imageCaptureGet(remoteUrl)
+      );
+    }
+  ),
+  imageCaptureSetCaptured: Effect.fn("SqlClient.imageCaptureSetCaptured")(
+    function* imageCaptureSetCaptured(
+      remoteUrl: string,
+      kind: string,
+      contentHash: string,
+      mime: string,
+      nowMs: number
+    ) {
+      yield* attempt("write captured image row", () => {
+        core.imageCaptureSetCaptured(remoteUrl, kind, contentHash, mime, nowMs);
+      });
+    }
+  ),
+  imageCaptureSetFailed: Effect.fn("SqlClient.imageCaptureSetFailed")(
+    function* imageCaptureSetFailed(
+      remoteUrl: string,
+      kind: string,
+      failedReason: string,
+      nowMs: number
+    ) {
+      yield* attempt("write failed image capture row", () => {
+        core.imageCaptureSetFailed(remoteUrl, kind, failedReason, nowMs);
+      });
+    }
+  ),
+  init: Effect.fn("SqlClient.init")(function* init() {
+    yield* attempt("init cache database", () => {
       core.init();
-    }),
-  pageCoverGet: (pageUrl) =>
-    attempt("read page cover row", () => core.pageCoverGet(pageUrl)),
-  pageCoverSet: (pageUrl, remoteUrl, contentHash, source, nowMs) =>
-    attempt("write page cover row", () => {
+    });
+  }),
+  pageCoverGet: Effect.fn("SqlClient.pageCoverGet")(function* pageCoverGet(
+    pageUrl: string
+  ) {
+    return yield* attempt("read page cover row", () =>
+      core.pageCoverGet(pageUrl)
+    );
+  }),
+  pageCoverSet: Effect.fn("SqlClient.pageCoverSet")(function* pageCoverSet(
+    pageUrl: string,
+    remoteUrl: string,
+    contentHash: string,
+    source: string,
+    nowMs: number
+  ) {
+    yield* attempt("write page cover row", () => {
       core.pageCoverSet(pageUrl, remoteUrl, contentHash, source, nowMs);
-    }),
-  pageMetadataGet: (url, nowMs) =>
-    attempt("read page metadata", () => core.pageMetadataGet(url, nowMs)),
-  pageMetadataSet: (url, meta, nowMs) =>
-    attempt("write page metadata", () => {
-      core.pageMetadataSet(url, meta, nowMs);
-    }),
-  siteFaviconGet: (host) =>
-    attempt("read site favicon row", () => core.siteFaviconGet(host)),
-  siteFaviconSet: (host, remoteUrl, contentHash, nowMs, tier) =>
-    attempt("write site favicon row", () => {
-      core.siteFaviconSet(host, remoteUrl, contentHash, nowMs, tier);
-    }),
+    });
+  }),
+  pageMetadataGet: Effect.fn("SqlClient.pageMetadataGet")(
+    function* pageMetadataGet(url: string, nowMs: number) {
+      return yield* attempt("read page metadata", () =>
+        core.pageMetadataGet(url, nowMs)
+      );
+    }
+  ),
+  pageMetadataSet: Effect.fn("SqlClient.pageMetadataSet")(
+    function* pageMetadataSet(url: string, meta: PageMetadata, nowMs: number) {
+      yield* attempt("write page metadata", () => {
+        core.pageMetadataSet(url, meta, nowMs);
+      });
+    }
+  ),
+  saveCapturedBlob: Effect.fn("SqlClient.saveCapturedBlob")(
+    function* saveCapturedBlob(args: SaveCapturedBlobArgs) {
+      yield* attempt("write captured image transaction", () => {
+        core.saveCapturedBlob(args);
+      });
+    }
+  ),
+  siteFaviconGet: Effect.fn("SqlClient.siteFaviconGet")(
+    function* siteFaviconGet(host: string) {
+      return yield* attempt("read site favicon row", () =>
+        core.siteFaviconGet(host)
+      );
+    }
+  ),
+  siteFaviconSet: Effect.fn("SqlClient.siteFaviconSet")(
+    function* siteFaviconSet(
+      host: string,
+      remoteUrl: string,
+      contentHash: string,
+      nowMs: number,
+      tier?: number
+    ) {
+      yield* attempt("write site favicon row", () => {
+        core.siteFaviconSet(host, remoteUrl, contentHash, nowMs, tier);
+      });
+    }
+  ),
 });
 
 /** Opens the cache db from Config.paths.cacheDbPath (WAL); closes on scope exit. */

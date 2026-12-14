@@ -68,4 +68,38 @@ describe("x509 self-signed certificate", () => {
       await once(server, "close");
     }
   });
+
+  it("rejects non-hex 64-char inputs, mixed valid/invalid inputs, and mismatches in fingerprintsMatch", () => {
+    const validA = "a".repeat(64);
+    const validB = "b".repeat(64);
+    const nonHex = "g".repeat(64);
+    const partialNonHex = `${"a".repeat(62)}zz`;
+
+    expect(fingerprintsMatch(validA, validA)).toBe(true);
+    expect(fingerprintsMatch(validA, validB)).toBe(false);
+    expect(fingerprintsMatch(nonHex, nonHex)).toBe(false);
+    expect(fingerprintsMatch(partialNonHex, partialNonHex)).toBe(false);
+    expect(fingerprintsMatch(validA, nonHex)).toBe(false);
+    expect(fingerprintsMatch(nonHex, validA)).toBe(false);
+    expect(fingerprintsMatch(validA, partialNonHex)).toBe(false);
+    expect(fingerprintsMatch("", "")).toBe(false);
+    expect(fingerprintsMatch("a".repeat(63), "a".repeat(63))).toBe(false);
+  });
+
+  it("encodes post-2050 certificate validity dates using ASN.1 GeneralizedTime", () => {
+    const notBefore = new Date("2050-01-01T00:00:00.000Z");
+    const notAfter = new Date("2060-06-15T12:30:45.000Z");
+    const identity = generateSelfSignedCert("bookmark-future", {
+      notAfter,
+      notBefore,
+    });
+    const cert = new X509Certificate(identity.certPem);
+    expect(cert.verify(cert.publicKey)).toBe(true);
+    expect(new Date(cert.validFrom).toISOString()).toBe(
+      "2050-01-01T00:00:00.000Z"
+    );
+    expect(new Date(cert.validTo).toISOString()).toBe(
+      "2060-06-15T12:30:45.000Z"
+    );
+  });
 });

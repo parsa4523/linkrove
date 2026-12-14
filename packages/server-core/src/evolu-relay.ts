@@ -1,3 +1,4 @@
+/* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
 // Loopback-only embedded Evolu relay for the Electron main process: binds
 // strictly to 127.0.0.1 on an ephemeral (or test-specified) port and stores
 // only end-to-end-encrypted blobs in <userData>/evolu-relay.db. Remote peers
@@ -8,7 +9,7 @@
 // any Evolu module loads, because Electron main's node 24.19 lacks
 // Map.prototype.getOrInsertComputed (scripts/evolu-spike REPORT gotcha 1).
 import { once } from "node:events";
-import { existsSync, mkdirSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -24,9 +25,18 @@ import type {
   Run,
   SqliteDriver,
 } from "@evolu/common";
-import { ok } from "@evolu/common";
 import type { RelayStorageDep } from "@evolu/common/local-first";
-import { Context, Duration, Effect, Fiber, Layer } from "effect";
+import {
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  Layer,
+  Predicate,
+  Schedule,
+  Schema,
+} from "effect";
 import { WebSocket, WebSocketServer } from "ws";
 
 import { Config } from "./config.ts";
@@ -73,12 +83,22 @@ export interface EvoluRelayService {
    * Returns false (and registers nothing) on a malformed id.
    */
   readonly registerOwner: (ownerId: string) => Effect.Effect<boolean>;
+  /** Resolves with the bound loopback port once the relay starts listening. */
+  readonly waitReady: () => Effect.Effect<number>;
 }
 
 export class EvoluRelay extends Context.Service<
   EvoluRelay,
   EvoluRelayService
 >()("bookmark/server-core/EvoluRelay") {}
+
+class RelayStartError extends Schema.TaggedError<RelayStartError>()(
+  "RelayStartError",
+  {
+    cause: Schema.Defect(),
+    message: Schema.String,
+  }
+) {}
 
 interface StartArgs {
   readonly allowedOwners: Set<string>;
@@ -100,9 +120,7 @@ const isAlreadyExistsError = (error: unknown): boolean => {
   }
   const cause: unknown = error.cause;
   const causeIsSqlite =
-    typeof cause === "object" &&
-    cause !== null &&
-    (cause as { type?: unknown }).type === "SqliteError";
+    Predicate.isObject(cause) && cause.type === "SqliteError";
   return causeIsSqlite && error.message.endsWith(" already exists");
 };
 
@@ -181,6 +199,7 @@ const createRelayResources = async (
     createRun,
     createSqlite,
     emptyPrototype,
+    ok,
     sql,
     trySync,
     yieldNow,
@@ -217,33 +236,45 @@ const createRelayResources = async (
   };
 
   const run = createRun({ ...createRelayDeps(), createSqliteDriver });
+  let sqlite: {
+    readonly [Symbol.asyncDispose]: () => PromiseLike<void>;
+  } | null = null;
+  let relayRun: {
+    readonly [Symbol.asyncDispose]: () => PromiseLike<void>;
+  } | null = null;
+  let server: http.Server | null = null;
+  let wss: WebSocketServer | null = null;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
+
   try {
-    const dbPath = path.resolve(args.dbDir, `${RELAY_DB_NAME}.db`);
-    const dbFileExists = existsSync(dbPath);
-    const sqlite = await run.ok(createSqlite(Name.orThrow(RELAY_DB_NAME)));
-    const storageDeps = { ...run.deps, sqlite };
-    if (!dbFileExists) {
-      createBaseSqliteStorageTables(storageDeps);
-      createRelayStorageTables(storageDeps);
-    }
+    const openedSqlite = await run.ok(
+      createSqlite(Name.orThrow(RELAY_DB_NAME))
+    );
+    sqlite = openedSqlite;
+    const storageDeps = { ...run.deps, sqlite: openedSqlite };
+    // Always run table creation — tolerateDriver turns bare CREATE TABLE into
+    // IF NOT EXISTS, so both fresh, 0-byte, and populated DBs initialize cleanly.
+    createBaseSqliteStorageTables(storageDeps);
+    createRelayStorageTables(storageDeps);
 
     const storage = createRelaySqliteStorage(storageDeps)({
       isOwnerWithinQuota: () => true,
     });
-    const relayRun = run.create({ storage });
+    const createdRelayRun = run.create({ storage });
+    relayRun = createdRelayRun;
     const ownerSocketRelation = createRelation<string, WebSocket>();
     const activeSockets = new WeakSet<WebSocket>();
     const unsentBroadcastBytes = new WeakMap<WebSocket, number>();
     let isDisposing = false;
 
-    const server = http.createServer((request, response) => {
+    const httpServer = http.createServer((request, response) => {
       const reqPath = request.url?.split("?")[0];
       if (
         reqPath === "/health" &&
         (request.method === "GET" || request.method === "HEAD")
       ) {
         const check = trySync(() =>
-          sqlite.exec(sql`select count(*) from sqlite_schema;`)
+          openedSqlite.exec(sql`select count(*) from sqlite_schema;`)
         );
         response.writeHead(check.ok ? 200 : 503, {
           "content-type": "application/json",
@@ -257,14 +288,16 @@ const createRelayResources = async (
       });
       response.end();
     });
+    server = httpServer;
 
-    const wss = new WebSocketServer({
+    const wsServer = new WebSocketServer({
       maxPayload: defaultProtocolMessageMaxSize,
       noServer: true,
     });
+    wss = wsServer;
 
-    const pingTimer = setInterval(() => {
-      for (const client of wss.clients) {
+    const heartbeat = setInterval(() => {
+      for (const client of wsServer.clients) {
         if (client.readyState !== WebSocket.OPEN) {
           continue;
         }
@@ -280,8 +313,11 @@ const createRelayResources = async (
         client.send("");
       }
     }, HEARTBEAT_INTERVAL_MS);
+    pingTimer = heartbeat;
 
-    server.on("upgrade", (request, socket, head) => {
+    httpServer.on("upgrade", (request, socket, head) => {
+      // oxlint-disable-next-line no-empty-function -- swallow raw upgrade socket errors
+      socket.on("error", () => {});
       if (isDisposing) {
         socket.destroy();
         return;
@@ -298,12 +334,12 @@ const createRelayResources = async (
         respondAndDestroy(socket, HTTP_UNAUTHORIZED, "Unauthorized");
         return;
       }
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit("connection", ws, request);
+      wsServer.handleUpgrade(request, socket, head, (ws) => {
+        wsServer.emit("connection", ws, request);
       });
     });
 
-    wss.on("connection", (ws, request) => {
+    wsServer.on("connection", (ws, request) => {
       ws.send("");
       activeSockets.add(ws);
       request.socket.on("data", () => {
@@ -346,6 +382,9 @@ const createRelayResources = async (
       const serveRequests = async (taskRun: Run<RelayStorageDep>) => {
         try {
           while (requests.length > 0) {
+            if (isDisposing || ws.readyState !== WebSocket.OPEN) {
+              break;
+            }
             // oxlint-disable-next-line no-await-in-loop -- sequential per-socket queue
             await taskRun.ok(yieldNow);
             const nextRequest = requests.shift();
@@ -362,23 +401,27 @@ const createRelayResources = async (
               }
               continue;
             }
+            if (isDisposing || ws.readyState !== WebSocket.OPEN) {
+              break;
+            }
             // oxlint-disable-next-line no-await-in-loop -- backpressure per Evolu relay contract
             await taskRun.ok(async () => {
-              const sendBinary = promisify(
-                (
-                  data: Uint8Array,
-                  sendOpts: { readonly binary: boolean },
-                  done: (err?: Error) => void
-                ) => {
-                  ws.send(data, sendOpts, done);
-                }
-              );
-              await sendBinary(response.value.message, { binary: true });
+              if (ws.readyState !== WebSocket.OPEN) {
+                return ok();
+              }
+              const { promise, resolve } = Promise.withResolvers<boolean>();
+              ws.send(response.value.message, { binary: true }, () => {
+                // Ignore expected send errors on closing/broken sockets.
+                resolve(true);
+              });
+              await promise;
               return ok();
             });
           }
         } finally {
-          ws.resume();
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.resume();
+          }
         }
         return ok();
       };
@@ -392,7 +435,7 @@ const createRelayResources = async (
           return;
         }
         ws.pause();
-        void relayRun.abortable(serveRequests);
+        void createdRelayRun.abortable(serveRequests);
       });
 
       ws.on("close", () => {
@@ -404,9 +447,9 @@ const createRelayResources = async (
       ws.on("error", () => {});
     });
 
-    server.listen(args.port, "127.0.0.1");
-    await once(server, "listening");
-    const address = server.address() as AddressInfo | null;
+    httpServer.listen(args.port, "127.0.0.1");
+    await once(httpServer, "listening");
+    const address = httpServer.address() as AddressInfo | null;
     if (address === null) {
       throw new Error("Expected TCP address for loopback Evolu relay");
     }
@@ -415,26 +458,59 @@ const createRelayResources = async (
       port: address.port,
       [Symbol.asyncDispose]: async () => {
         isDisposing = true;
-        clearInterval(pingTimer);
-        for (const client of wss.clients) {
-          if (client.readyState === WebSocket.OPEN) {
-            client.close(1000, "Evolu Relay shutting down");
-          }
+        clearInterval(heartbeat);
+        for (const client of wsServer.clients) {
+          client.terminate();
         }
+        httpServer.closeAllConnections();
         await promisify((done: () => void) => {
-          wss.close(done);
+          wsServer.close(done);
         })();
-        server.closeAllConnections();
         await promisify((done: () => void) => {
-          server.close(done);
+          httpServer.close(done);
         })();
-        await relayRun[Symbol.asyncDispose]();
-        await sqlite[Symbol.asyncDispose]();
+        await createdRelayRun[Symbol.asyncDispose]();
+        await openedSqlite[Symbol.asyncDispose]();
       },
     };
 
     return { relay, run };
   } catch (error) {
+    if (pingTimer !== null) {
+      clearInterval(pingTimer);
+    }
+    if (wss !== null) {
+      for (const client of wss.clients) {
+        client.terminate();
+      }
+      try {
+        wss.close();
+      } catch {
+        // Ignore cleanup failure.
+      }
+    }
+    if (server !== null) {
+      try {
+        server.closeAllConnections();
+        server.close();
+      } catch {
+        // Ignore cleanup failure.
+      }
+    }
+    if (relayRun !== null) {
+      try {
+        await relayRun[Symbol.asyncDispose]();
+      } catch {
+        // Ignore cleanup failure.
+      }
+    }
+    if (sqlite !== null) {
+      try {
+        await sqlite[Symbol.asyncDispose]();
+      } catch {
+        // Ignore cleanup failure.
+      }
+    }
     run[Symbol.dispose]();
     throw error;
   }
@@ -444,6 +520,11 @@ export interface EvoluRelayLayerArgs {
   /** Override only for tests; defaults to 0 (ephemeral loopback port). */
   readonly port?: number;
 }
+
+const RELAY_RETRY_SCHEDULE = Schedule.max([
+  Schedule.exponential(Duration.seconds(1)),
+  Schedule.recurs(RELAY_START_ATTEMPTS - 1),
+]);
 
 export const makeEvoluRelayLive = (
   args: EvoluRelayLayerArgs = {}
@@ -458,40 +539,48 @@ export const makeEvoluRelayLive = (
       mkdirSync(dbDir, { recursive: true });
 
       const allowedOwners = new Set<string>();
+      const readyDeferred = yield* Deferred.make<number>();
       let resources: RelayResources | null = null;
       let running = false;
+      let attemptNumber = 0;
 
-      // Parks on Effect.never after a listen so the fiber stays interruptible
-      // at a deterministic point when shutdown arrives.
-      const startAttempt = Effect.gen(function* startAttempt() {
-        const created = yield* Effect.promise(() =>
-          createRelayResources({ allowedOwners, dbDir, port })
-        ).pipe(Effect.uninterruptible);
-        resources = created;
-        running = true;
-        logger.info(
-          `evolu loopback relay listening on 127.0.0.1:${String(created.relay.port)} (db: ${path.join(dbDir, `${RELAY_DB_NAME}.db`)})`
-        );
-        yield* Effect.never;
-      });
-
-      const startLoop = Effect.gen(function* startLoop() {
-        for (let attempt = 1; attempt <= RELAY_START_ATTEMPTS; attempt += 1) {
-          yield* startAttempt.pipe(
-            Effect.catchDefect((defect) =>
-              Effect.gen(function* onStartDefect() {
-                const message =
-                  defect instanceof Error ? defect.message : String(defect);
-                logger.warn(
-                  `evolu relay start attempt ${String(attempt)}/${String(RELAY_START_ATTEMPTS)} failed: ${message}`
-                );
-                yield* Effect.sleep(Duration.seconds(2 ** (attempt - 1)));
-              })
-            )
+      const startOnce = Effect.uninterruptible(
+        Effect.gen(function* acquireRelay() {
+          attemptNumber += 1;
+          const created = yield* Effect.tryPromise({
+            catch: (cause) =>
+              new RelayStartError({
+                cause,
+                message: cause instanceof Error ? cause.message : String(cause),
+              }),
+            try: () => createRelayResources({ allowedOwners, dbDir, port }),
+          });
+          resources = created;
+          running = true;
+          yield* Deferred.succeed(readyDeferred, created.relay.port);
+          logger.info(
+            `evolu loopback relay listening on 127.0.0.1:${String(created.relay.port)} (db: ${path.join(dbDir, `${RELAY_DB_NAME}.db`)})`
           );
-        }
-        logger.error("evolu relay start failed; staying down");
-      });
+        })
+      ).pipe(
+        Effect.tapError((failure) =>
+          Effect.sync(() => {
+            logger.warn(
+              `evolu relay start attempt ${String(attemptNumber)}/${String(RELAY_START_ATTEMPTS)} failed: ${failure.message}`
+            );
+          })
+        )
+      );
+
+      const startLoop = startOnce.pipe(
+        Effect.retry(RELAY_RETRY_SCHEDULE),
+        Effect.andThen(Effect.never),
+        Effect.catchTag("RelayStartError", () =>
+          Effect.sync(() => {
+            logger.error("evolu relay start failed; staying down");
+          })
+        )
+      );
 
       const fiber = yield* Effect.forkScoped(startLoop);
       yield* Effect.addFinalizer(() =>
@@ -516,16 +605,20 @@ export const makeEvoluRelayLive = (
         get port(): number {
           return resources?.relay.port ?? port;
         },
-        registerOwner: (ownerId) =>
-          Effect.sync(() => {
-            if (!OWNER_ID_PATTERN.test(ownerId)) {
-              logger.warn("evolu relay rejected malformed owner id");
-              return false;
-            }
-            allowedOwners.add(ownerId);
-            logger.debug("evolu relay owner registered", { ownerId });
-            return true;
-          }),
+        registerOwner: Effect.fn("EvoluRelay.registerOwner")(
+          function* registerOwner(ownerId: string) {
+            return yield* Effect.sync(() => {
+              if (!OWNER_ID_PATTERN.test(ownerId)) {
+                logger.warn("evolu relay rejected malformed owner id");
+                return false;
+              }
+              allowedOwners.add(ownerId);
+              logger.debug("evolu relay owner registered", { ownerId });
+              return true;
+            });
+          }
+        ),
+        waitReady: () => Deferred.await(readyDeferred),
       });
     })
   );

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   blobResponse,
+  blobResponseAsync,
   captureRefFor,
   makeCaptureStore,
   parseCaptureRef,
@@ -306,7 +307,12 @@ describe("blobResponse", () => {
     expect(response.headers.get("content-type")).toBe("image/svg+xml");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("content-security-policy")).toBe(
-      "default-src 'none'; style-src 'unsafe-inline'"
+      "sandbox; default-src 'none'; style-src 'unsafe-inline'"
+    );
+    const asyncResponse = await blobResponseAsync(ref, capturesDir);
+    expect(asyncResponse.status).toBe(200);
+    expect(asyncResponse.headers.get("content-security-policy")).toBe(
+      "sandbox; default-src 'none'; style-src 'unsafe-inline'"
     );
   });
 
@@ -323,6 +329,11 @@ describe("blobResponse", () => {
       })
     );
     expect(blobResponse("capture://b/nope.png", capturesDir).status).toBe(404);
+    const missingAsyncRes = await blobResponseAsync(
+      "capture://b/nope.png",
+      capturesDir
+    );
+    expect(missingAsyncRes.status).toBe(404);
     const filePath = path.join(
       capturesDir,
       "b",
@@ -331,5 +342,7 @@ describe("blobResponse", () => {
     );
     rmSync(filePath);
     expect(blobResponse(ref, capturesDir).status).toBe(404);
+    const vanishedAsyncRes = await blobResponseAsync(ref, capturesDir);
+    expect(vanishedAsyncRes.status).toBe(404);
   });
 });

@@ -31,7 +31,9 @@ const OID_CLIENT_AUTH = Buffer.from([
 
 const CERT_VALIDITY_YEARS = 10;
 const HEX_PAIR_LENGTH = 2;
-const SHA256_HEX_LENGTH = 64;
+const UTC_TIME_MIN_YEAR = 1950;
+const UTC_TIME_MAX_YEAR = 2049;
+const SHA256_HEX_REGEX = /^[0-9a-f]{64}$/iu;
 
 const derLength = (length: number): Buffer => {
   if (length < 0x80) {
@@ -82,10 +84,11 @@ const derBooleanTrue = (): Buffer => derNode(0x01, Buffer.from([0xff]));
 
 const pad2 = (value: number): string => String(value).padStart(2, "0");
 
+const pad4 = (value: number): string => String(value).padStart(4, "0");
+
 const derUtcTime = (date: Date): Buffer => {
-  const year = date.getUTCFullYear() % 100;
-  const formatted = [
-    pad2(year),
+  const fullYear = date.getUTCFullYear();
+  const suffix = [
     pad2(date.getUTCMonth() + 1),
     pad2(date.getUTCDate()),
     pad2(date.getUTCHours()),
@@ -93,7 +96,12 @@ const derUtcTime = (date: Date): Buffer => {
     pad2(date.getUTCSeconds()),
     "Z",
   ].join("");
-  return derNode(0x17, Buffer.from(formatted, "ascii"));
+  if (fullYear >= UTC_TIME_MIN_YEAR && fullYear <= UTC_TIME_MAX_YEAR) {
+    const formatted = `${pad2(fullYear % 100)}${suffix}`;
+    return derNode(0x17, Buffer.from(formatted, "ascii"));
+  }
+  const formatted = `${pad4(fullYear)}${suffix}`;
+  return derNode(0x18, Buffer.from(formatted, "ascii"));
 };
 
 const derName = (commonName: string): Buffer =>
@@ -119,11 +127,15 @@ export const certFingerprintFromPem = (certPem: string): string =>
 export const certFingerprintFromDer = (der: Uint8Array): string =>
   createHash("sha256").update(der).digest("hex").toLowerCase();
 
+/** True if `raw` (colon-separated or plain) normalizes to 64 hex chars. */
+export const isValidFingerprint = (raw: string): boolean =>
+  SHA256_HEX_REGEX.test(normalizeFingerprint(raw));
+
 /** Constant-time comparison of two SHA-256 certificate fingerprints. */
 export const fingerprintsMatch = (a: string, b: string): boolean => {
   const left = normalizeFingerprint(a);
   const right = normalizeFingerprint(b);
-  if (left.length !== SHA256_HEX_LENGTH || right.length !== SHA256_HEX_LENGTH) {
+  if (!SHA256_HEX_REGEX.test(left) || !SHA256_HEX_REGEX.test(right)) {
     return false;
   }
   return timingSafeEqual(Buffer.from(left, "hex"), Buffer.from(right, "hex"));
@@ -139,9 +151,15 @@ export const formatFingerprint = (fingerprint: string): string => {
   return pairs.join(":");
 };
 
+export interface GenerateCertOptions {
+  readonly notAfter?: Date;
+  readonly notBefore?: Date;
+}
+
 /** Generate a fresh ECDSA P-256 self-signed X.509 v3 certificate and private key. */
 export const generateSelfSignedCert = (
-  commonName = "bookmark-peer"
+  commonName = "bookmark-peer",
+  options?: GenerateCertOptions
 ): GeneratedTlsIdentity => {
   const { privateKey, publicKey } = generateKeyPairSync("ec", {
     namedCurve: "prime256v1",
@@ -151,9 +169,12 @@ export const generateSelfSignedCert = (
   const keyPem = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
 
   const now = new Date();
-  const notBefore = new Date(now.getTime() - 60_000);
-  const notAfter = new Date(now);
-  notAfter.setUTCFullYear(notAfter.getUTCFullYear() + CERT_VALIDITY_YEARS);
+  const notBefore = options?.notBefore ?? new Date(now.getTime() - 60_000);
+  const defaultNotAfter = new Date(now);
+  defaultNotAfter.setUTCFullYear(
+    defaultNotAfter.getUTCFullYear() + CERT_VALIDITY_YEARS
+  );
+  const notAfter = options?.notAfter ?? defaultNotAfter;
 
   const serialBytes = randomBytes(16);
   // Ensure positive MSB without changing length unnecessarily.

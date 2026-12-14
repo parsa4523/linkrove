@@ -2,7 +2,7 @@
 // owner gate end to end: upgrades from unregistered owners are refused, then
 // admitted once the owner registers through the service.
 import { once } from "node:events";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -10,13 +10,16 @@ import { Effect, Layer } from "effect";
 import { expect, test } from "vitest";
 
 import { makeConfigLayer } from "./config.ts";
-import { EvoluRelay, makeEvoluRelayLive } from "./evolu-relay.ts";
+import {
+  EvoluRelay,
+  RELAY_DB_NAME,
+  makeEvoluRelayLive,
+} from "./evolu-relay.ts";
 import { LoggerLive } from "./logger.ts";
 
 // Canonical 22-char Base64Url (Evolu Id shape), never registered up front.
 const OWNER_ALLOWED = "aaaaaaaaaaaaaaaaaaaaAg";
 const OWNER_SHORT = "short";
-const POLL_LIMIT = 50;
 const OPEN_TIMEOUT_MS = 5000;
 const TEST_TIMEOUT_MS = 60_000;
 
@@ -48,54 +51,92 @@ const tryOpenWebSocket = async (url: string): Promise<boolean> => {
   }
 };
 
+const makeRelayTestLayer = (userDataDir: string) => {
+  const configLayer = makeConfigLayer({ userDataDir });
+  return Layer.provide(
+    makeEvoluRelayLive({ port: 0 }),
+    Layer.merge(configLayer, LoggerLive.pipe(Layer.provide(configLayer)))
+  );
+};
+
 test(
   "evolu relay admits exactly the registered owners",
   async () => {
     const userDataDir = await mkdtemp(
       path.join(tmpdir(), "bookmark-evolu-relay-")
     );
-    // One layer build per process: two provide calls would mint two relays
-    // with two disjoint owner sets. LoggerLive needs Config, so it is provided
-    // by the same config layer it is merged with (mirrors layers.ts core).
-    const configLayer = makeConfigLayer({ userDataDir });
-    const layer = Layer.provide(
-      makeEvoluRelayLive({ port: 0 }),
-      Layer.merge(configLayer, LoggerLive.pipe(Layer.provide(configLayer)))
-    );
+    try {
+      const layer = makeRelayTestLayer(userDataDir);
+      const program = Effect.gen(function* verifyRelayGate() {
+        const relay = yield* EvoluRelay;
+        const boundPort = yield* relay.waitReady();
+        expect(relay.isRunning()).toBe(true);
+        expect(boundPort).toBeGreaterThan(0);
+        expect(relay.port).toBe(boundPort);
+        expect(relay.port).not.toBe(49_872);
 
-    const program = Effect.gen(function* verifyRelayGate() {
-      const relay = yield* EvoluRelay;
-
-      let running = relay.isRunning();
-      for (let polls = 0; polls < POLL_LIMIT && !running; polls += 1) {
-        yield* Effect.sleep("100 millis");
-        running = relay.isRunning();
-      }
-      expect(running).toBe(true);
-      expect(relay.port).toBeGreaterThan(0);
-      expect(relay.port).not.toBe(49_872);
-
-      const allowedUrl = `ws://127.0.0.1:${relay.port}/?ownerId=${OWNER_ALLOWED}`;
-      expect(yield* Effect.promise(() => tryOpenWebSocket(allowedUrl))).toBe(
-        false
-      );
-      expect(
-        yield* Effect.promise(() =>
-          tryOpenWebSocket(
-            `ws://127.0.0.1:${relay.port}/?ownerId=${OWNER_SHORT}`
+        const allowedUrl = `ws://127.0.0.1:${relay.port}/?ownerId=${OWNER_ALLOWED}`;
+        expect(yield* Effect.promise(() => tryOpenWebSocket(allowedUrl))).toBe(
+          false
+        );
+        expect(
+          yield* Effect.promise(() =>
+            tryOpenWebSocket(
+              `ws://127.0.0.1:${relay.port}/?ownerId=${OWNER_SHORT}`
+            )
           )
-        )
-      ).toBe(false);
+        ).toBe(false);
 
-      expect(yield* relay.registerOwner(OWNER_ALLOWED)).toBe(true);
-      expect(yield* Effect.promise(() => tryOpenWebSocket(allowedUrl))).toBe(
-        true
+        expect(yield* relay.registerOwner(OWNER_ALLOWED)).toBe(true);
+        expect(yield* Effect.promise(() => tryOpenWebSocket(allowedUrl))).toBe(
+          true
+        );
+
+        expect(yield* relay.registerOwner("bad id!")).toBe(false);
+      });
+
+      await Effect.runPromise(Effect.provide(program, layer));
+    } finally {
+      await rm(userDataDir, { force: true, recursive: true });
+    }
+  },
+  TEST_TIMEOUT_MS
+);
+
+test(
+  "evolu relay initializes cleanly over 0-byte db and restarts over populated db",
+  async () => {
+    const userDataDir = await mkdtemp(
+      path.join(tmpdir(), "bookmark-evolu-restart-")
+    );
+    try {
+      // Seed an empty 0-byte evolu-relay.db before first boot.
+      await writeFile(path.join(userDataDir, `${RELAY_DB_NAME}.db`), "");
+
+      const bootAndCheck = Effect.gen(function* verifyBoot() {
+        const relay = yield* EvoluRelay;
+        const port = yield* relay.waitReady();
+        expect(relay.isRunning()).toBe(true);
+        expect(yield* relay.registerOwner(OWNER_ALLOWED)).toBe(true);
+        const health = yield* Effect.promise(async () => {
+          const res = await fetch(`http://127.0.0.1:${String(port)}/health`);
+          return res.status;
+        });
+        expect(health).toBe(200);
+      });
+
+      // Boot 1: 0-byte db file must create tables cleanly.
+      await Effect.runPromise(
+        Effect.provide(bootAndCheck, makeRelayTestLayer(userDataDir))
       );
 
-      expect(yield* relay.registerOwner("bad id!")).toBe(false);
-    });
-
-    await Effect.runPromise(Effect.provide(program, layer));
+      // Boot 2: populated db file must restart without "table already exists" failure.
+      await Effect.runPromise(
+        Effect.provide(bootAndCheck, makeRelayTestLayer(userDataDir))
+      );
+    } finally {
+      await rm(userDataDir, { force: true, recursive: true });
+    }
   },
   TEST_TIMEOUT_MS
 );

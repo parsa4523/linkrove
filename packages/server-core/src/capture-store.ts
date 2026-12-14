@@ -1,17 +1,19 @@
 /* oxlint-disable max-classes-per-file, unicorn/throw-new-error -- TaggedError idiom is extends-based */
 // Content-addressed capture store. The capture:// ref format and the blob
 // path layout are pinned here; bytes are written before rows.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Predicate, Schema } from "effect";
 
 import { Config } from "./config.ts";
 import { SqlClient } from "./sql.ts";
@@ -102,26 +104,58 @@ export const mimeForRef = (ref: CaptureRef): string => MIME_FOR_EXT[ref.ext];
 export const blobPathFor = (ref: CaptureRef, capturesDir: string): string =>
   path.join(capturesDir, "b", ref.hash.slice(0, 2), `${ref.hash}.${ref.ext}`);
 
-export const blobResponse = (ref: string, capturesDir: string): Response => {
-  const parsed = parseCaptureRef(ref);
-  if (parsed === null) {
-    return new Response("not found", { status: 404 });
-  }
-  const blobPath = blobPathFor(parsed, capturesDir);
-  if (!existsSync(blobPath)) {
-    return new Response("not found", { status: 404 });
-  }
-  const bytes = readFileSync(blobPath);
+const SVG_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+
+const buildBlobHeaders = (parsed: CaptureRef): Record<string, string> => {
   const headers: Record<string, string> = {
     "cache-control": "public, max-age=31536000, immutable",
     "content-type": mimeForRef(parsed),
     "x-content-type-options": "nosniff",
   };
   if (parsed.ext === "svg") {
-    headers["content-security-policy"] =
-      "default-src 'none'; style-src 'unsafe-inline'";
+    headers["content-security-policy"] = SVG_CSP;
   }
-  return new Response(bytes, { headers });
+  return headers;
+};
+
+const isEnoentError = (error: unknown): boolean =>
+  Predicate.isObject(error) && error.code === "ENOENT";
+
+export const blobResponse = (ref: string, capturesDir: string): Response => {
+  const parsed = parseCaptureRef(ref);
+  if (parsed === null) {
+    return new Response("not found", { status: 404 });
+  }
+  const blobPath = blobPathFor(parsed, capturesDir);
+  try {
+    const bytes = readFileSync(blobPath);
+    return new Response(bytes, { headers: buildBlobHeaders(parsed) });
+  } catch (error) {
+    if (isEnoentError(error)) {
+      return new Response("not found", { status: 404 });
+    }
+    throw error;
+  }
+};
+
+export const blobResponseAsync = async (
+  ref: string,
+  capturesDir: string
+): Promise<Response> => {
+  const parsed = parseCaptureRef(ref);
+  if (parsed === null) {
+    return new Response("not found", { status: 404 });
+  }
+  const blobPath = blobPathFor(parsed, capturesDir);
+  try {
+    const bytes = await readFile(blobPath);
+    return new Response(bytes, { headers: buildBlobHeaders(parsed) });
+  } catch (error) {
+    if (isEnoentError(error)) {
+      return new Response("not found", { status: 404 });
+    }
+    throw error;
+  }
 };
 
 export class CaptureStoreError extends Schema.TaggedError<CaptureStoreError>()(
@@ -232,11 +266,10 @@ const attempt = <A>(
   message: string,
   thunk: () => A
 ): Effect.Effect<A, CaptureStoreError> =>
-  Effect.sync(thunk).pipe(
-    Effect.catchDefect(
-      (defect) => new CaptureStoreError({ cause: defect, message })
-    )
-  );
+  Effect.try({
+    catch: (cause) => new CaptureStoreError({ cause, message }),
+    try: thunk,
+  });
 
 const narrowCoverSource = (raw: string): CoverSource =>
   raw === "screenshot" || raw === "spotify" || raw === "youtube"
@@ -259,13 +292,14 @@ export const makeCaptureStore = (args: {
   };
 
   return {
-    fail: (a) =>
-      fromSql(
+    fail: Effect.fn("CaptureStore.fail")(function* fail(a: FailCaptureArgs) {
+      yield* fromSql(
         "write capture failure row",
         sql.imageCaptureSetFailed(a.remoteUrl, a.kind, a.reason, a.nowMs)
-      ),
-    get: (remoteUrl) =>
-      fromSql(
+      );
+    }),
+    get: Effect.fn("CaptureStore.get")(function* get(remoteUrl: string) {
+      return yield* fromSql(
         "read capture row",
         Effect.gen(function* readCapture() {
           const row = yield* sql.imageCaptureGet(remoteUrl);
@@ -275,7 +309,7 @@ export const makeCaptureStore = (args: {
           if (row.contentHash !== null && row.mime !== null) {
             const ref = refOnDisk(row.contentHash, row.mime);
             if (ref !== null) {
-              return { _tag: "captured", ref };
+              return { _tag: "captured", ref } as const;
             }
           }
           if (row.failedAt !== null && row.failedReason !== null) {
@@ -283,13 +317,16 @@ export const makeCaptureStore = (args: {
               _tag: "failed",
               failedAt: row.failedAt,
               reason: row.failedReason,
-            };
+            } as const;
           }
           return null;
         })
-      ),
-    getPageCover: (pageUrl) =>
-      fromSql(
+      );
+    }),
+    getPageCover: Effect.fn("CaptureStore.getPageCover")(function* getPageCover(
+      pageUrl: string
+    ) {
+      return yield* fromSql(
         "read page cover row",
         Effect.gen(function* readPageCover() {
           const row = yield* sql.pageCoverGet(pageUrl);
@@ -310,33 +347,39 @@ export const makeCaptureStore = (args: {
             source: narrowCoverSource(row.source),
           };
         })
-      ),
-    getSiteFavicon: (host) =>
-      fromSql(
-        "read site favicon row",
-        Effect.gen(function* readSiteFavicon() {
-          const row = yield* sql.siteFaviconGet(host);
-          if (row === null) {
-            return null;
-          }
-          const blob = yield* sql.imageBlobGet(row.contentHash);
-          if (blob === null) {
-            return null;
-          }
-          const ref = refOnDisk(blob.contentHash, blob.mime);
-          if (ref === null) {
-            return null;
-          }
-          return {
-            host: row.host,
-            ref,
-            remoteUrl: row.remoteUrl,
-            tier: row.tier,
-          };
-        })
-      ),
-    putPageCover: (a) =>
-      fromSql(
+      );
+    }),
+    getSiteFavicon: Effect.fn("CaptureStore.getSiteFavicon")(
+      function* getSiteFavicon(host: string) {
+        return yield* fromSql(
+          "read site favicon row",
+          Effect.gen(function* readSiteFavicon() {
+            const row = yield* sql.siteFaviconGet(host);
+            if (row === null) {
+              return null;
+            }
+            const blob = yield* sql.imageBlobGet(row.contentHash);
+            if (blob === null) {
+              return null;
+            }
+            const ref = refOnDisk(blob.contentHash, blob.mime);
+            if (ref === null) {
+              return null;
+            }
+            return {
+              host: row.host,
+              ref,
+              remoteUrl: row.remoteUrl,
+              tier: row.tier,
+            };
+          })
+        );
+      }
+    ),
+    putPageCover: Effect.fn("CaptureStore.putPageCover")(function* putPageCover(
+      a: PutPageCoverArgs
+    ) {
+      yield* fromSql(
         "write page cover row",
         sql.pageCoverSet(
           a.pageUrl,
@@ -345,54 +388,69 @@ export const makeCaptureStore = (args: {
           a.source,
           a.nowMs
         )
-      ),
-    putSiteFavicon: (a) =>
-      fromSql(
-        "write site favicon row",
-        sql.siteFaviconSet(a.host, a.remoteUrl, a.contentHash, a.nowMs, a.tier)
-      ),
-    save: (a) =>
-      Effect.gen(function* saveCapture() {
-        const contentHash = createHash("sha256").update(a.bytes).digest("hex");
-        const ref = captureRefFor(contentHash, a.mime);
-        if (ref === null) {
-          return yield* new CaptureStoreError({
-            cause: "unknown mime or malformed hash",
-            message: `unhashable capture payload for ${a.remoteUrl}`,
-          });
-        }
-        const parsed = parseCaptureRef(ref);
-        if (parsed === null) {
-          return yield* new CaptureStoreError({
-            cause: "minted ref failed validation",
-            message: "capture ref mint/parse mismatch",
-          });
-        }
-        const blobPath = blobPathFor(parsed, capturesDir);
-        yield* attempt("write blob bytes", () => {
-          mkdirSync(path.join(capturesDir, "b", contentHash.slice(0, 2)), {
-            recursive: true,
-          });
-          const tmpPath = `${blobPath}.tmp-${crypto.randomUUID()}`;
-          writeFileSync(tmpPath, a.bytes);
-          renameSync(tmpPath, blobPath);
-        });
+      );
+    }),
+    putSiteFavicon: Effect.fn("CaptureStore.putSiteFavicon")(
+      function* putSiteFavicon(a: PutSiteFaviconArgs) {
         yield* fromSql(
-          "write blob row",
-          sql.imageBlobSet(contentHash, a.mime, a.bytes.byteLength, a.nowMs)
-        );
-        yield* fromSql(
-          "write capture row",
-          sql.imageCaptureSetCaptured(
+          "write site favicon row",
+          sql.siteFaviconSet(
+            a.host,
             a.remoteUrl,
-            a.kind,
-            contentHash,
-            a.mime,
-            a.nowMs
+            a.contentHash,
+            a.nowMs,
+            a.tier
           )
         );
-        return ref;
-      }),
+      }
+    ),
+    save: Effect.fn("CaptureStore.save")(function* save(a: SaveCaptureArgs) {
+      const contentHash = createHash("sha256").update(a.bytes).digest("hex");
+      const ext = extForMime(a.mime);
+      if (ext === null) {
+        return yield* new CaptureStoreError({
+          cause: "unknown mime",
+          message: `unhashable capture payload for ${a.remoteUrl}`,
+        });
+      }
+      const parsed: CaptureRef = { ext, hash: contentHash };
+      const ref = `capture://b/${contentHash}.${ext}`;
+      const blobPath = blobPathFor(parsed, capturesDir);
+      yield* attempt("write blob bytes", () => {
+        if (existsSync(blobPath)) {
+          return;
+        }
+        mkdirSync(path.join(capturesDir, "b", contentHash.slice(0, 2)), {
+          recursive: true,
+        });
+        const tmpPath = `${blobPath}.tmp-${randomUUID()}`;
+        try {
+          writeFileSync(tmpPath, a.bytes);
+          renameSync(tmpPath, blobPath);
+        } catch (error) {
+          try {
+            if (existsSync(tmpPath)) {
+              unlinkSync(tmpPath);
+            }
+          } catch {
+            // Ignore temp cleanup errors.
+          }
+          throw error;
+        }
+      });
+      yield* fromSql(
+        "write captured image rows",
+        sql.saveCapturedBlob({
+          byteSize: a.bytes.byteLength,
+          contentHash,
+          kind: a.kind,
+          mime: a.mime,
+          nowMs: a.nowMs,
+          remoteUrl: a.remoteUrl,
+        })
+      );
+      return ref;
+    }),
   };
 };
 

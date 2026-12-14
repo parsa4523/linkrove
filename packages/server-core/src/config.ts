@@ -11,6 +11,7 @@ import { Context, Effect, Layer } from "effect";
 const MIN_PORT = 1;
 const MAX_PORT = 65_535;
 const DECIMAL_RADIX = 10;
+const PORT_DIGITS_REGEX = /^(?<digits>\d+)$/u;
 
 export interface ConfigPaths {
   readonly cacheDbPath: string;
@@ -41,7 +42,11 @@ export const envPort = (raw: string | undefined, fallback: number): number => {
   if (raw === undefined) {
     return fallback;
   }
-  const parsed = Number.parseInt(raw, DECIMAL_RADIX);
+  const trimmed = raw.trim();
+  if (!PORT_DIGITS_REGEX.test(trimmed)) {
+    return fallback;
+  }
+  const parsed = Number.parseInt(trimmed, DECIMAL_RADIX);
   const inRange =
     Number.isInteger(parsed) && parsed >= MIN_PORT && parsed <= MAX_PORT;
   return inRange ? parsed : fallback;

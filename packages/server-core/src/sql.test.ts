@@ -148,6 +148,29 @@ describe("makeSqliteCore", () => {
         title: "Post",
       });
     });
+
+    it("ignores invalid rich_json payloads that fail RichPageMetadataSchema", () => {
+      const db = new Database(":memory:");
+      const core = makeSqliteCore(db);
+      db.prepare(
+        "INSERT INTO page_metadata (description, fetched_at, image, logo, rich_json, title, url) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      ).run(
+        null,
+        NOW,
+        null,
+        null,
+        JSON.stringify({ invalid: true }),
+        "BadRich",
+        "https://bad.example.com"
+      );
+      expect(core.pageMetadataGet("https://bad.example.com", NOW)).toEqual({
+        description: null,
+        fetchedAt: NOW,
+        image: null,
+        logo: null,
+        title: "BadRich",
+      });
+    });
   });
 
   describe("capture tables", () => {

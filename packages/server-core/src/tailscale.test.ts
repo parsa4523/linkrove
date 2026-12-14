@@ -19,9 +19,30 @@ describe("tailscale detection and address classification", () => {
     expect(isTailscaleAddress("127.0.0.1")).toBe(false);
 
     expect(isLoopbackAddress("127.0.0.1")).toBe(true);
+    expect(isLoopbackAddress("127.255.255.254")).toBe(true);
     expect(isLoopbackAddress("::1")).toBe(true);
+    expect(isLoopbackAddress("localhost")).toBe(true);
     expect(isLoopbackAddress("::ffff:127.0.0.1")).toBe(true);
     expect(isLoopbackAddress("192.168.1.42")).toBe(false);
+    expect(isLoopbackAddress("127.evil.com")).toBe(false);
+    expect(isLoopbackAddress("::ffff:127.evil.com")).toBe(false);
+    expect(isLoopbackAddress("127.0.0.999")).toBe(false);
+
+    expect(isTailscaleAddress("100.64.0.999")).toBe(false);
+    expect(isTailscaleAddress("100.64.evil.com")).toBe(false);
+    expect(isTailscaleAddress("100.64.0x1.1")).toBe(false);
+    expect(isTailscaleAddress("fd7a:115c:a1e0:not-ipv6")).toBe(false);
+    expect(isTailscaleAddress("fd7a:115c:a1e0:1::2")).toBe(true);
+  });
+
+  it("handles malformed tailscale status JSON safely", () => {
+    expect(parseTailscaleStatusJson("{not json")).toEqual({
+      dnsName: null,
+      installed: false,
+      peers: [],
+      running: false,
+      tailscaleIp: null,
+    });
   });
 
   it("parses tailscale status --json output", () => {

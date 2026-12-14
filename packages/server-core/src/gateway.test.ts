@@ -1,15 +1,23 @@
 // Gateway core tests: localhost auto-pairing, per-profile client registry,
 // early-batch buffering before renderer ready, and ack routing — with fake sockets.
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { PROTOCOL_VERSION, parseFrame } from "@bookmark/extension-protocol";
 import type { ClientHello, WireMessage } from "@bookmark/extension-protocol";
+import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+import { WebSocket } from "ws";
 
+import { makeConfigLayer } from "./config.ts";
 import {
+  ExtensionGateway,
+  frameText,
+  isAllowedExtensionOrigin,
   isKnownClient,
+  makeExtensionGatewayLive,
   makeGatewayCore,
   pairingKey,
   readPairedClients,
@@ -23,6 +31,7 @@ import type {
   GatewayStatus,
   PairedClientsFile,
 } from "./extension-gateway.ts";
+import { LoggerLive } from "./logger.ts";
 
 interface FakeSocket extends GatewaySocketLike {
   closed: boolean;
@@ -35,6 +44,16 @@ const makeFakeSocket = (): FakeSocket => {
   const frames: WireMessage[] = [];
   const messageListeners: ((data: unknown) => void)[] = [];
   const closeListeners: ((data: unknown) => void)[] = [];
+  const errorListeners: ((data: unknown) => void)[] = [];
+  const poolFor = (event: GatewaySocketEvent) => {
+    if (event === "message") {
+      return messageListeners;
+    }
+    if (event === "error") {
+      return errorListeners;
+    }
+    return closeListeners;
+  };
   const socket: FakeSocket = {
     close: () => {
       socket.closed = true;
@@ -53,18 +72,14 @@ const makeFakeSocket = (): FakeSocket => {
     },
     frames,
     off: (event: GatewaySocketEvent, listener: (data: unknown) => void) => {
-      const pool = event === "message" ? messageListeners : closeListeners;
+      const pool = poolFor(event);
       const index = pool.indexOf(listener);
       if (index !== -1) {
         pool.splice(index, 1);
       }
     },
     on: (event: GatewaySocketEvent, listener: (data: unknown) => void) => {
-      if (event === "message") {
-        messageListeners.push(listener);
-        return;
-      }
-      closeListeners.push(listener);
+      poolFor(event).push(listener);
     },
     send: (data: string) => {
       const frame = parseFrame(data);
@@ -235,5 +250,164 @@ describe("makeGatewayCore", () => {
     core.acceptSocket(bad);
     bad.emitMessage(JSON.stringify(helloFrame({ protocolVersion: 99 })));
     expect(bad.closed).toBe(true);
+  });
+
+  it("re-enables sensorBatch buffering after markRendererUnready", () => {
+    const { core } = makeCore();
+    const received: string[] = [];
+    core.setBridge({
+      onSensorBatch: (batch) => {
+        received.push(batch.batchId);
+      },
+    });
+    const { clientId, socket } = connectClient(core, "chrome", "prof-1");
+    core.markRendererReady();
+
+    socket.emitMessage(
+      JSON.stringify({
+        _tag: "sensorBatch",
+        batchId: "live-1",
+        browser: "chrome",
+        browserClientId: clientId,
+        ops: [],
+        v: 1,
+      })
+    );
+    expect(received).toEqual(["live-1"]);
+
+    core.markRendererUnready();
+    socket.emitMessage(
+      JSON.stringify({
+        _tag: "sensorBatch",
+        batchId: "parked-2",
+        browser: "chrome",
+        browserClientId: clientId,
+        ops: [],
+        v: 1,
+      })
+    );
+    expect(received).toEqual(["live-1"]);
+
+    core.markRendererReady();
+    expect(received).toEqual(["live-1", "parked-2"]);
+  });
+
+  it("cleans up previous browserClientId when a socket re-sends clientHello with a new identity", () => {
+    const { core } = makeCore();
+    const { clientId: firstId, socket } = connectClient(
+      core,
+      "chrome",
+      "prof-1"
+    );
+    expect(core.connectedCount()).toBe(1);
+
+    socket.emitMessage(
+      JSON.stringify(helloFrame({ browser: "chrome", profileAlias: "prof-2" }))
+    );
+    const hellos = socket.frames.filter(
+      (frame) => frame._tag === "serverHello"
+    );
+    expect(hellos).toHaveLength(2);
+    const secondId =
+      hellos[1]?._tag === "serverHello" ? hellos[1].browserClientId : "";
+    expect(secondId).not.toBe(firstId);
+    expect(core.connectedCount()).toBe(1);
+    expect(core.connections().map((c) => c.browserClientId)).toEqual([
+      secondId,
+    ]);
+  });
+
+  it("decodes Buffer, Buffer[], and ArrayBuffer frames via frameText", () => {
+    const sample = '{"_tag":"ping","t":1,"v":1}';
+    const buf = Buffer.from(sample, "utf-8");
+    expect(frameText(buf)).toBe(sample);
+    expect(frameText([buf.subarray(0, 10), buf.subarray(10)])).toBe(sample);
+    const ab = buf.buffer.slice(
+      buf.byteOffset,
+      buf.byteOffset + buf.byteLength
+    );
+    expect(frameText(ab)).toBe(sample);
+  });
+});
+
+const tryOpenWithOrigin = async (
+  port: number,
+  origin?: string
+): Promise<boolean> => {
+  const controller = new AbortController();
+  const ws = new WebSocket(
+    `ws://127.0.0.1:${String(port)}/`,
+    origin === undefined ? {} : { origin }
+  );
+  const timer = setTimeout(() => controller.abort(), 3000);
+  ws.once("close", () => controller.abort());
+  ws.once("error", () => controller.abort());
+  ws.once("unexpected-response", () => {
+    ws.terminate();
+    controller.abort();
+  });
+  try {
+    await once(ws, "open", { signal: controller.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    ws.close();
+  }
+};
+
+describe("CSWSH origin protection", () => {
+  it("classifies allowed vs web origins", () => {
+    expect(isAllowedExtensionOrigin()).toBe(true);
+    expect(isAllowedExtensionOrigin("chrome-extension://abcdef")).toBe(true);
+    expect(isAllowedExtensionOrigin("moz-extension://1234-5678")).toBe(true);
+    expect(isAllowedExtensionOrigin("safari-web-extension://9999")).toBe(true);
+    expect(isAllowedExtensionOrigin("https://evil.example")).toBe(false);
+    expect(isAllowedExtensionOrigin("http://localhost:3000")).toBe(false);
+    expect(isAllowedExtensionOrigin("file:///etc/passwd")).toBe(false);
+    expect(isAllowedExtensionOrigin("null")).toBe(false);
+  });
+
+  it("rejects web-origin WebSocket upgrades and allows extension / non-browser clients", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "gateway-cswsh-"));
+    try {
+      const configLayer = makeConfigLayer({ userDataDir: dir });
+      const layer = makeExtensionGatewayLive({ port: 0 }).pipe(
+        Layer.provide(
+          Layer.merge(configLayer, LoggerLive.pipe(Layer.provide(configLayer)))
+        )
+      );
+
+      await Effect.runPromise(
+        Effect.provide(
+          Effect.gen(function* verifyOrigins() {
+            const gateway = yield* ExtensionGateway;
+            expect(
+              yield* Effect.promise(() =>
+                tryOpenWithOrigin(gateway.port, "https://evil.example")
+              )
+            ).toBe(false);
+            expect(
+              yield* Effect.promise(() =>
+                tryOpenWithOrigin(gateway.port, "http://127.0.0.1:8080")
+              )
+            ).toBe(false);
+            expect(
+              yield* Effect.promise(() =>
+                tryOpenWithOrigin(gateway.port, "chrome-extension://testext")
+              )
+            ).toBe(true);
+            expect(
+              yield* Effect.promise(() => tryOpenWithOrigin(gateway.port))
+            ).toBe(true);
+          }),
+          layer
+        )
+      );
+    } finally {
+      rmSync(dir, { force: true, recursive: true });
+    }
   });
 });
