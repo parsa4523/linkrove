@@ -11,7 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 
-import { useQuery } from "../../evolu/store";
+import { useQueries } from "../../evolu/store";
 import { detectSite } from "../../lib/site-detect";
 import { AspectRatioPicker } from "../../ui/aspect-ratio";
 import { CardSizePicker } from "../../ui/card-size-picker";
@@ -159,6 +159,7 @@ const SheetPreviewBlock = ({
           />
         )
       }
+      isSecure={effectiveUrl !== null && effectiveUrl.startsWith("https://")}
       loading={loading}
       media={media}
       siteName={site.brand ?? (site.domain || null)}
@@ -395,20 +396,37 @@ export const SheetBody = ({
       <ConfirmDialog
         cancelLabel="Keep editing"
         confirmLabel="Discard"
-        description="You have unsaved details in this bookmark. Discard them?"
+        description={
+          s.isEdit
+            ? "Your unsaved changes contain an invalid title or URL and cannot be saved. Discard them?"
+            : "You have unsaved details in this bookmark. Discard them?"
+        }
         onConfirm={() => {
           onClose();
         }}
         onOpenChange={s.setDiscardConfirmOpen}
         open={s.discardConfirmOpen}
-        title="Discard unsaved bookmark?"
+        title={
+          s.isEdit ? "Discard unsaved changes?" : "Discard unsaved bookmark?"
+        }
         variant="danger"
       />
     </>
   );
 };
 
-export const BookmarkSheet = ({
+const SHEET_QUERIES = [
+  bookmarkQueries.allIncludingTrashed(),
+  collectionQueries.tree(),
+  tagQueries.allNames(),
+  tagQueries.allBookmarkTags(),
+] as const;
+
+type BookmarkSheetInnerProps = Omit<BookmarkSheetProps, "request"> & {
+  readonly request: SheetRequest;
+};
+
+const BookmarkSheetInner = ({
   currentCollectionId,
   onAdded,
   onClose,
@@ -420,15 +438,13 @@ export const BookmarkSheet = ({
   onToggleFavorite,
   onTrash,
   request,
-}: BookmarkSheetProps) => {
-  const allBookmarkRowsRaw = useQuery(bookmarkQueries.allIncludingTrashed());
+}: BookmarkSheetInnerProps) => {
+  const [allBookmarkRowsRaw, collectionRows, allNames, allBookmarkTags] =
+    useQueries([...SHEET_QUERIES]);
   const allBookmarkRows = useMemo(
     () => allBookmarkRowsRaw.filter((item) => item.isDeleted !== 1),
     [allBookmarkRowsRaw]
   );
-  const collectionRows = useQuery(collectionQueries.tree());
-  const allNames = useQuery(tagQueries.allNames());
-  const allBookmarkTags = useQuery(tagQueries.allBookmarkTags());
   const treeRows = useMemo(
     () =>
       collectionRows.map((row2) => ({
@@ -440,7 +456,7 @@ export const BookmarkSheet = ({
   );
   const collections = useMemo(() => buildCollectionTree(treeRows), [treeRows]);
 
-  const editNodeId = request?.mode === "edit" ? request.nodeId : null;
+  const editNodeId = request.mode === "edit" ? request.nodeId : null;
   const row = useMemo(
     () =>
       editNodeId === null
@@ -477,34 +493,42 @@ export const BookmarkSheet = ({
     return result;
   }, [allBookmarkTags, allNames, editNodeId]);
 
-  const mounted =
-    request !== null &&
-    (request.mode === "add" || (request.nodeId !== "" && row !== undefined));
+  if (request.mode === "edit" && (request.nodeId === "" || row === undefined)) {
+    return null;
+  }
 
   return (
-    <AnimatePresence>
-      {mounted ? (
-        <SheetBody
-          allBookmarkRows={allBookmarkRows}
-          allNames={allNames}
-          collections={collections}
-          currentCollectionId={currentCollectionId}
-          key={request.mode === "edit" ? request.nodeId : "add"}
-          node={request.mode === "edit" ? sheetNodeOf(row) : null}
-          nodeTagRows={nodeTagRows}
-          onAdded={onAdded}
-          onClose={onClose}
-          onCommitEdit={onCommitEdit}
-          onCreateCollection={onCreateCollection}
-          onMove={onMove}
-          onOpenExisting={onOpenExisting}
-          onRestore={onRestore}
-          onToggleFavorite={onToggleFavorite}
-          onTrash={onTrash}
-          request={request}
-          treeRows={treeRows}
-        />
-      ) : null}
-    </AnimatePresence>
+    <SheetBody
+      allBookmarkRows={allBookmarkRows}
+      allNames={allNames}
+      collections={collections}
+      currentCollectionId={currentCollectionId}
+      key={request.mode === "edit" ? request.nodeId : "add"}
+      node={request.mode === "edit" ? sheetNodeOf(row) : null}
+      nodeTagRows={nodeTagRows}
+      onAdded={onAdded}
+      onClose={onClose}
+      onCommitEdit={onCommitEdit}
+      onCreateCollection={onCreateCollection}
+      onMove={onMove}
+      onOpenExisting={onOpenExisting}
+      onRestore={onRestore}
+      onToggleFavorite={onToggleFavorite}
+      onTrash={onTrash}
+      request={request}
+      treeRows={treeRows}
+    />
   );
 };
+
+export const BookmarkSheet = ({ request, ...rest }: BookmarkSheetProps) => (
+  <AnimatePresence>
+    {request === null ? null : (
+      <BookmarkSheetInner
+        {...rest}
+        key={request.mode === "edit" ? request.nodeId : "add"}
+        request={request}
+      />
+    )}
+  </AnimatePresence>
+);

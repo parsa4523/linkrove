@@ -1,8 +1,8 @@
 // Global keyboard shortcuts for the bookmarks view: ⌘K palette, ⌘N add,
-// ⇧⌘N new root collection, ⌘G view toggle, ⌘A select-all, ⌫ archive
+// ⇧⌘N new root collection, ⌘G view toggle, ⌘A select-all, ⌫ / ⌘⌫ archive
 // selection, ⌘, settings. Sheet/palette own their Escape handling; this hook
 // clears the selection first and backs out of settings last.
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export interface GlobalKeysArgs {
   readonly archiveSelection: () => void;
@@ -10,6 +10,7 @@ export interface GlobalKeysArgs {
   readonly createCollectionThenRename: () => void;
   readonly mainView: "bookmarks" | "settings";
   readonly onAddBookmark: () => void;
+  readonly onCloseSettings: () => void;
   readonly onFocusFilter: () => void;
   readonly onOpenSettings: () => void;
   readonly onTogglePalette: () => void;
@@ -35,17 +36,28 @@ type Gate = (
 interface KeyRule {
   readonly gate?: Gate;
   readonly key: string;
-  readonly needsCommand: boolean;
+  readonly needsCommand: boolean | "either";
   readonly run: (state: GlobalKeysArgs) => void;
   /** ⇧ variant of a command rule (⇧⌘N). */
   readonly shiftRun?: (state: GlobalKeysArgs) => void;
 }
 
+const LAYER_SELECTOR =
+  '[data-slot="sheet-shell"], [data-slot="command-palette"], [role="alertdialog"], [role="dialog"]';
+
+const BLOCKING_MODAL_SELECTOR =
+  '[data-slot="sheet-shell"], [role="alertdialog"]';
+
 const layerClosed = (): boolean =>
-  document.querySelector('.bshell, .palette, [role="alertdialog"]') === null;
+  document.querySelector(LAYER_SELECTOR) === null;
 
 const blockingModalClosed = (): boolean =>
-  document.querySelector('.bshell, [role="alertdialog"]') === null;
+  document.querySelector(BLOCKING_MODAL_SELECTOR) === null;
+
+const commandMatches = (
+  needsCommand: boolean | "either",
+  commandHeld: boolean
+): boolean => needsCommand === "either" || needsCommand === commandHeld;
 
 const rules: readonly KeyRule[] = [
   {
@@ -88,7 +100,7 @@ const rules: readonly KeyRule[] = [
       state.selectedCount > 0 &&
       layerClosed(),
     key: "backspace",
-    needsCommand: false,
+    needsCommand: "either",
     run: (s) => s.archiveSelection(),
   },
   {
@@ -119,36 +131,50 @@ const rules: readonly KeyRule[] = [
       !inField && state.mainView === "settings" && layerClosed(),
     key: "escape",
     needsCommand: false,
-    run: (s) => s.clearSelection(),
+    run: (s) => s.onCloseSettings(),
   },
 ];
 
 export const useGlobalKeys = (args: GlobalKeysArgs): void => {
-  // Registered without deps so every render's closures are current.
+  const argsRef = useRef(args);
+  useEffect(() => {
+    argsRef.current = args;
+  }, [args]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.defaultPrevented || event.altKey) {
+        return;
+      }
       const key = event.key.toLowerCase();
       const commandHeld = event.metaKey || event.ctrlKey;
       const inField = inEditableField(event.target);
+      const { current } = argsRef;
       for (const rule of rules) {
         if (
-          rule.key === key &&
-          rule.needsCommand === commandHeld &&
-          (rule.gate === undefined || rule.gate(event, inField, args))
+          rule.key !== key ||
+          !commandMatches(rule.needsCommand, commandHeld)
         ) {
-          event.preventDefault();
-          if (event.shiftKey && rule.shiftRun !== undefined) {
-            rule.shiftRun(args);
-            return;
-          }
-          rule.run(args);
+          continue;
+        }
+        if (event.shiftKey && rule.shiftRun === undefined) {
+          continue;
+        }
+        if (rule.gate !== undefined && !rule.gate(event, inField, current)) {
+          continue;
+        }
+        event.preventDefault();
+        if (event.shiftKey && rule.shiftRun !== undefined) {
+          rule.shiftRun(current);
           return;
         }
+        rule.run(current);
+        return;
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
     };
-  });
+  }, []);
 };

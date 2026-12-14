@@ -1,12 +1,12 @@
 // Shared card UI primitives: captured image/avatar loaders, monogram
 // placeholders, floating context pills, brand rows, meta lines, and tag chips.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { hueOf } from "../../../lib/site-detect";
 import type { ContextPill } from "./card-spec";
 import { Favicon } from "./favicon";
-import { useCapturedImage } from "./use-cover";
+import { useCapturedImage, useCapturedImageState } from "./use-cover";
 
 const MAX_IMAGE_ATTEMPTS = 2;
 const IMAGE_RETRY_DELAY_MS = 1500;
@@ -55,11 +55,21 @@ export const ThumbImage = ({
   const [attempt, setAttempt] = useState(0);
   const [hardFailed, setHardFailed] = useState(false);
   const [loaded, setLoaded] = useState(isLocalCapture);
+  const retryTimerRef = useRef<number | null>(null);
+
+  const clearRetryTimer = (): void => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
+    clearRetryTimer();
     setAttempt(0);
     setHardFailed(false);
     setLoaded(isLocalCapture);
+    return clearRetryTimer;
   }, [isLocalCapture, src]);
 
   if (hardFailed) {
@@ -75,12 +85,14 @@ export const ThumbImage = ({
       }`}
       decoding="async"
       key={`${src}#${String(attempt)}`}
-      loading={isLocalCapture ? "eager" : "lazy"}
+      loading="lazy"
       onError={() => {
         if (attempt < MAX_IMAGE_ATTEMPTS) {
-          window.setTimeout(
+          clearRetryTimer();
+          retryTimerRef.current = window.setTimeout(
             () => {
-              setAttempt(attempt + 1);
+              retryTimerRef.current = null;
+              setAttempt((previous) => previous + 1);
             },
             IMAGE_RETRY_DELAY_MS * (attempt + 1)
           );
@@ -249,10 +261,16 @@ export const CapturedRemoteThumb = ({
   readonly remoteUrl: string;
   readonly title: string;
 }) => {
-  const captured = useCapturedImage(remoteUrl);
-  return (
-    <ThumbImage domain={domain} src={captured ?? remoteUrl} title={title} />
-  );
+  const { loading, value: captured } = useCapturedImageState(remoteUrl);
+  if (captured !== null) {
+    return <ThumbImage domain={domain} src={captured} title={title} />;
+  }
+  if (loading) {
+    return (
+      <div aria-hidden className="bg-surface-muted size-full animate-pulse" />
+    );
+  }
+  return <CoverPlaceholder domain={domain} title={title} />;
 };
 
 export const AuthorAvatar = ({
@@ -272,6 +290,8 @@ export const AuthorAvatar = ({
       <img
         alt=""
         className="size-7 shrink-0 rounded-full object-cover"
+        decoding="async"
+        loading="lazy"
         src={captured}
       />
     );

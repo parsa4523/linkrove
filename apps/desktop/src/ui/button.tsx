@@ -1,7 +1,8 @@
 // The app's only button — mirrors the Doop `Button` component (cqqh07bgtq):
 // variant accent|ink|ghost|soft|danger × shape rounded|pill × size sm|md|lg|xl.
 import { motion } from "motion/react";
-import type { MouseEventHandler, ReactNode, Ref } from "react";
+import type { HTMLMotionProps } from "motion/react";
+import type { ReactNode, Ref } from "react";
 import { tv } from "tailwind-variants";
 import type { VariantProps } from "tailwind-variants";
 
@@ -35,7 +36,8 @@ export const buttonVariants = tv({
     variant: {
       accent:
         "bg-accent text-on-accent hover:brightness-108 active:brightness-95",
-      danger: "bg-danger text-white hover:brightness-108 active:brightness-95",
+      danger:
+        "bg-danger text-on-danger hover:brightness-108 active:brightness-95",
       ghost:
         "bg-accent-soft text-accent-deep shadow-none hover:brightness-95 active:brightness-90",
       ink: "bg-ink text-on-ink hover:brightness-108 active:brightness-95",
@@ -50,37 +52,37 @@ export type ButtonVariant = NonNullable<ButtonVariants["variant"]>;
 export type ButtonShape = NonNullable<ButtonVariants["shape"]>;
 export type ButtonSize = NonNullable<ButtonVariants["size"]>;
 
-interface ButtonProps extends ButtonVariants {
-  readonly autoFocus?: boolean;
+type NativeButtonProps = Omit<
+  React.ComponentPropsWithoutRef<"button">,
+  "children" | "className" | "type"
+>;
+
+interface ButtonProps extends NativeButtonProps, ButtonVariants {
   readonly children: ReactNode;
   readonly className?: string;
-  readonly disabled?: boolean;
   readonly icon?: ReactNode;
-  readonly onClick?: MouseEventHandler<HTMLButtonElement>;
   readonly ref?: Ref<HTMLButtonElement>;
   readonly trailing?: ReactNode;
   readonly type?: "button" | "submit";
 }
 
 export const Button = ({
-  autoFocus,
   children,
   className,
   disabled = false,
   icon,
-  onClick,
   ref,
   shape,
   size,
   trailing,
   type = "button",
   variant,
+  ...rest
 }: ButtonProps) => (
   <motion.button
-    autoFocus={autoFocus}
+    {...(rest as HTMLMotionProps<"button">)}
     className={buttonVariants({ className, shape, size, variant })}
     disabled={disabled}
-    onClick={onClick}
     ref={ref}
     transition={PRESS_SPRING}
     type={type}

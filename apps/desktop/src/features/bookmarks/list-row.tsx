@@ -1,7 +1,9 @@
 // ListRow: dense table-like line (favicon | title | url | tag chips | meta |
-// hover star/edit/archive; archived shows restore + permanent delete). The row
-// body toggles selection when a selection exists; the url cell opens the bookmark.
+// hover star/edit/archive; archived shows restore + permanent delete). Cmd/Ctrl
+// click toggles selection anywhere on the row; plain click toggles selection
+// when selectionMode is active.
 import { Archive, Pencil, Star, Trash2 } from "lucide-react";
+import { memo } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { tv } from "tailwind-variants";
 
@@ -9,6 +11,9 @@ import { detectSite } from "../../lib/site-detect";
 import { Favicon } from "./cards/favicon";
 import { savedLabelOf, tagNamesOf, titleDisplayOf } from "./cards/save-card";
 import type { CardRow } from "./cards/save-card";
+import { isValidUrl } from "./sheet/commits";
+
+export const LIST_ROW_HEIGHT = 40;
 
 const listRowVariants = tv({
   defaultVariants: {
@@ -16,7 +21,7 @@ const listRowVariants = tv({
   },
   slots: {
     meta: "text-ink-faint hidden min-w-0 items-center gap-1.5 font-sans text-xs leading-tight lg:flex",
-    root: "rounded-row text-ink hover:bg-ink/5 group grid items-center gap-3 px-2.5 py-2",
+    root: "rounded-row text-ink hover:bg-ink/5 group grid h-10 items-center gap-3 px-2.5",
     tagChip:
       "bg-sunk text-ink-2 hover:bg-accent-soft hover:text-accent-deep inline-flex h-4.5 cursor-pointer items-center rounded-full border-0 px-1.75 font-sans text-xs leading-none font-medium whitespace-nowrap",
     tags: "hidden min-w-0 items-center gap-1.5 justify-self-end lg:flex",
@@ -78,7 +83,7 @@ const tagChipsOf = (
     );
   });
 
-export const ListRow = ({
+const ListRowInner = ({
   collectionName,
   onEdit,
   onPermanentDelete,
@@ -98,29 +103,42 @@ export const ListRow = ({
   const favorited = (row.favoritedAt ?? null) !== null;
   const names = tags ?? tagNamesOf(row.tagNames);
   const meta = [collectionName, savedLabelOf(row)].filter(Boolean).join(" · ");
+  const safeHref = row.url !== null && isValidUrl(row.url) ? row.url : null;
   const styles = listRowVariants({ selected: selected === true });
 
   const onBodyClick = (event: MouseEvent<HTMLDivElement>): void => {
-    if (onToggleSelect === undefined || !(selectionMode ?? false)) {
+    if (!live || onToggleSelect === undefined) {
       return;
     }
-    onToggleSelect(row.id, event.shiftKey || event.metaKey || event.ctrlKey);
+    if (event.metaKey || event.ctrlKey || selectionMode === true) {
+      event.preventDefault();
+      onToggleSelect(row.id, true);
+    }
   };
 
   let urlCell: ReactNode = <span className={styles.url()} />;
-  if (row.url !== null && live) {
+  if (safeHref !== null && live) {
     urlCell = (
       <a
         className={styles.url({ className: "hover:underline" })}
         draggable={false}
-        href={row.url}
+        href={safeHref}
         onClick={(event) => {
+          if (
+            onToggleSelect !== undefined &&
+            (event.metaKey || event.ctrlKey || selectionMode === true)
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            onToggleSelect(row.id, true);
+            return;
+          }
           event.stopPropagation();
         }}
         rel="noopener noreferrer"
         target="_blank"
       >
-        {row.url}
+        {safeHref}
       </a>
     );
   } else if (row.url !== null) {
@@ -151,79 +169,79 @@ export const ListRow = ({
         />
         <span className="truncate">{meta}</span>
       </div>
-      <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-        {live ? (
-          <>
+      {live ? (
+        <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+          <button
+            aria-label={
+              favorited ? "Remove from favorites" : "Add to favorites"
+            }
+            className="text-ink-faint hover:text-ink rounded-md p-1.5"
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleFavorite(row.id, !favorited);
+            }}
+            type="button"
+          >
+            <Star
+              className="size-4"
+              fill={favorited ? "currentColor" : "none"}
+              strokeWidth={1.6}
+            />
+          </button>
+          {onEdit === undefined ? null : (
             <button
-              aria-label={
-                favorited ? "Remove from favorites" : "Add to favorites"
-              }
+              aria-label="Edit bookmark"
               className="text-ink-faint hover:text-ink rounded-md p-1.5"
               onClick={(event) => {
                 event.stopPropagation();
-                onToggleFavorite(row.id, !favorited);
+                onEdit(row.id);
               }}
               type="button"
             >
-              <Star
-                className="size-4"
-                fill={favorited ? "currentColor" : "none"}
-                strokeWidth={1.6}
-              />
+              <Pencil className="size-3.5" strokeWidth={1.6} />
             </button>
-            {onEdit === undefined ? null : (
-              <button
-                aria-label="Edit bookmark"
-                className="text-ink-faint hover:text-ink rounded-md p-1.5"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onEdit(row.id);
-                }}
-                type="button"
-              >
-                <Pencil className="size-3.5" strokeWidth={1.6} />
-              </button>
-            )}
+          )}
+          <button
+            aria-label="Archive bookmark"
+            className="text-ink-faint hover:text-danger rounded-md p-1.5"
+            onClick={(event) => {
+              event.stopPropagation();
+              onTrash(row.id);
+            }}
+            type="button"
+          >
+            <Archive className="size-4" strokeWidth={1.6} />
+          </button>
+        </div>
+      ) : (
+        <div className="flex items-center gap-1.5">
+          <button
+            className="app-no-drag bg-fresh text-on-fresh rounded-full px-3 py-1 text-xs font-medium hover:brightness-108"
+            onClick={(event) => {
+              event.stopPropagation();
+              onRestore(row.id);
+            }}
+            type="button"
+          >
+            Restore
+          </button>
+          {onPermanentDelete === undefined ? null : (
             <button
-              aria-label="Archive bookmark"
+              aria-label="Delete bookmark permanently"
               className="text-ink-faint hover:text-danger rounded-md p-1.5"
               onClick={(event) => {
                 event.stopPropagation();
-                onTrash(row.id);
+                onPermanentDelete(row.id);
               }}
               type="button"
             >
-              <Archive className="size-4" strokeWidth={1.6} />
+              <Trash2 className="size-3.5" strokeWidth={1.7} />
             </button>
-          </>
-        ) : (
-          <div className="flex items-center gap-1.5">
-            <button
-              className="app-no-drag bg-fresh/90 hover:bg-fresh rounded-full px-3 py-1 text-xs font-medium text-white"
-              onClick={(event) => {
-                event.stopPropagation();
-                onRestore(row.id);
-              }}
-              type="button"
-            >
-              Restore
-            </button>
-            {onPermanentDelete === undefined ? null : (
-              <button
-                aria-label="Delete bookmark permanently"
-                className="text-ink-faint hover:text-danger rounded-md p-1.5"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onPermanentDelete(row.id);
-                }}
-                type="button"
-              >
-                <Trash2 className="size-3.5" strokeWidth={1.7} />
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };
+
+export const ListRow = memo(ListRowInner);

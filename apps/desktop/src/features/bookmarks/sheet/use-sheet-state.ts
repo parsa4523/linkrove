@@ -108,8 +108,10 @@ const useAddEnterShortcut = (
 const useCopyFeedback = () => {
   const [copied, setCopied] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   useEffect(
     () => () => {
+      mountedRef.current = false;
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
@@ -117,14 +119,25 @@ const useCopyFeedback = () => {
     []
   );
   const copy = useCallback((text: string): void => {
-    void navigator.clipboard.writeText(text);
-    setCopied(true);
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-    }
-    timerRef.current = window.setTimeout(() => {
-      setCopied(false);
-    }, 1500);
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        if (!mountedRef.current) {
+          return;
+        }
+        setCopied(true);
+        if (timerRef.current !== null) {
+          window.clearTimeout(timerRef.current);
+        }
+        timerRef.current = window.setTimeout(() => {
+          if (mountedRef.current) {
+            setCopied(false);
+          }
+        }, 1500);
+      } catch {
+        // Clipboard write rejected — do not flash false "Copied" feedback.
+      }
+    })();
   }, []);
   return { copied, copy };
 };
@@ -150,66 +163,105 @@ const useSheetTags = (args: {
     [allNames]
   );
 
-  const handleAddTag = (rawName: string): boolean =>
-    addTagByName({
-      allNames,
-      evolu,
-      mode,
-      nodeId,
-      nodeTagRows,
-      onError: setError,
-      onPendingAdd: (name) => {
-        setPendingTags((previous) =>
-          previous.some((item) => item.toLowerCase() === name.toLowerCase())
-            ? previous
-            : [...previous, name]
+  const handleAddTag = useCallback(
+    (rawName: string): boolean =>
+      addTagByName({
+        allNames,
+        evolu,
+        mode,
+        nodeId,
+        nodeTagRows,
+        onError: setError,
+        onPendingAdd: (name) => {
+          setPendingTags((previous) =>
+            previous.some((item) => item.toLowerCase() === name.toLowerCase())
+              ? previous
+              : [...previous, name]
+          );
+        },
+        onReset: () => {
+          setError(null);
+        },
+        onToggle: (tagId) => {
+          toggleTag(evolu, nodeTagRows, nodeId ?? "", tagId);
+        },
+        pendingTags,
+        rawName,
+      }),
+    [allNames, evolu, mode, nodeId, nodeTagRows, pendingTags]
+  );
+
+  const handleRemoveTag = useCallback(
+    (label: string): void => {
+      if (isEdit) {
+        const match = nodeTagRows.find(
+          (row) => row.name === label && row.removedAt === null
         );
-      },
-      onReset: () => {
-        setError(null);
-      },
-      onToggle: (tagId) => {
-        toggleTag(evolu, nodeTagRows, nodeId ?? "", tagId);
-      },
-      pendingTags,
-      rawName,
-    });
-
-  const handleRemoveTag = (label: string): void => {
-    if (isEdit) {
-      const match = nodeTagRows.find(
-        (row) => row.name === label && row.removedAt === null
-      );
-      if (match !== undefined) {
-        toggleTag(evolu, nodeTagRows, nodeId ?? "", match.tagId ?? "");
+        if (match !== undefined) {
+          toggleTag(evolu, nodeTagRows, nodeId ?? "", match.tagId ?? "");
+        }
+        return;
       }
-      return;
-    }
-    setPendingTags((previous) =>
-      previous.filter((name) => name.toLowerCase() !== label.toLowerCase())
-    );
-  };
+      setPendingTags((previous) =>
+        previous.filter((name) => name.toLowerCase() !== label.toLowerCase())
+      );
+    },
+    [evolu, isEdit, nodeId, nodeTagRows]
+  );
 
-  return {
-    availableTagNames,
-    displayTags: displayTagsOf({ edit: isEdit, nodeTagRows, pendingTags }),
-    error,
-    handleAddTag,
-    handleRemoveTag,
-    pendingTags,
-    setError,
-    setPendingTags,
-  };
+  const displayTags = useMemo(
+    () => displayTagsOf({ edit: isEdit, nodeTagRows, pendingTags }),
+    [isEdit, nodeTagRows, pendingTags]
+  );
+
+  return useMemo(
+    () => ({
+      availableTagNames,
+      displayTags,
+      error,
+      handleAddTag,
+      handleRemoveTag,
+      pendingTags,
+      setError,
+      setPendingTags,
+    }),
+    [
+      availableTagNames,
+      displayTags,
+      error,
+      handleAddTag,
+      handleRemoveTag,
+      pendingTags,
+    ]
+  );
+};
+
+const isEditDirty = (
+  node: NodeRow | null,
+  title: string,
+  url: string,
+  description: string
+): boolean => {
+  if (node === null) {
+    return false;
+  }
+  const nextDesc = description.trim();
+  const prevDesc = (node.description ?? "").trim();
+  return (
+    title.trim() !== node.title ||
+    normalizeInputUrl(url) !== node.url ||
+    nextDesc !== prevDesc
+  );
 };
 
 const deriveSheetFlags = (args: {
+  readonly addFavorited: boolean;
   readonly clipboardDismissed: boolean;
   readonly description: string;
   readonly effectiveUrl: string | null;
   readonly isEdit: boolean;
   readonly metadataLoading: boolean;
-  readonly nodeFavoritedAt: string | null;
-  readonly addFavorited: boolean;
+  readonly node: NodeRow | null;
   readonly normalizedUrl: string;
   readonly pendingTagsCount: number;
   readonly savedAnotherBanner: boolean;
@@ -221,11 +273,15 @@ const deriveSheetFlags = (args: {
   const hasDraftText = [args.url, args.title, args.description].some(
     (field) => field.trim() !== ""
   );
+  const dirtyEdit =
+    args.isEdit &&
+    isEditDirty(args.node, args.title, args.url, args.description);
   return {
     canAdd: args.title.trim() !== "" && args.effectiveUrl !== null,
     dirtyDraft: !args.isEdit && (hasDraftText || args.pendingTagsCount > 0),
+    dirtyEdit,
     isFavorited: args.isEdit
-      ? args.nodeFavoritedAt !== null
+      ? (args.node?.favoritedAt ?? null) !== null
       : args.addFavorited,
     metadataLoading: args.effectiveUrl !== null && args.metadataLoading,
     savedAnother: args.savedAnotherBanner && trimmedUrl === "",
@@ -512,6 +568,16 @@ export const useSheetState = (args: UseSheetStateArgs) => {
   const [clipboardDismissed, setClipboardDismissed] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [savedAnotherBanner, setSavedAnotherBanner] = useState(false);
+  const focusTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (focusTimerRef.current !== null) {
+        window.clearTimeout(focusTimerRef.current);
+      }
+    },
+    []
+  );
 
   const { copied, copy } = useCopyFeedback();
   const clipboardOffer = useClipboardUrlOffer(!isEdit);
@@ -529,6 +595,26 @@ export const useSheetState = (args: UseSheetStateArgs) => {
   const metadataState = usePageMetadataState(effectiveUrl);
   const metadata: PageMetadata | null = metadataState.value;
   const cover = useCover(effectiveUrl);
+
+  // Clear previously auto-filled fields when URL changes so a URL whose
+  // metadata resolves to null never inherits the previous URL's title/notes.
+  const prevEffectiveUrlRef = useRef<string | null>(effectiveUrl);
+  useEffect(() => {
+    if (isEdit) {
+      return;
+    }
+    if (prevEffectiveUrlRef.current !== effectiveUrl) {
+      prevEffectiveUrlRef.current = effectiveUrl;
+      if (autoTitle) {
+        setTitle("");
+        setAutoTitle(false);
+      }
+      if (autoDescription) {
+        setDescription("");
+        setAutoDescription(false);
+      }
+    }
+  }, [autoDescription, autoTitle, effectiveUrl, isEdit]);
 
   useAutoFieldFill({
     auto: autoTitle,
@@ -560,7 +646,7 @@ export const useSheetState = (args: UseSheetStateArgs) => {
     effectiveUrl,
     isEdit,
     metadataLoading: metadataState.loading,
-    nodeFavoritedAt: initial.favoritedAt,
+    node,
     normalizedUrl,
     pendingTagsCount: tags.pendingTags.length,
     savedAnotherBanner,
@@ -569,17 +655,27 @@ export const useSheetState = (args: UseSheetStateArgs) => {
     urlTouched,
   });
 
+  const commitFieldHere = useCallback(
+    (): boolean =>
+      commitField({ description, node, onCommit: onCommitEdit, title, url }),
+    [description, node, onCommitEdit, title, url]
+  );
+
   const requestClose = useCallback((): void => {
     if (flags.dirtyDraft) {
       setDiscardConfirmOpen(true);
       return;
     }
+    if (flags.dirtyEdit) {
+      const committed = commitFieldHere();
+      if (!committed) {
+        setUrlTouched(true);
+        setDiscardConfirmOpen(true);
+        return;
+      }
+    }
     onClose();
-  }, [flags.dirtyDraft, onClose]);
-
-  const commitFieldHere = (): void => {
-    commitField({ description, node, onCommit: onCommitEdit, title, url });
-  };
+  }, [commitFieldHere, flags.dirtyDraft, flags.dirtyEdit, onClose]);
 
   const handleUrlBlur = (): void => {
     if (url.trim() !== "") {
@@ -593,27 +689,32 @@ export const useSheetState = (args: UseSheetStateArgs) => {
     }
   };
 
+  const { setError: setTagError, setPendingTags } = tags;
   const resetAddFields = useCallback((): void => {
     setUrl("");
     setTitle("");
     setDescription("");
-    tags.setPendingTags([]);
+    setPendingTags([]);
     setAddFavorited(false);
     setAspect(null);
     setCardSize(null);
     setAutoTitle(false);
     setAutoDescription(false);
     setUrlTouched(false);
-    tags.setError(null);
+    setTagError(null);
     setSavedAnotherBanner(true);
-    window.setTimeout(() => {
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current);
+    }
+    focusTimerRef.current = window.setTimeout(() => {
+      focusTimerRef.current = null;
       document
         .querySelector<HTMLInputElement>(
           '[data-slot="sheet-shell"] [data-slot="text-field"]'
         )
         ?.focus();
     }, 0);
-  }, [tags]);
+  }, [setPendingTags, setTagError]);
 
   const { submitAdd, submitSingle } = useAddCommit({
     addFavorited,

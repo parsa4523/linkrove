@@ -115,9 +115,21 @@ export const displayDomain = (raw: string): string => {
   return host;
 };
 
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/u;
+const SAFE_HOSTNAME_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/iu;
+
+const validYouTubeId = (candidate: string): string | null =>
+  YOUTUBE_VIDEO_ID_RE.test(candidate) ? candidate : null;
+
 /** DuckDuckGo's favicon endpoint — a plain <img> target, no API key. */
-export const faviconUrlFor = (host: string): string =>
-  `https://icons.duckduckgo.com/ip3/${host}.ico`;
+export const faviconUrlFor = (host: string): string => {
+  const normalized = host.trim().toLowerCase().replace(/\.$/u, "");
+  if (!SAFE_HOSTNAME_RE.test(normalized)) {
+    return "";
+  }
+  return `https://icons.duckduckgo.com/ip3/${normalized}.ico`;
+};
 
 /** Parses a YouTube video id out of watch/shorts/embed/live/youtu.be URLs. */
 export const youTubeVideoId = (url: string): string | null => {
@@ -129,19 +141,19 @@ export const youTubeVideoId = (url: string): string | null => {
   const path = url2.pathname;
   if (host === "youtu.be") {
     const id = path.slice(1).split("/")[0] ?? "";
-    return id === "" ? null : id;
+    return validYouTubeId(id);
   }
-  if (!host.endsWith("youtube.com")) {
+  if (host !== "youtube.com" && !host.endsWith(".youtube.com")) {
     return null;
   }
   const v = url2.searchParams.get("v");
-  if (v !== null && v !== "") {
-    return v;
+  if (v !== null) {
+    return validYouTubeId(v);
   }
   for (const prefix of ["/shorts/", "/embed/", "/live/"]) {
     if (path.startsWith(prefix)) {
       const id = path.slice(prefix.length).split("/")[0] ?? "";
-      return id === "" ? null : id;
+      return validYouTubeId(id);
     }
   }
   return null;
@@ -205,10 +217,11 @@ export const detectSite = (raw: string): SiteInfo => {
       : ("article" as const),
   };
   const videoId = matched.variant === "youtube" ? youTubeVideoId(raw) : null;
+  const faviconUrl = faviconUrlFor(host);
   return {
     brand: matched.brand,
     domain: host,
-    faviconUrl: faviconUrlFor(host),
+    faviconUrl: faviconUrl === "" ? null : faviconUrl,
     hue: hueOf(host),
     oembedUrl:
       matched.variant === "music" && host.endsWith(SPOTIFY_SUFFIX)

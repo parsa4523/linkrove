@@ -2,10 +2,16 @@ import os from "node:os";
 
 import { installEvoluNodePolyfills } from "@bookmark/schema/polyfill";
 import { makeAppLive } from "@bookmark/server-core/layers";
+import type { AppServices } from "@bookmark/server-core/layers";
 import { ManagedRuntime } from "effect";
 import { app, dialog, protocol } from "electron";
 
-import { bootstrap, showMainWindow } from "./lifecycle";
+import {
+  bootstrap,
+  closeCapturePipeline,
+  destroyTray,
+  showMainWindow,
+} from "./lifecycle";
 
 // Must run before app ready: without `standard: true` Chromium does not
 // split host/path on capture:// URLs and the ref shape is dubious.
@@ -45,15 +51,48 @@ if (!app.requestSingleInstanceLock()) {
   process.exit(0);
 }
 
-const start = async (): Promise<void> => {
-  const runtime = ManagedRuntime.make(
-    makeAppLive({ userDataDir: app.getPath("userData") })
-  );
-  app.on("before-quit", () => {
-    void runtime.dispose();
-  });
+let activeRuntime: ManagedRuntime.ManagedRuntime<AppServices, never> | null =
+  null;
+let bootstrapReady = false;
+let isQuitting = false;
+let disposed = false;
+
+const disposeAndQuit = async (): Promise<void> => {
   try {
+    destroyTray();
+    closeCapturePipeline();
+    if (activeRuntime !== null) {
+      await activeRuntime.dispose();
+      activeRuntime = null;
+    }
+  } catch {
+    // Best-effort shutdown cleanup.
+  } finally {
+    disposed = true;
+    app.quit();
+  }
+};
+
+app.on("before-quit", (event) => {
+  if (disposed) {
+    return;
+  }
+  event.preventDefault();
+  if (isQuitting) {
+    return;
+  }
+  isQuitting = true;
+  void disposeAndQuit();
+});
+
+const start = async (): Promise<void> => {
+  try {
+    const runtime = ManagedRuntime.make(
+      makeAppLive({ userDataDir: app.getPath("userData") })
+    );
+    activeRuntime = runtime;
     await runtime.runPromise(bootstrap(runtime));
+    bootstrapReady = true;
   } catch (error) {
     dialog.showErrorBox(
       "Bookmark failed to start",
@@ -64,8 +103,16 @@ const start = async (): Promise<void> => {
 };
 
 const ready = async (): Promise<void> => {
-  await app.whenReady();
-  await start();
+  try {
+    await app.whenReady();
+    await start();
+  } catch (error) {
+    dialog.showErrorBox(
+      "Bookmark failed to start",
+      error instanceof Error ? error.message : String(error)
+    );
+    app.quit();
+  }
 };
 
 // Evolu's Map upsert methods are missing on Electron main's node 24; the
@@ -75,7 +122,9 @@ installEvoluNodePolyfills();
 void ready();
 
 app.on("activate", () => {
-  showMainWindow();
+  if (bootstrapReady) {
+    showMainWindow();
+  }
 });
 
 // Keep the app alive when the window closes on macOS.
@@ -86,5 +135,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("second-instance", () => {
-  showMainWindow();
+  if (bootstrapReady) {
+    showMainWindow();
+  }
 });

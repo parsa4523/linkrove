@@ -4,14 +4,14 @@ export default defineConfig(({ command }) => ({
   build: {
     minify: command === "build",
     rollupOptions: {
-      // ESM preload (sandbox: false) — keep `electron` external,
+      // CJS preload (sandbox: true) — keep `electron` external,
       // bundle everything else so no bare requires remain.
       external: ["electron"],
       output: {
-        chunkFileNames: "[name].mjs",
+        chunkFileNames: "[name].cjs",
         codeSplitting: false,
-        entryFileNames: "preload.mjs",
-        format: "es",
+        entryFileNames: "preload.cjs",
+        format: "cjs",
       },
     },
     sourcemap:

@@ -241,4 +241,86 @@ describe("makeFaviconResolver", () => {
     expect(b).toBe(ICON_REF);
     expect(captureCalls).toBe(1);
   });
+
+  it("rejects malformed, path-injected, port, or private hosts without fetching", async () => {
+    const { service } = makeFakeStore();
+    const captures: CaptureRequest[] = [];
+    const resolver = makeFaviconResolver({
+      log: () => {},
+      manager: {
+        capture: (request) => {
+          captures.push(request);
+          return Promise.resolve({ height: 32, ref: ICON_REF, width: 32 });
+        },
+        fail: () => Promise.resolve(),
+      },
+      metadata: () => Promise.resolve(null),
+      now: () => NOW,
+      run: Effect.runPromise,
+      store: service,
+    });
+
+    for (const badHost of [
+      "evil.com/path",
+      "evil.com:8080",
+      "evil.com?x=1",
+      "../etc/passwd",
+      "localhost",
+      "127.0.0.1",
+      "internal.local",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop
+      await expect(
+        resolver.resolveFavicon({ host: badHost })
+      ).resolves.toBeNull();
+    }
+    expect(captures).toHaveLength(0);
+  });
+
+  it("does not let a cached .ico with null dims short-circuit a higher-tier crisp icon", async () => {
+    const { service } = makeFakeStore();
+    const attempted: string[] = [];
+    const resolver = makeFaviconResolver({
+      log: () => {},
+      manager: {
+        capture: (request) => {
+          attempted.push(request.remoteUrl);
+          if (request.remoteUrl === "https://site.example.com/favicon.ico") {
+            return Promise.resolve({
+              height: null,
+              ref: LOW_RES_REF,
+              width: null,
+            });
+          }
+          if (
+            request.remoteUrl ===
+            "https://site.example.com/apple-touch-icon.png"
+          ) {
+            return Promise.resolve({
+              height: 180,
+              ref: HIGH_RES_REF,
+              width: 180,
+            });
+          }
+          return Promise.resolve(null);
+        },
+        fail: () => Promise.resolve(),
+      },
+      metadata: () => Promise.resolve(null),
+      now: () => NOW,
+      run: Effect.runPromise,
+      store: service,
+    });
+
+    const ref = await resolver.resolveFavicon({
+      host: "site.example.com",
+      logoUrl: "https://site.example.com/favicon.ico",
+      pageUrl: "https://site.example.com/",
+    });
+    expect(ref).toBe(HIGH_RES_REF);
+    expect(attempted).toEqual([
+      "https://site.example.com/favicon.ico",
+      "https://site.example.com/apple-touch-icon.png",
+    ]);
+  });
 });

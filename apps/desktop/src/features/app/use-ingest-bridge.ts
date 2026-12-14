@@ -21,13 +21,20 @@ export interface IngestBridgeState {
 
 const ensureConnectedSources = async (
   evolu: AppEvolu,
-  clients: readonly ConnectedExtension[]
+  clients: readonly ConnectedExtension[],
+  isActive: () => boolean
 ): Promise<void> => {
   for (const client of clients) {
+    if (!isActive()) {
+      return;
+    }
     const sourceKey = makeSourceKey(client.browser, client.browserClientId);
     const sourceId = mintSourceId(sourceKey);
     // oxlint-disable-next-line no-await-in-loop -- serial check per client
     const [existing] = await evolu.loadQuery(sourceQueries.byId(sourceId));
+    if (!isActive()) {
+      return;
+    }
     if (existing === undefined) {
       applyLibraryWrites(evolu, [
         browserSourceUpsert(sourceId, {
@@ -52,16 +59,23 @@ export const useIngestBridge = (evolu: AppEvolu): IngestBridgeState => {
   });
 
   useEffect(() => {
+    let active = true;
     setActiveEvolu(evolu);
     const bridge = bookmarkBridge();
+    const isActive = (): boolean => active;
     const applyStatus = (status: ExtensionStatus): void => {
+      if (!active) {
+        return;
+      }
       setExtensionStatus(status);
-      void ensureConnectedSources(evolu, status.clients);
+      void ensureConnectedSources(evolu, status.clients, isActive);
     };
     const unsubscribes = [
       bridge.onExtensionStatus(applyStatus),
       bridge.onSensorBatch((batch) => {
-        void handleSensorBatch(evolu, batch);
+        if (active) {
+          void handleSensorBatch(evolu, batch);
+        }
       }),
     ];
     const hydrate = async (): Promise<void> => {
@@ -69,16 +83,20 @@ export const useIngestBridge = (evolu: AppEvolu): IngestBridgeState => {
         const [config, status] = await Promise.all([
           bridge.getConfig(),
           bridge.getExtensionStatus(),
-          bridge.markIngestReady(),
         ]);
+        if (!active) {
+          return;
+        }
         setDeviceName(config.deviceName);
         applyStatus(status);
+        await bridge.markIngestReady();
       } catch {
         // Plain-browser dev: keep placeholder values.
       }
     };
     void hydrate();
     return () => {
+      active = false;
       setActiveEvolu(null);
       for (const unsubscribe of unsubscribes) {
         unsubscribe();

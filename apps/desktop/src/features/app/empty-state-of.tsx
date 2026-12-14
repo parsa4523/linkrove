@@ -30,7 +30,7 @@ export const emptyStateOf = (args: EmptyStateArgs): ReactNode => {
     return (
       <EmptyState
         glyph={<Star />}
-        hint="Star a bookmark to pin it here."
+        hint="Favorite a bookmark to find it here."
         title="No favorites yet"
       />
     );
@@ -69,7 +69,7 @@ export const emptyStateOf = (args: EmptyStateArgs): ReactNode => {
         onClick: args.onAddBookmark,
       }}
       glyph={<Inbox />}
-      hint="Save your first link — paste a URL or press ⌘N."
+      hint="Save your first bookmark — paste a URL or press ⌘N."
       title="No bookmarks yet"
     />
   );

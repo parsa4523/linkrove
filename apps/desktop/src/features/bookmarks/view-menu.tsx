@@ -79,6 +79,11 @@ export const ViewMenu = ({
                 closeOnClick
                 value="grid"
               >
+                <span className={styles.check()}>
+                  <Menu.RadioItemIndicator>
+                    <Check className="size-3.5" strokeWidth={2} />
+                  </Menu.RadioItemIndicator>
+                </span>
                 <LayoutGrid className="size-4" strokeWidth={1.8} />
                 Grid
               </Menu.RadioItem>
@@ -87,6 +92,11 @@ export const ViewMenu = ({
                 closeOnClick
                 value="list"
               >
+                <span className={styles.check()}>
+                  <Menu.RadioItemIndicator>
+                    <Check className="size-3.5" strokeWidth={2} />
+                  </Menu.RadioItemIndicator>
+                </span>
                 <TextAlignJustify className="size-4" strokeWidth={1.8} />
                 List
               </Menu.RadioItem>
@@ -124,6 +134,11 @@ export const ViewMenu = ({
                   key={mode}
                   value={mode}
                 >
+                  <span className={styles.check()}>
+                    <Menu.RadioItemIndicator>
+                      <Check className="size-3.5" strokeWidth={2} />
+                    </Menu.RadioItemIndicator>
+                  </span>
                   {SORT_LABELS[mode]}
                 </Menu.RadioItem>
               ))}

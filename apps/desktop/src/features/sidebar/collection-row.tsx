@@ -1,6 +1,6 @@
-// CollectionRow: Linear Precision sidebar collection row — disclosure chevron,
-// duotone tone-colored folder glyph, name, subtree count, and inline hover
-// rename/add-child actions that swap cleanly with the count.
+// CollectionRow: Linear Precision sidebar collection row — keyboard-accessible
+// disclosure chevron button, duotone tone-colored folder glyph, name, subtree
+// count, and inline hover rename/add-child actions that swap cleanly with count.
 import { ChevronRight, Pencil, Plus } from "lucide-react";
 
 export interface CollectionRowProps {
@@ -28,7 +28,7 @@ const stateClassOf = (dropping: boolean, active: boolean): string => {
     return "border-accent/60 bg-accent-soft text-ink ring-1 ring-accent/50";
   }
   if (active) {
-    return "border-line/90 bg-surface text-ink font-semibold shadow-[0_1px_2px_rgb(0_0_0/0.08),inset_0_1px_0_rgb(255_255_255/0.06)] before:bg-accent before:absolute before:inset-y-1.5 before:left-0.5 before:w-[2px] before:rounded-full";
+    return "border-line/90 bg-surface text-ink font-semibold shadow-card before:bg-accent before:absolute before:inset-y-1.5 before:left-0.5 before:w-0.5 before:rounded-full";
   }
   return "border-transparent text-ink-2 hover:bg-ink/5 hover:text-ink";
 };
@@ -65,27 +65,29 @@ export const CollectionRow = ({
   toneColor,
   title,
 }: CollectionRowProps) => (
-  <div className="group/fr relative">
-    <button
-      className={`app-no-drag rounded-control text-caption relative flex h-7.25 w-full items-center gap-1.5 border pr-2 text-left font-medium transition-colors ${stateClassOf(dropping, active)}`}
-      onClick={onSelect}
-      style={{ paddingLeft: `${String(depth * 12 + 6)}px` }}
-      type="button"
-    >
-      <span
-        aria-hidden
-        onClick={(event) => {
-          event.stopPropagation();
-          onToggle();
-        }}
-        className={
-          hasChildren
-            ? "inline-flex shrink-0 cursor-pointer items-center justify-center"
-            : "pointer-events-none invisible inline-flex shrink-0"
-        }
+  <div
+    className={`group/fr rounded-control text-caption relative flex h-7.25 w-full items-center gap-1 border pr-2 font-medium transition-colors ${stateClassOf(dropping, active)}`}
+    style={{ paddingLeft: `${String(depth * 12 + 6)}px` }}
+  >
+    {hasChildren ? (
+      <button
+        aria-expanded={expanded}
+        aria-label={expanded ? `Collapse ${title}` : `Expand ${title}`}
+        className="app-no-drag text-ink-faint hover:text-ink inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-xs"
+        onClick={onToggle}
+        type="button"
       >
         <ChevronRight className={chevronClassOf(expanded)} />
-      </span>
+      </button>
+    ) : (
+      <span aria-hidden className="inline-flex size-4 shrink-0" />
+    )}
+    <button
+      aria-current={active ? "page" : undefined}
+      className="app-no-drag flex min-w-0 flex-1 items-center gap-1.5 text-left"
+      onClick={onSelect}
+      type="button"
+    >
       <DuotoneFolder toneColor={toneColor} />
       <span className="min-w-0 flex-1 truncate">{title}</span>
       <span

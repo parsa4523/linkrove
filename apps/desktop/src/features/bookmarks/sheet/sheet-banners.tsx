@@ -102,7 +102,7 @@ export const SheetBanners = ({
     {showClipboardOffer && clipboardOffer !== null ? (
       <div className="border-accent/25 bg-accent-soft mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs">
         <div className="min-w-0">
-          <p className="text-ink font-semibold">Link in clipboard</p>
+          <p className="text-ink font-semibold">URL in clipboard</p>
           <p className="text-ink-2 truncate">{clipboardOffer}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -128,7 +128,7 @@ export const SheetBanners = ({
 
     {savedAnother ? (
       <div className="border-fresh/30 bg-fresh/10 text-ink mt-3 rounded-xl border px-3 py-2 text-xs font-medium">
-        Bookmark added. Ready for the next link.
+        Bookmark added. Ready for the next bookmark.
       </div>
     ) : null}
 

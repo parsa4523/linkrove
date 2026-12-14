@@ -53,21 +53,21 @@ export const SheetShell = ({
   const headingId = useId();
   const shellRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     const opener = document.activeElement;
     const shell = shellRef.current;
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        document.querySelector('[role="alertdialog"]') === null
-      ) {
+      const alertOpen = document.querySelector('[role="alertdialog"]') !== null;
+      if (event.key === "Escape" && !event.defaultPrevented && !alertOpen) {
         onCloseRef.current();
         return;
       }
-      if (event.key === "Tab" && shell !== null) {
+      if (event.key === "Tab" && shell !== null && !alertOpen) {
         const focusables = focusablesIn(shell);
         const [first] = focusables;
         const last = focusables.at(-1);
@@ -97,7 +97,7 @@ export const SheetShell = ({
     }
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      if (opener instanceof HTMLElement) {
+      if (opener instanceof HTMLElement && opener.isConnected) {
         opener.focus();
       }
     };

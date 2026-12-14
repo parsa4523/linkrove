@@ -93,6 +93,8 @@ export const SidebarFooter = ({
     };
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
         setPopoverOpen(false);
       }
     };
@@ -167,20 +169,25 @@ export const SidebarFooter = ({
 
       <button
         aria-expanded={popoverOpen}
-        aria-live="polite"
         className="border-line/80 bg-surface/75 hover:border-line hover:bg-surface app-no-drag rounded-control text-caption flex w-full items-center gap-2 border px-2.5 py-1.5 text-left transition-colors"
         onClick={() => {
           setPopoverOpen((previous) => !previous);
         }}
-        role="status"
         type="button"
       >
         <span
+          aria-hidden
           className={`inline-block size-1.75 shrink-0 rounded-full ${
             synced ? "dot-pulse bg-fresh" : "dot-pulse bg-warn"
           }`}
         />
-        <span className="text-ink font-semibold">{label}</span>
+        <span
+          aria-live="polite"
+          className="text-ink font-semibold"
+          role="status"
+        >
+          {label}
+        </span>
         <span className="ml-auto flex items-center gap-1">
           {sources.length === 0 ? (
             <span className="text-ink-faint text-2xs">No browsers</span>

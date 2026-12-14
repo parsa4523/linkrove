@@ -21,6 +21,7 @@ import { tv } from "tailwind-variants";
 
 import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
 import { Favicon } from "../bookmarks/cards/favicon";
+import { isValidUrl } from "../bookmarks/sheet/commits";
 import {
   PALETTE_SCOPES,
   filterPalette,
@@ -145,6 +146,13 @@ const CommandIcon = ({ id }: { readonly id: string }): ReactNode => {
   }
   return <Settings strokeWidth={1.8} />;
 };
+
+const EMPTY_FILTERED = {
+  bookmarks: [],
+  commands: [],
+  counts: { all: 0, bookmarks: 0, commands: 0, favorites: 0 },
+  totalBookmarkMatches: 0,
+} as const;
 
 const scopeCountOf = (
   counts: {
@@ -299,13 +307,15 @@ export const CommandPalette = ({
 
   const filtered = useMemo(
     () =>
-      filterPalette({
-        bookmarks,
-        commands: commandSpecs,
-        query,
-        scope,
-      }),
-    [bookmarks, commandSpecs, query, scope]
+      open
+        ? filterPalette({
+            bookmarks,
+            commands: commandSpecs,
+            query,
+            scope,
+          })
+        : EMPTY_FILTERED,
+    [bookmarks, commandSpecs, open, query, scope]
   );
 
   const totalShown = filtered.bookmarks.length + filtered.commands.length;
@@ -340,6 +350,7 @@ export const CommandPalette = ({
               aria-label="Search bookmarks and commands"
               aria-modal="true"
               className={styles.root()}
+              data-slot="command-palette"
               loop
               onKeyDown={(event) => {
                 if (event.nativeEvent.isComposing) {
@@ -482,8 +493,12 @@ export const CommandPalette = ({
                         key={entry.id}
                         onSelect={() => {
                           closeAndRun(() => {
-                            if (entry.url !== "") {
-                              window.open(entry.url, "_blank", "noopener");
+                            if (isValidUrl(entry.url)) {
+                              window.open(
+                                entry.url,
+                                "_blank",
+                                "noopener,noreferrer"
+                              );
                             }
                           });
                         }}

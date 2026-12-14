@@ -4,6 +4,7 @@
 import { ContextMenu } from "@base-ui/react/context-menu";
 import {
   Archive,
+  CheckSquare,
   ChevronRight,
   Copy,
   ExternalLink,
@@ -33,6 +34,7 @@ export interface BookmarkMenuHandlers {
   readonly onPermanentDelete?: (nodeId: string) => void;
   readonly onRestore: (nodeId: string) => void;
   readonly onToggleFavorite: (nodeId: string, next: boolean) => void;
+  readonly onToggleSelect?: (nodeId: string, additive: boolean) => void;
 }
 
 interface BookmarkMenuProps extends BookmarkMenuHandlers {
@@ -40,6 +42,7 @@ interface BookmarkMenuProps extends BookmarkMenuHandlers {
   /** The collection the bookmark sits in, so it is not offered as a target. */
   readonly parentId: string | null;
   readonly row: CardRow;
+  readonly selected?: boolean;
 }
 
 const ICON_PROPS = { className: "size-3.5", strokeWidth: 1.7 } as const;
@@ -104,8 +107,10 @@ export const BookmarkContextMenu = ({
   onPermanentDelete,
   onRestore,
   onToggleFavorite,
+  onToggleSelect,
   parentId,
   row,
+  selected = false,
 }: BookmarkMenuProps) => {
   const live = row.deletedAt === null;
   const url = row.url ?? "";
@@ -147,7 +152,7 @@ export const BookmarkContextMenu = ({
       <MenuItem
         disabled={url === ""}
         icon={<Copy {...ICON_PROPS} />}
-        label="Copy link"
+        label="Copy URL"
         onSelect={() => {
           onCopy(url);
         }}
@@ -159,6 +164,15 @@ export const BookmarkContextMenu = ({
           onToggleFavorite(row.id, !favorited);
         }}
       />
+      {onToggleSelect === undefined ? null : (
+        <MenuItem
+          icon={<CheckSquare {...ICON_PROPS} />}
+          label={selected ? "Deselect" : "Select"}
+          onSelect={() => {
+            onToggleSelect(row.id, true);
+          }}
+        />
+      )}
       <ContextMenu.Separator className={styles.separator()} />
       {onEdit === undefined ? null : (
         <MenuItem

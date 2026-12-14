@@ -1,8 +1,9 @@
 // TagCloud: the sidebar's TAGS chips (design TagChip) — click filters the
 // grid; hover reveals rename/delete. Selection/commits stay in App.
 import { tags as tagQueries } from "@bookmark/schema/queries";
+import { MAX_TAG_NAME_LEN } from "@bookmark/schema/schema";
 import { Pencil, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useQuery } from "../../evolu/store";
 import { ContextMenuFrame } from "../../ui/context-menu";
@@ -58,30 +59,47 @@ export const TagCloud = ({
     }
   }, [activeTagId, renamingId]);
 
+  const didMountOpenRef = useRef(false);
+  useEffect(() => {
+    if (!didMountOpenRef.current) {
+      didMountOpenRef.current = true;
+      return;
+    }
+    writeAccordionOpenPref(TAGS_OPEN_PREF_KEY, open);
+  }, [open]);
+
   const toggleOpen = (): void => {
-    setOpen((previous) => {
-      const next = !previous;
-      writeAccordionOpenPref(TAGS_OPEN_PREF_KEY, next);
-      return next;
-    });
+    setOpen((previous) => !previous);
   };
 
   // Trashed tags reserve their name too (plain unique index) — exclude only
   // the tag being renamed.
+  const trimmedDraft = draft.trim();
+  const draftTooLong = trimmedDraft.length > MAX_TAG_NAME_LEN;
   const draftTaken =
     renamingId !== null &&
     allNames.some(
       (row) =>
         row.id !== renamingId &&
-        (row.name ?? "").toLowerCase() === draft.trim().toLowerCase()
+        (row.name ?? "").toLowerCase() === trimmedDraft.toLowerCase()
     );
-  const draftInvalid = draft.trim() === "" || draftTaken;
+  const draftInvalid = trimmedDraft === "" || draftTaken || draftTooLong;
 
-  const commitRename = (): void => {
-    if (renamingId === null || draftInvalid) {
+  const commitRename = (cancelOnInvalid = false): void => {
+    if (renamingId === null) {
       return;
     }
-    onRenameTag(renamingId, draft.trim());
+    if (draftInvalid) {
+      if (cancelOnInvalid) {
+        setRenamingId(null);
+      }
+      return;
+    }
+    try {
+      onRenameTag(renamingId, trimmedDraft);
+    } catch (error) {
+      console.error("[tags] rename failed:", error);
+    }
     setRenamingId(null);
   };
 
@@ -130,7 +148,10 @@ export const TagCloud = ({
                       className={`text-ink bg-surface rounded-control w-full border px-2 py-1 text-xs outline-none ${
                         draftInvalid ? "border-danger" : "border-line"
                       }`}
-                      onBlur={commitRename}
+                      maxLength={MAX_TAG_NAME_LEN}
+                      onBlur={() => {
+                        commitRename(true);
+                      }}
                       onChange={(event) => {
                         setDraft(event.target.value);
                       }}
@@ -171,7 +192,7 @@ export const TagCloud = ({
                       Delete “{row.name}”?
                     </span>
                     <button
-                      className="bg-danger text-2xs rounded-full px-2 py-0.5 font-medium text-white hover:opacity-90"
+                      className="bg-danger text-on-danger text-2xs rounded-full px-2 py-0.5 font-medium hover:opacity-90"
                       onClick={() => {
                         setConfirmingDeleteId(null);
                         onDeleteTag(row.tagId);
@@ -181,6 +202,7 @@ export const TagCloud = ({
                       Delete
                     </button>
                     <button
+                      aria-label={`Cancel deleting ${row.name}`}
                       className="text-ink-faint hover:text-ink flex size-4 items-center justify-center rounded"
                       onClick={() => {
                         setConfirmingDeleteId(null);
@@ -252,7 +274,7 @@ export const TagCloud = ({
             })}
             {rows.length === 0 ? (
               <p className="text-ink-faint px-2 py-1 text-xs">
-                No tags yet — assign one from a bookmark's hover menu.
+                No tags yet — add one from a bookmark&apos;s edit sheet.
               </p>
             ) : null}
           </div>

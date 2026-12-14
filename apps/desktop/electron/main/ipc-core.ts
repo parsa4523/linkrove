@@ -6,26 +6,27 @@ import type { Config } from "@bookmark/server-core/config";
 import type { EvoluRelay } from "@bookmark/server-core/evolu-relay";
 import type { ExtensionGateway } from "@bookmark/server-core/extension-gateway";
 import type { AppServices } from "@bookmark/server-core/layers";
-import type { SqlClient } from "@bookmark/server-core/sql";
 import type { SyncCoordinator } from "@bookmark/server-core/sync-coordinator";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Predicate, Schema } from "effect";
 import type { ManagedRuntime } from "effect";
-import { ipcMain, nativeTheme } from "electron";
+import { nativeTheme } from "electron";
 
 import { displayDomain } from "../../src/lib/site-detect";
 import { registerBackupIpc } from "./backup-ipc";
 import type { CapturePipeline } from "./capture-pipeline";
 import { registerCapturesIpc } from "./captures-ipc";
+import { handleAuthorized } from "./ipc-auth";
+import type { GetMainWindow } from "./ipc-auth";
 import { IPC_CHANNELS as CHANNELS } from "./ipc-channels";
-import { isWebUrl } from "./page-metadata";
+import { isWebUrl } from "./safe-fetch";
 
 interface IpcCoreDeps {
   readonly capturePipeline: CapturePipeline;
   readonly config: Config["Service"];
   readonly evoluRelay: EvoluRelay["Service"];
   readonly gateway: ExtensionGateway["Service"];
+  readonly getMainWindow: GetMainWindow;
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
-  readonly sql: SqlClient["Service"];
   readonly syncCoordinator: SyncCoordinator["Service"];
 }
 
@@ -40,8 +41,28 @@ const ApproveRequestSchema = Schema.Struct({
   requestId: Schema.String,
 });
 
-const errorText = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+const ThemeSourceSchema = Schema.Literals(["dark", "light", "system"]);
+
+const decodeStringOption = Schema.decodeUnknownOption(Schema.String);
+const decodeThemeSourceOption = Schema.decodeUnknownOption(ThemeSourceSchema);
+
+const runBestEffort = async (promise: Promise<unknown>): Promise<void> => {
+  try {
+    await promise;
+  } catch {
+    // Fire-and-forget cache warming; errors are logged inside resolvers.
+  }
+};
+
+const errorText = (failure: unknown): string => {
+  if (Predicate.isError(failure)) {
+    return failure.message;
+  }
+  if (Predicate.isObject(failure) && Predicate.isString(failure.message)) {
+    return failure.message;
+  }
+  return String(failure);
+};
 
 export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
   const {
@@ -49,6 +70,7 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
     config,
     evoluRelay,
     gateway,
+    getMainWindow,
     runtime,
     syncCoordinator,
   } = deps;
@@ -58,15 +80,17 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
     metadata: fetchMetadata,
     resolver,
   } = capturePipeline;
+
   registerCapturesIpc({
     capturesDir: config.paths.capturesDir,
     faviconResolver,
+    getMainWindow,
     manager,
     resolver,
   });
-  registerBackupIpc();
+  registerBackupIpc({ getMainWindow });
 
-  ipcMain.handle(CHANNELS.getConfig, () => ({
+  handleAuthorized(CHANNELS.getConfig, getMainWindow, () => ({
     deviceName: config.deviceName,
     extensionPort: config.ports.extension,
     localRelayPort: evoluRelay.port,
@@ -74,24 +98,29 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
     relayPort: config.ports.relay,
   }));
 
-  ipcMain.handle(CHANNELS.getExtensionStatus, () => gateway.status());
+  handleAuthorized(CHANNELS.getExtensionStatus, getMainWindow, () =>
+    gateway.status()
+  );
 
-  ipcMain.handle(CHANNELS.registerEvoluOwnerId, (_event, payload: unknown) => {
-    if (typeof payload !== "string") {
-      return Promise.resolve(false);
-    }
-    return runtime.runPromise(
-      Effect.gen(function* registerOwner() {
-        const accepted = yield* evoluRelay.registerOwner(payload);
-        if (accepted) {
-          yield* gateway.setOwnerId(payload);
-        }
-        return accepted;
-      })
-    );
-  });
+  handleAuthorized(
+    CHANNELS.registerEvoluOwnerId,
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* registerOwner() {
+          const ownerId = yield* Schema.decodeUnknownEffect(Schema.String)(
+            payload
+          );
+          const accepted = yield* evoluRelay.registerOwner(ownerId);
+          if (accepted) {
+            yield* gateway.setOwnerId(ownerId);
+          }
+          return accepted;
+        }).pipe(Effect.catchTag("SchemaError", () => Effect.succeed(false)))
+      )
+  );
 
-  ipcMain.handle(CHANNELS.markIngestReady, () =>
+  handleAuthorized(CHANNELS.markIngestReady, getMainWindow, () =>
     runtime.runPromise(gateway.markRendererReady())
   );
 
@@ -99,169 +128,263 @@ export const registerCoreIpcHandlers = (deps: IpcCoreDeps): void => {
   // persisted in desktop-cache.db's page_metadata cache (7-day TTL); null only on
   // invalid input. Fetches happen in the main process (renderer fetches are
   // CORS-bound). SQLite errors degrade to fetch-without-persistence.
-  ipcMain.handle(CHANNELS.fetchPageMetadata, (_event, payload: unknown) => {
-    const run = async (): Promise<PageMetadata | null> => {
-      if (typeof payload !== "string" || !isWebUrl(payload)) {
+  handleAuthorized(
+    CHANNELS.fetchPageMetadata,
+    getMainWindow,
+    async (_event, payload): Promise<PageMetadata | null> => {
+      const pageUrl = Option.getOrNull(decodeStringOption(payload));
+      if (pageUrl === null || !isWebUrl(pageUrl)) {
         return null;
       }
-      const metadata = await fetchMetadata(payload);
-      void resolver.resolveCover(payload);
-      void faviconResolver.resolveFavicon({
-        host: displayDomain(payload),
-        logoUrl: metadata?.logo ?? null,
-        pageUrl: payload,
-      });
+      const metadata = await fetchMetadata(pageUrl);
+      void runBestEffort(resolver.resolveCover(pageUrl));
+      void runBestEffort(
+        faviconResolver.resolveFavicon({
+          host: displayDomain(pageUrl),
+          logoUrl: metadata?.logo ?? null,
+          pageUrl,
+        })
+      );
       return metadata;
-    };
-    return run();
-  });
+    }
+  );
 
-  ipcMain.handle(CHANNELS.sendSensorBatchAck, (_event, payload: unknown) =>
-    runtime.runPromise(
-      Effect.gen(function* sendSensorBatchAck() {
-        const ack = Schema.decodeUnknownSync(SensorBatchAck)(payload);
-        yield* gateway.sendSensorBatchAck(ack);
-      }).pipe(
-        Effect.catchDefect((defect) =>
-          Effect.logWarning("malformed sensorBatchAck payload", { defect })
+  handleAuthorized(
+    CHANNELS.sendSensorBatchAck,
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* sendSensorBatchAck() {
+          const ack =
+            yield* Schema.decodeUnknownEffect(SensorBatchAck)(payload);
+          yield* gateway.sendSensorBatchAck(ack);
+        }).pipe(
+          Effect.catchTag("SchemaError", (issue) =>
+            Effect.logWarning("malformed sensorBatchAck payload", {
+              error: issue.message,
+            })
+          )
         )
       )
-    )
   );
 
   // Vibrancy materials follow the native appearance, so the sidebar blur must
   // track the in-app theme (use-theme.ts), not the OS — otherwise ink tokens
   // land on the wrong material whenever the two diverge.
-  ipcMain.handle(CHANNELS.setThemeSource, (_event, payload: unknown) => {
-    if (payload === "dark" || payload === "light" || payload === "system") {
-      nativeTheme.themeSource = payload;
+  handleAuthorized(
+    CHANNELS.setThemeSource,
+    getMainWindow,
+    (_event, payload) => {
+      const theme = Option.getOrNull(decodeThemeSourceOption(payload));
+      if (theme !== null) {
+        nativeTheme.themeSource = theme;
+      }
     }
-  });
+  );
 
   // --- Peer Sync IPC handlers ---
 
-  ipcMain.handle(CHANNELS.syncGetState, () => syncCoordinator.getSnapshot());
+  handleAuthorized(CHANNELS.syncGetState, getMainWindow, () =>
+    syncCoordinator.getSnapshot()
+  );
 
-  ipcMain.handle(CHANNELS.syncRefresh, () =>
+  handleAuthorized(CHANNELS.syncRefresh, getMainWindow, () =>
     runtime.runPromise(syncCoordinator.refreshDiscovery())
   );
 
-  ipcMain.handle(
+  handleAuthorized(
     CHANNELS.syncStartPairingSession,
-    (_event, payload: unknown) => {
-      const parsed = Schema.decodeUnknownSync(StartPairingSchema)(payload);
-      return runtime.runPromise(
-        syncCoordinator.startPairingSession(
-          parsed.ownerMnemonic,
-          parsed.ownerId
+    getMainWindow,
+    async (_event, payload) => {
+      const outcome = await runtime.runPromise(
+        Effect.gen(function* startPairing() {
+          const parsed =
+            yield* Schema.decodeUnknownEffect(StartPairingSchema)(payload);
+          return yield* syncCoordinator.startPairingSession(
+            parsed.ownerMnemonic,
+            parsed.ownerId
+          );
+        }).pipe(
+          Effect.match({
+            onFailure: (failure) => ({
+              error:
+                Predicate.isObject(failure) && failure._tag === "SchemaError"
+                  ? "Invalid pairing session payload"
+                  : errorText(failure),
+              ok: false as const,
+            }),
+            onSuccess: (value) => ({ ok: true as const, value }),
+          })
         )
       );
+      if (!outcome.ok) {
+        throw new Error(outcome.error);
+      }
+      return outcome.value;
     }
   );
 
-  ipcMain.handle(CHANNELS.syncCancelPairingSession, () =>
+  handleAuthorized(CHANNELS.syncCancelPairingSession, getMainWindow, () =>
     runtime.runPromise(syncCoordinator.cancelPairingSession())
   );
 
-  ipcMain.handle(
+  handleAuthorized(
     CHANNELS.syncApprovePairingRequest,
-    (_event, payload: unknown) => {
-      const parsed = Schema.decodeUnknownSync(ApproveRequestSchema)(payload);
-      return runtime.runPromise(
-        syncCoordinator.approveIncomingRequest(
-          parsed.requestId,
-          parsed.ownerMnemonic,
-          parsed.ownerId
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* approveRequest() {
+          const parsed =
+            yield* Schema.decodeUnknownEffect(ApproveRequestSchema)(payload);
+          return yield* syncCoordinator.approveIncomingRequest(
+            parsed.requestId,
+            parsed.ownerMnemonic,
+            parsed.ownerId
+          );
+        }).pipe(
+          Effect.catchTag("SchemaError", (issue) =>
+            Effect.logWarning("malformed syncApprovePairingRequest payload", {
+              error: issue.message,
+            }).pipe(Effect.as(false))
+          )
         )
-      );
-    }
+      )
   );
 
-  ipcMain.handle(
+  handleAuthorized(
     CHANNELS.syncDeclinePairingRequest,
-    (_event, payload: unknown) => {
-      if (typeof payload !== "string") {
-        return Promise.resolve();
-      }
-      return runtime.runPromise(
-        syncCoordinator.declineIncomingRequest(payload)
-      );
-    }
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* declineRequest() {
+          const requestId = yield* Schema.decodeUnknownEffect(Schema.String)(
+            payload
+          );
+          yield* syncCoordinator.declineIncomingRequest(requestId);
+        }).pipe(Effect.catchTag("SchemaError", () => Effect.void))
+      )
   );
 
-  ipcMain.handle(CHANNELS.syncPairNearby, async (_event, payload: unknown) => {
-    if (typeof payload !== "string") {
-      return { error: "Invalid peer id", ok: false as const };
-    }
-    try {
-      const value = await runtime.runPromise(
-        syncCoordinator.pairWithNearbyPeer(payload)
-      );
-      return { ok: true as const, value };
-    } catch (error) {
-      return { error: errorText(error), ok: false as const };
-    }
-  });
-
-  ipcMain.handle(CHANNELS.syncJoinLibrary, async (_event, payload: unknown) => {
-    if (typeof payload !== "string") {
-      return { error: "Invalid pairing input", ok: false as const };
-    }
-    try {
-      const value = await runtime.runPromise(
-        syncCoordinator.joinWithInput(payload)
-      );
-      return { ok: true as const, value };
-    } catch (error) {
-      return { error: errorText(error), ok: false as const };
-    }
-  });
-
-  ipcMain.handle(CHANNELS.syncRemovePairedPeer, (_event, payload: unknown) => {
-    if (typeof payload !== "string") {
-      return Promise.resolve();
-    }
-    return runtime.runPromise(syncCoordinator.removePairedPeer(payload));
-  });
-
-  ipcMain.handle(CHANNELS.syncSetMdnsEnabled, (_event, payload: unknown) => {
-    if (typeof payload !== "boolean") {
-      return Promise.resolve();
-    }
-    return runtime.runPromise(syncCoordinator.setMdnsEnabled(payload));
-  });
-
-  ipcMain.handle(
-    CHANNELS.syncSetTailscaleEnabled,
-    (_event, payload: unknown) => {
-      if (typeof payload !== "boolean") {
-        return Promise.resolve();
-      }
-      return runtime.runPromise(syncCoordinator.setTailscaleEnabled(payload));
-    }
-  );
-
-  ipcMain.handle(
-    CHANNELS.syncAddCustomRelay,
-    async (_event, payload: unknown) => {
-      if (typeof payload !== "string") {
-        return { error: "Invalid relay URL", ok: false as const };
-      }
-      try {
-        const value = await runtime.runPromise(
-          syncCoordinator.addCustomRelay(payload)
+  handleAuthorized(CHANNELS.syncPairNearby, getMainWindow, (_event, payload) =>
+    runtime.runPromise(
+      Effect.gen(function* pairNearby() {
+        const peerId = yield* Schema.decodeUnknownEffect(Schema.String)(
+          payload
         );
-        return { ok: true as const, value };
-      } catch (error) {
-        return { error: errorText(error), ok: false as const };
-      }
-    }
+        return yield* syncCoordinator.pairWithNearbyPeer(peerId);
+      }).pipe(
+        Effect.match({
+          onFailure: (failure) => ({
+            error:
+              Predicate.isObject(failure) && failure._tag === "SchemaError"
+                ? "Invalid peer id"
+                : errorText(failure),
+            ok: false as const,
+          }),
+          onSuccess: (value) => ({ ok: true as const, value }),
+        })
+      )
+    )
   );
 
-  ipcMain.handle(CHANNELS.syncRemoveCustomRelay, (_event, payload: unknown) => {
-    if (typeof payload !== "string") {
-      return Promise.resolve();
-    }
-    return runtime.runPromise(syncCoordinator.removeCustomRelay(payload));
-  });
+  handleAuthorized(CHANNELS.syncJoinLibrary, getMainWindow, (_event, payload) =>
+    runtime.runPromise(
+      Effect.gen(function* joinLibrary() {
+        const input = yield* Schema.decodeUnknownEffect(Schema.String)(payload);
+        return yield* syncCoordinator.joinWithInput(input);
+      }).pipe(
+        Effect.match({
+          onFailure: (failure) => ({
+            error:
+              Predicate.isObject(failure) && failure._tag === "SchemaError"
+                ? "Invalid pairing input"
+                : errorText(failure),
+            ok: false as const,
+          }),
+          onSuccess: (value) => ({ ok: true as const, value }),
+        })
+      )
+    )
+  );
+
+  handleAuthorized(
+    CHANNELS.syncRemovePairedPeer,
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* removePeer() {
+          const peerId = yield* Schema.decodeUnknownEffect(Schema.String)(
+            payload
+          );
+          yield* syncCoordinator.removePairedPeer(peerId);
+        }).pipe(Effect.catchTag("SchemaError", () => Effect.void))
+      )
+  );
+
+  handleAuthorized(
+    CHANNELS.syncSetMdnsEnabled,
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* setMdns() {
+          const enabled = yield* Schema.decodeUnknownEffect(Schema.Boolean)(
+            payload
+          );
+          yield* syncCoordinator.setMdnsEnabled(enabled);
+        }).pipe(Effect.catchTag("SchemaError", () => Effect.void))
+      )
+  );
+
+  handleAuthorized(
+    CHANNELS.syncSetTailscaleEnabled,
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* setTailscale() {
+          const enabled = yield* Schema.decodeUnknownEffect(Schema.Boolean)(
+            payload
+          );
+          yield* syncCoordinator.setTailscaleEnabled(enabled);
+        }).pipe(Effect.catchTag("SchemaError", () => Effect.void))
+      )
+  );
+
+  handleAuthorized(
+    CHANNELS.syncAddCustomRelay,
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* addCustomRelay() {
+          const relayUrl = yield* Schema.decodeUnknownEffect(Schema.String)(
+            payload
+          );
+          return yield* syncCoordinator.addCustomRelay(relayUrl);
+        }).pipe(
+          Effect.match({
+            onFailure: (failure) => ({
+              error:
+                Predicate.isObject(failure) && failure._tag === "SchemaError"
+                  ? "Invalid relay URL"
+                  : errorText(failure),
+              ok: false as const,
+            }),
+            onSuccess: (value) => ({ ok: true as const, value }),
+          })
+        )
+      )
+  );
+
+  handleAuthorized(
+    CHANNELS.syncRemoveCustomRelay,
+    getMainWindow,
+    (_event, payload) =>
+      runtime.runPromise(
+        Effect.gen(function* removeCustomRelay() {
+          const relayId = yield* Schema.decodeUnknownEffect(Schema.String)(
+            payload
+          );
+          yield* syncCoordinator.removeCustomRelay(relayId);
+        }).pipe(Effect.catchTag("SchemaError", () => Effect.void))
+      )
+  );
 };

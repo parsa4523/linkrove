@@ -1,5 +1,5 @@
-// Network fully stubbed; sniffer, caps, abort and headers run against real
-// Response objects. No live network.
+// Network and DNS fully stubbed; sniffer, caps, abort and headers run against
+// real Response objects. No live network.
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -7,6 +7,10 @@ import {
   fetchOembedThumbnail,
   sniffImageMime,
 } from "./capture-fetch";
+
+vi.mock("node:dns/promises", () => ({
+  lookup: () => Promise.resolve([{ address: "93.184.216.34", family: 4 }]),
+}));
 
 const bytesOf = (...values: number[]): Uint8Array => Uint8Array.from(values);
 

@@ -11,7 +11,9 @@ interface CardHeights {
   readonly observe: (id: string) => Ref<HTMLDivElement>;
 }
 
-export const useCardHeights = (): CardHeights => {
+export const useCardHeights = (
+  validIds?: ReadonlyMap<string, unknown>
+): CardHeights => {
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(
     () => new Map()
   );
@@ -19,6 +21,33 @@ export const useCardHeights = (): CardHeights => {
   const elementById = useRef(new Map<string, Element>());
   const callbacks = useRef(new Map<string, Ref<HTMLDivElement>>());
   const observerRef = useRef<ResizeObserver | null>(null);
+  const validIdsRef = useRef(validIds);
+
+  useEffect(() => {
+    validIdsRef.current = validIds;
+    if (validIds === undefined) {
+      return;
+    }
+    setHeights((previous) => {
+      let pruned = false;
+      for (const id of previous.keys()) {
+        if (!validIds.has(id)) {
+          pruned = true;
+          break;
+        }
+      }
+      if (!pruned) {
+        return previous;
+      }
+      const next = new Map<string, number>();
+      for (const [id, height] of previous) {
+        if (validIds.has(id)) {
+          next.set(id, height);
+        }
+      }
+      return next;
+    });
+  }, [validIds]);
 
   // The observer lives in an effect (not render-body lazy init): StrictMode's
   // simulated unmount nulls it and refs never re-attach, so a render-time
@@ -72,6 +101,18 @@ export const useCardHeights = (): CardHeights => {
       }
       if (element === null) {
         elementById.current.delete(id);
+        callbacks.current.delete(id);
+        const currentValid = validIdsRef.current;
+        if (currentValid === undefined || !currentValid.has(id)) {
+          setHeights((previous) => {
+            if (!previous.has(id)) {
+              return previous;
+            }
+            const next = new Map(previous);
+            next.delete(id);
+            return next;
+          });
+        }
         return;
       }
       idByElement.current.set(element, id);

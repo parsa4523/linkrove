@@ -41,12 +41,8 @@ export const toCardRow = (row: {
 }): CardRow => ({
   aspect: row.aspect,
   ...(row.cardSize === undefined ? {} : { cardSize: row.cardSize }),
-  ...(row.coverHeight === undefined || row.coverHeight === null
-    ? {}
-    : { coverHeight: row.coverHeight }),
-  ...(row.coverWidth === undefined || row.coverWidth === null
-    ? {}
-    : { coverWidth: row.coverWidth }),
+  coverHeight: row.coverHeight ?? null,
+  coverWidth: row.coverWidth ?? null,
   createdAt: row.createdAt === null ? null : new Date(row.createdAt),
   deletedAt: row.deletedAt === null ? null : new Date(row.deletedAt),
   favoritedAt:
@@ -184,7 +180,7 @@ export const viewTitleOf = (args: ViewTitleArgs): string => {
   if (args.currentCollectionId !== null) {
     return args.collectionNameOf(args.currentCollectionId);
   }
-  return "All bookmarks";
+  return "Library";
 };
 
 export interface CrumbRow {

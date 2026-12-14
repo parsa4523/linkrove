@@ -1,9 +1,17 @@
 // Page-metadata extraction tests: inline HTML fixtures, no network - the
 // logo-favicon resolver is stubbed (the real one validates candidates with
 // live fetches; see page-metadata.ts).
+import type { PageMetadata } from "@bookmark/extension-protocol";
+import { SqlError } from "@bookmark/server-core/sql";
+import type { PageMetadataRow } from "@bookmark/server-core/sql";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { createExtractPageMetadata, isWebUrl } from "./page-metadata";
+import {
+  createExtractPageMetadata,
+  isWebUrl,
+  metadataForUrl,
+} from "./page-metadata";
 import type { LogoFaviconOptions } from "./page-metadata";
 
 /** Resolver stub: accepts every candidate so markup icons resolve as logo. */
@@ -125,5 +133,99 @@ describe("extractPageMetadata", () => {
     await expect(extract(pageUrl, maskOnlyHtml)).resolves.toMatchObject({
       logo: "https://example.com/favicon.ico",
     });
+
+    const queryExtHtml = `<!doctype html><html><head>
+      <link rel="icon" href="/favicon.ico?v=1">
+      <link rel="icon" href="/brand.png?v=2#frag">
+    </head><body></body></html>`;
+    await expect(extract(pageUrl, queryExtHtml)).resolves.toMatchObject({
+      logo: "https://example.com/brand.png?v=2#frag",
+    });
+  });
+});
+
+describe("metadataForUrl", () => {
+  const NOW = 1_700_000_000_000;
+
+  it("caches rich-eligible URLs even when enrichment yields null (no API hammer loop)", async () => {
+    const cache = new Map<string, PageMetadataRow>();
+    const sql = {
+      pageMetadataGet: (url: string) =>
+        Effect.sync(() => cache.get(url) ?? null),
+      pageMetadataSet: (url: string, meta: PageMetadata, nowMs: number) =>
+        Effect.sync(() => {
+          cache.set(url, {
+            description: meta.description,
+            fetchedAt: nowMs,
+            image: meta.image,
+            logo: meta.logo,
+            ...(meta.rich === undefined ? {} : { rich: meta.rich }),
+            title: meta.title,
+          });
+        }),
+    };
+    let fetchCalls = 0;
+    const loader = metadataForUrl({ runPromise: Effect.runPromise }, sql, {
+      enrich: ({ base }) => Promise.resolve(base),
+      extract: () =>
+        Promise.resolve({
+          description: null,
+          image: null,
+          logo: null,
+          title: "Private Repo",
+        }),
+      fetchHtml: () => {
+        fetchCalls += 1;
+        return Promise.resolve(
+          "<html><head><title>Private Repo</title></head></html>"
+        );
+      },
+      now: () => NOW,
+    });
+
+    const url = "https://github.com/org/private-repo";
+    const first = await loader(url);
+    const second = await loader(url);
+    expect(first?.title).toBe("Private Repo");
+    expect(second?.title).toBe("Private Repo");
+    expect(second?.rich).toBeUndefined();
+    expect(fetchCalls).toBe(1);
+  });
+
+  it("returns already-computed metadata without double-fetching when SQLite write fails", async () => {
+    const sql = {
+      pageMetadataGet: () => Effect.sync(() => null),
+      pageMetadataSet: () =>
+        Effect.fail(
+          new SqlError({ cause: "disk full", message: "write failed" })
+        ),
+    };
+    let fetchCalls = 0;
+    const loader = metadataForUrl({ runPromise: Effect.runPromise }, sql, {
+      enrich: ({ base }) => Promise.resolve(base),
+      extract: () =>
+        Promise.resolve({
+          description: "Desc",
+          image: null,
+          logo: null,
+          title: "Article",
+        }),
+      fetchHtml: () => {
+        fetchCalls += 1;
+        return Promise.resolve(
+          "<html><head><title>Article</title></head></html>"
+        );
+      },
+      now: () => NOW,
+    });
+
+    const result = await loader("https://example.com/article");
+    expect(result).toEqual({
+      description: "Desc",
+      image: null,
+      logo: null,
+      title: "Article",
+    });
+    expect(fetchCalls).toBe(1);
   });
 });

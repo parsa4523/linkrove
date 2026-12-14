@@ -33,18 +33,26 @@ import type { SyncSnapshot } from "../lib/bridge";
 
 const run = createRun(
   createEvoluDeps({
-    console: createConsole({ level: "log" }),
+    console: createConsole({ level: import.meta.env.DEV ? "log" : "warn" }),
   })
 );
 
 export type AppEvolu = AppOwnerEvolu<BookmarkSchema>;
 
-/** Shared deps: syncState feeds useOwnerSyncStatus; evoluError the boundary. */
+/** Shared deps: syncState feeds useOwnerSyncStatus; evoluError surfaces errors. */
 export const evoluDeps: EvoluDeps = run.deps;
+
+evoluDeps.evoluError.subscribe(() => {
+  const error = evoluDeps.evoluError.get();
+  if (error !== null) {
+    console.error("[evolu] database error:", error);
+  }
+});
 
 const binding = createEvoluBinding<BookmarkSchema>();
 
-export const { EvoluAppProvider, useEvolu, useEvoluApp, useQuery } = binding;
+export const { EvoluAppProvider, useEvolu, useEvoluApp, useQueries, useQuery } =
+  binding;
 export const useOwnerSyncStatus = (): OwnerSyncStatus =>
   binding.useOwnerSyncStatus(evoluDeps.syncState);
 
@@ -123,10 +131,20 @@ void (async () => {
     let activeUnuse: UnuseOwner | null = null;
     let activeTransportKey = "";
     let fallbackUrls: readonly string[] = [];
+    let reconcileQueue: Promise<void> = Promise.resolve();
 
-    const reconcileTransports = async (): Promise<void> => {
+    const releaseActiveTransports = (): void => {
+      activeUnuse?.();
+      activeUnuse = null;
+      activeTransportKey = "";
+    };
+
+    const runReconcile = async (): Promise<void> => {
       const current = app.current.get();
       if (current === null) {
+        releaseActiveTransports();
+        activeOwnerId = null;
+        activeEvoluInstance = null;
         return;
       }
       const ownerId = current.appOwner.id;
@@ -137,8 +155,7 @@ void (async () => {
       }
 
       if (activeEvoluInstance !== evolu) {
-        activeUnuse = null;
-        activeTransportKey = "";
+        releaseActiveTransports();
         activeEvoluInstance = evolu;
       }
 
@@ -153,6 +170,7 @@ void (async () => {
           : fallbackUrls;
       const transports = buildTransports(ownerId, urls);
       if (transports.length === 0) {
+        releaseActiveTransports();
         return;
       }
 
@@ -166,11 +184,26 @@ void (async () => {
       const prevUnuse = activeUnuse;
       const [first, ...rest] = transports;
       if (first === undefined) {
+        releaseActiveTransports();
         return;
       }
       activeUnuse = evolu.useOwner(current.appOwner, [first, ...rest]);
       activeTransportKey = nextKey;
       prevUnuse?.();
+    };
+
+    const reconcileTransports = (): Promise<void> => {
+      const previous = reconcileQueue;
+      const task = (async () => {
+        await previous;
+        try {
+          await runReconcile();
+        } catch (error) {
+          console.error("[evolu] transport reconciliation failed:", error);
+        }
+      })();
+      reconcileQueue = task;
+      return task;
     };
 
     bridge.onSyncState((snapshot) => {
@@ -180,15 +213,19 @@ void (async () => {
 
     bridge.onSyncPairingCompleted((event) => {
       void (async () => {
-        const currentOwnerId = app.current.get()?.appOwner.id;
-        if (event.ownerId === currentOwnerId) {
-          return;
+        try {
+          const currentOwnerId = app.current.get()?.appOwner.id;
+          if (event.ownerId === currentOwnerId) {
+            return;
+          }
+          const parsed = Mnemonic.fromUnknown(event.ownerMnemonic);
+          if (!parsed.ok) {
+            return;
+          }
+          await app.add(mnemonicToOwnerSecret(parsed.value));
+        } catch (error) {
+          console.error("[evolu] pairing owner switch failed:", error);
         }
-        const parsed = Mnemonic.fromUnknown(event.ownerMnemonic);
-        if (!parsed.ok) {
-          return;
-        }
-        await app.add(mnemonicToOwnerSecret(parsed.value));
       })();
     });
 
@@ -205,8 +242,8 @@ void (async () => {
     }
     setSyncSnapshot(initialSync);
     await reconcileTransports();
-  } catch {
-    // Plain-browser dev or unavailable bridge: Evolu runs local-only.
+  } catch (error) {
+    console.warn("[evolu] sync bootstrap skipped:", error);
   }
 })();
 

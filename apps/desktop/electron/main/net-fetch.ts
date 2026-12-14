@@ -1,29 +1,55 @@
-// Uses Electron's Chromium network stack (`net.fetch`) inside the Electron
-// main process so macOS system proxies/VPNs are honored, while keeping plain
-// `globalThis.fetch` under Node/Vitest (preserving `vi.stubGlobal("fetch")`).
+// Uses an isolated non-persistent Electron session (`bookmark-net-fetch`) inside
+// Electron main so macOS system proxies/VPNs are honored without leaking cookies
+// or invoking custom protocol handlers, while keeping plain `globalThis.fetch`
+// under Node/Vitest (preserving `vi.stubGlobal("fetch")`).
 
-let cachedFetch: typeof fetch | null = null;
+interface ElectronSessionFetch {
+  readonly fetch: (
+    input: string,
+    init?: RequestInit & { readonly bypassCustomProtocolHandlers?: boolean }
+  ) => Promise<Response>;
+}
+
+let cachedElectronSession: ElectronSessionFetch | null = null;
+let electronSessionLookupFailed = false;
+
+const getElectronSession = async (): Promise<ElectronSessionFetch | null> => {
+  if (cachedElectronSession !== null) {
+    return cachedElectronSession;
+  }
+  if (
+    electronSessionLookupFailed ||
+    typeof process === "undefined" ||
+    process.versions?.electron === undefined
+  ) {
+    return null;
+  }
+  try {
+    const electron = await import("electron");
+    if (typeof electron.session?.fromPartition === "function") {
+      const isolated = electron.session.fromPartition("bookmark-net-fetch");
+      if (typeof isolated.fetch === "function") {
+        cachedElectronSession = isolated as unknown as ElectronSessionFetch;
+        return cachedElectronSession;
+      }
+    }
+  } catch {
+    electronSessionLookupFailed = true;
+  }
+  return null;
+};
 
 export const electronFetch = async (
   input: string | URL,
   init?: RequestInit
 ): Promise<Response> => {
-  if (cachedFetch !== null) {
-    return cachedFetch(input, init);
+  const isolatedSession = await getElectronSession();
+  if (isolatedSession !== null) {
+    return isolatedSession.fetch(String(input), {
+      ...init,
+      bypassCustomProtocolHandlers: true,
+      credentials: "omit",
+    });
   }
-  if (
-    typeof process !== "undefined" &&
-    process.versions?.electron !== undefined
-  ) {
-    try {
-      const electron = await import("electron");
-      if (typeof electron.net?.fetch === "function") {
-        cachedFetch = electron.net.fetch as typeof fetch;
-        return cachedFetch(input, init);
-      }
-    } catch {
-      // Fall back to global fetch if electron net is unavailable.
-    }
-  }
-  return fetch(input, init);
+  return globalThis.fetch(input, init);
 };

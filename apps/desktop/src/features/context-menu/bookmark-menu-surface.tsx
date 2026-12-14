@@ -16,6 +16,7 @@ export interface BookmarkMenuSurfaceProps extends BookmarkMenuHandlers {
   readonly className?: string;
   readonly moveTargets: readonly MoveTarget[];
   readonly rows: readonly CardRow[];
+  readonly selectedIds?: ReadonlySet<string>;
 }
 
 export const BookmarkMenuSurface = ({
@@ -30,7 +31,9 @@ export const BookmarkMenuSurface = ({
   onPermanentDelete,
   onRestore,
   onToggleFavorite,
+  onToggleSelect,
   rows,
+  selectedIds,
 }: BookmarkMenuSurfaceProps) => {
   const rowById = useMemo(
     (): ReadonlyMap<string, CardRow> =>
@@ -50,8 +53,10 @@ export const BookmarkMenuSurface = ({
           onPermanentDelete={onPermanentDelete}
           onRestore={onRestore}
           onToggleFavorite={onToggleFavorite}
+          onToggleSelect={onToggleSelect}
           parentId={row.parentId}
           row={row}
+          selected={selectedIds?.has(row.id) ?? false}
         />
       )}
       targetOf={(element) => {

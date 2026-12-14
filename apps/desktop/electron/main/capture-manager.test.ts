@@ -310,4 +310,41 @@ describe("makeCaptureManager", () => {
     expect(fetches).toBe(0);
     expect(rows.size).toBe(0);
   });
+
+  it("does not let an icon oversized failure poison a cover request for the same URL", async () => {
+    const { service } = makeFakeStore();
+    let calls = 0;
+    const manager = makeCaptureManager({
+      fetchBytes: (_url, byteCap) => {
+        calls += 1;
+        return Promise.resolve(
+          byteCap <= 1024 * 1024 ? { _tag: "oversized" } : OK_PNG
+        );
+      },
+      log: () => {},
+      now: () => NOW,
+      run: Effect.runPromise,
+      semaphore: Semaphore.makeUnsafe(4),
+      store: service,
+    });
+
+    const iconResult = await manager.capture({
+      byteCap: 1024 * 1024,
+      kind: "icon",
+      remoteUrl: URL_UNDER_TEST,
+    });
+    expect(iconResult).toBeNull();
+
+    const coverResult = await manager.capture({
+      byteCap: 2 * 1024 * 1024,
+      kind: "cover",
+      remoteUrl: URL_UNDER_TEST,
+    });
+    expect(coverResult).toEqual({
+      height: 2,
+      ref: `capture://b/${HASH}.png`,
+      width: 4,
+    });
+    expect(calls).toBe(2);
+  });
 });

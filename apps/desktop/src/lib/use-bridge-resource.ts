@@ -1,9 +1,12 @@
-// Generic cached-bridge-resource: one mechanism for the renderer's
+// Generic cached-bridge-resource: one mechanism for the renderer's LRU
 // cache + in-flight dedupe + optional concurrency-capped IPC loaders and
-// their React hooks (covers, captured images, page metadata). Nulls cache
-// like values; errors degrade to null. Plain-browser dev (bridge stub)
+// their React hooks (covers, captured images, page metadata). Resolved values
+// (including null) cache up to the LRU cap; transient IPC errors are not
+// cached so subsequent mounts can retry. Plain-browser dev (bridge stub)
 // resolves null and cards fall back to their own art.
 import { useEffect, useState } from "react";
+
+const DEFAULT_MAX_CACHE_ENTRIES = 2000;
 
 export interface ResourceState<T> {
   readonly loading: boolean;
@@ -17,55 +20,91 @@ export interface CachedResource<T> {
   readonly useState: (key: string | null) => ResourceState<T>;
 }
 
+const sameState = <T>(
+  previous: ResourceState<T>,
+  loading: boolean,
+  value: T | null
+): ResourceState<T> =>
+  previous.loading === loading && previous.value === value
+    ? previous
+    : { loading, value };
+
 export const createCachedResource = <T>(
   load: (key: string) => Promise<T | null>,
-  options: { readonly maxConcurrent?: number } = {}
+  options: {
+    readonly maxConcurrent?: number;
+    readonly maxEntries?: number;
+  } = {}
 ): CachedResource<T> => {
   const cache = new Map<string, T | null>();
   const inFlight = new Map<string, Promise<T | null>>();
-  const { maxConcurrent } = options;
+  const { maxConcurrent, maxEntries = DEFAULT_MAX_CACHE_ENTRIES } = options;
   const queue: (() => void)[] = [];
   let active = 0;
 
-  const startNext = (): void => {
-    const next = queue.shift();
-    if (next !== undefined) {
-      // Slot handoff: the queued fetch resumes inside its own runFetch.
-      return next();
+  const touchCache = (key: string, value: T | null): void => {
+    if (cache.has(key)) {
+      cache.delete(key);
+    }
+    cache.set(key, value);
+    while (cache.size > maxEntries) {
+      const oldest = cache.keys().next();
+      if (oldest.done === true) {
+        break;
+      }
+      cache.delete(oldest.value);
     }
   };
 
-  const runFetch = async (key: string): Promise<T | null> => {
-    // Await a queue slot when a cap is set and the workers are busy.
+  const acquireSlot = (): Promise<void> | null => {
+    if (maxConcurrent === undefined) {
+      return null;
+    }
+    if (active < maxConcurrent) {
+      active += 1;
+      return null;
+    }
     // oxlint-disable-next-line promise/avoid-new -- slot handoff is the queue
-    await new Promise<void>((resolve) => {
-      if (maxConcurrent === undefined) {
-        resolve();
-        return;
-      }
-      if (active < maxConcurrent) {
-        resolve();
-        return;
-      }
+    return new Promise<void>((resolve) => {
       queue.push(resolve);
     });
-    active += 1;
+  };
+
+  const releaseSlot = (): void => {
+    if (maxConcurrent === undefined) {
+      return;
+    }
+    const next = queue.shift();
+    if (next !== undefined) {
+      // Slot ownership transfers directly to the resumed caller; active stays unchanged.
+      next();
+      return;
+    }
+    active -= 1;
+  };
+
+  const runFetch = async (key: string): Promise<T | null> => {
+    // Acquire synchronously before yielding so concurrent callers respect maxConcurrent.
+    const wait = acquireSlot();
+    if (wait !== null) {
+      await wait;
+    }
     try {
       const resolved = await load(key);
-      cache.set(key, resolved);
+      touchCache(key, resolved);
       return resolved;
     } catch {
-      cache.set(key, null);
+      // Do not cache transient IPC rejections as null so retries can succeed.
       return null;
     } finally {
-      active -= 1;
-      startNext();
+      releaseSlot();
     }
   };
 
   const loader = (key: string): Promise<T | null> => {
-    const cached = cache.get(key);
-    if (cached !== undefined) {
+    if (cache.has(key)) {
+      const cached = cache.get(key) ?? null;
+      touchCache(key, cached);
       return Promise.resolve(cached);
     }
     const pending = inFlight.get(key);
@@ -100,19 +139,21 @@ export const createCachedResource = <T>(
 
     useEffect(() => {
       if (key === null) {
-        setState({ loading: false, value: null });
+        setState((previous) => sameState(previous, false, null));
         return;
       }
       if (cache.has(key)) {
-        setState({ loading: false, value: cache.get(key) ?? null });
+        const cached = cache.get(key) ?? null;
+        touchCache(key, cached);
+        setState((previous) => sameState(previous, false, cached));
         return;
       }
-      setState({ loading: true, value: null });
+      setState((previous) => sameState(previous, true, null));
       let cancelled = false;
       const apply = async (): Promise<void> => {
         const resolved = await loader(key);
         if (cancelled === false) {
-          setState({ loading: false, value: resolved });
+          setState((previous) => sameState(previous, false, resolved));
         }
       };
       void apply();

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { PageMetadata } from "@bookmark/extension-protocol";
 // CoverResolver tests: fakes for store/manager/metadata; the oEmbed leg
 // stubs global fetch. Verifies page_cover-first, candidate precedence
@@ -14,8 +16,12 @@ import type { CaptureManager, CaptureRequest } from "./capture-manager";
 import { makeCoverResolver } from "./cover-resolver";
 import type { ScreenshotResult } from "./screenshot";
 
-const PAGE_URL = "https://example.com/watch?v=abc";
-const THUMB_URL = "https://i.ytimg.com/vi/abc/hqdefault.jpg";
+vi.mock("node:dns/promises", () => ({
+  lookup: () => Promise.resolve([{ address: "93.184.216.34", family: 4 }]),
+}));
+
+const PAGE_URL = "https://example.com/watch?v=dQw4w9WgXcQ";
+const THUMB_URL = "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg";
 const OG_IMAGE_URL = "https://cdn.example.com/og.png";
 const COVER_REF = `capture://b/${"d".repeat(64)}.png`;
 const NOW = 1_700_000_000_000;
@@ -137,7 +143,7 @@ describe("makeCoverResolver", () => {
   });
 
   it("youtube pages capture the derived thumb and pin page_cover", async () => {
-    const YT_URL = "https://www.youtube.com/watch?v=abc";
+    const YT_URL = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
     const { captures, manager } = makeFakes();
     const { pins, service } = makeFakeStore();
     const resolver = makeResolver(service, manager);
@@ -338,5 +344,47 @@ describe("makeCoverResolver", () => {
     const result = await resolver.resolveCover(TWEET_URL);
     expect(result).toBeNull();
     expect(shots).toHaveLength(0);
+  });
+
+  it("deduplicates concurrent resolveCover calls for the same pageUrl", async () => {
+    const PLAIN_URL = "https://plain.example.com/dedupe";
+    const { manager, shots } = makeFakes();
+    const { service } = makeFakeStore();
+    const resolver = makeResolver(
+      service,
+      manager,
+      () => Promise.resolve(null),
+      async (pageUrl) => {
+        shots.push(pageUrl);
+        await sleep(15);
+        return okShot();
+      }
+    );
+    const [a, b] = await Promise.all([
+      resolver.resolveCover(PLAIN_URL),
+      resolver.resolveCover(PLAIN_URL),
+    ]);
+    expect(a).toEqual(b);
+    expect(shots).toHaveLength(1);
+  });
+
+  it("degrades to null instead of rejecting when store reads fail", async () => {
+    const { manager } = makeFakes();
+    const { service } = makeFakeStore();
+    const failingStore: CaptureStoreService = {
+      ...service,
+      get: () => Effect.fail({ _tag: "CaptureStoreError" } as never),
+      getPageCover: () => Effect.fail({ _tag: "CaptureStoreError" } as never),
+      save: () => Effect.fail({ _tag: "CaptureStoreError" } as never),
+    };
+    const resolver = makeResolver(
+      failingStore,
+      manager,
+      () => Promise.resolve(null),
+      () => Promise.resolve(okShot())
+    );
+    await expect(
+      resolver.resolveCover("https://plain.example.com/err")
+    ).resolves.toBeNull();
   });
 });

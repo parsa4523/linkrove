@@ -4,13 +4,14 @@
 import type { PageMetadata } from "@bookmark/extension-protocol";
 import { bookmarkPatch } from "@bookmark/schema/writes";
 import { useEffect, useRef } from "react";
-import type { PointerEvent } from "react";
+import type { MouseEvent, PointerEvent } from "react";
 
 import { applyLibraryWrites } from "../../../evolu/apply";
 import { useEvolu } from "../../../evolu/store";
 import type { ResolvedCover } from "../../../lib/bridge";
 import { asNodeId } from "../../../lib/library";
 import { detectSite } from "../../../lib/site-detect";
+import { isValidUrl } from "../sheet/commits";
 import { CardActions } from "./card-actions";
 import type { CardRow, CardSize } from "./card-spec";
 import { isFresh, tagNamesOf } from "./card-spec";
@@ -62,13 +63,27 @@ export const CardFaceView = ({
   const live = row.deletedAt === null;
   const site = detectSite(row.url ?? "");
   const fresh = live && isFresh(row);
+  const safeHref = row.url !== null && isValidUrl(row.url) ? row.url : null;
   const articleRef = useRef<HTMLElement | null>(null);
+  const rectRef = useRef<DOMRect | null>(null);
+
+  const handlePointerEnter = (): void => {
+    if (!live || articleRef.current === null) {
+      return;
+    }
+    rectRef.current = articleRef.current.getBoundingClientRect();
+  };
+
+  const handlePointerLeave = (): void => {
+    rectRef.current = null;
+  };
 
   const handlePointerMove = (event: PointerEvent<HTMLElement>): void => {
     if (!live || articleRef.current === null) {
       return;
     }
-    const rect = articleRef.current.getBoundingClientRect();
+    const rect = rectRef.current ?? articleRef.current.getBoundingClientRect();
+    rectRef.current = rect;
     articleRef.current.style.setProperty(
       "--mx",
       `${String(event.clientX - rect.left)}px`
@@ -79,6 +94,27 @@ export const CardFaceView = ({
     );
   };
 
+  const handleLinkClick = (event: MouseEvent<HTMLAnchorElement>): void => {
+    if (onToggleSelect === undefined) {
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || selectionMode === true) {
+      event.preventDefault();
+      event.stopPropagation();
+      onToggleSelect(row.id, true);
+    }
+  };
+
+  const handleArticleClick = (event: MouseEvent<HTMLElement>): void => {
+    if (!live || onToggleSelect === undefined) {
+      return;
+    }
+    if (event.metaKey || event.ctrlKey || selectionMode === true) {
+      event.preventDefault();
+      onToggleSelect(row.id, true);
+    }
+  };
+
   return (
     <article
       className={`${CARD_CLASS}${live ? "" : TRASHED_CLASS}${
@@ -86,6 +122,9 @@ export const CardFaceView = ({
       }`}
       data-bookmark-id={row.id}
       data-selected={selected === true ? "true" : undefined}
+      onClick={live ? handleArticleClick : undefined}
+      onPointerEnter={live ? handlePointerEnter : undefined}
+      onPointerLeave={live ? handlePointerLeave : undefined}
       onPointerMove={live ? handlePointerMove : undefined}
       ref={articleRef}
     >
@@ -95,12 +134,13 @@ export const CardFaceView = ({
           <span aria-hidden className="card-sheen-border" />
         </>
       ) : null}
-      {live && row.url !== null ? (
+      {live && safeHref !== null ? (
         <a
           aria-label={row.title === "" ? "Untitled" : row.title}
           className="absolute inset-0 z-0 rounded-2xl"
           draggable={false}
-          href={row.url}
+          href={safeHref}
+          onClick={handleLinkClick}
           rel="noopener noreferrer"
           target="_blank"
         />
@@ -180,8 +220,12 @@ export const CardFace = ({
   // One-time commit: the first resolve carrying dims writes them onto the
   // node, so later sessions render the ratio without re-resolving.
   const dimsCommitted = useRef(false);
-  const dimsToCommit =
-    row.coverWidth === null || row.coverHeight === null ? cover : null;
+  const missingDims =
+    row.coverWidth === null ||
+    row.coverWidth === undefined ||
+    row.coverHeight === null ||
+    row.coverHeight === undefined;
+  const dimsToCommit = missingDims ? cover : null;
   useEffect(() => {
     if (
       dimsCommitted.current ||

@@ -1,7 +1,6 @@
 // Flow-masonry layout tests: pure geometry, no DOM. Expectations derive from
 // the greedy shortest-column contract (ties → lowest column index) and the
 // 420px estimate that covers cards the ResizeObserver has not measured yet.
-import { arrayMove } from "@dnd-kit/sortable";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -20,6 +19,19 @@ import {
 
 const heightMap = (entries: Record<string, number>): Map<string, number> =>
   new Map(Object.entries(entries));
+
+const arrayMove = <T>(
+  items: readonly T[],
+  from: number,
+  to: number
+): readonly T[] => {
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  if (moved !== undefined) {
+    next.splice(to, 0, moved);
+  }
+  return next;
+};
 
 describe("columnCountOf", () => {
   it("seats zero and negative widths in one column", () => {
@@ -206,7 +218,7 @@ describe("sectionOfOrder", () => {
   const age = (days: number): Date => new Date(now - days * DAY);
 
   it("bands recency into Today / This week / Earlier", () => {
-    const groups = sectionOfOrder(
+    const bands = sectionOfOrder(
       ["a", "b", "c", "d"],
       new Map([
         ["a", age(0.1)],
@@ -215,43 +227,82 @@ describe("sectionOfOrder", () => {
         ["d", age(0.5)],
       ])
     );
-    expect(groups).toEqual([["a", "d"], ["b"], ["c"]]);
+    expect(bands).toEqual([
+      { ids: ["a", "d"], key: "today", label: "Today" },
+      { ids: ["b"], key: "week", label: "This week" },
+      { ids: ["c"], key: "earlier", label: "Earlier" },
+    ]);
   });
 
-  it("returns a single unlabelled group when nothing is fresh", () => {
-    const groups = sectionOfOrder(
+  it("labels Earlier accurately when Today and Earlier exist with empty This week", () => {
+    const bands = sectionOfOrder(
+      ["today-1", "older-1"],
+      new Map([
+        ["today-1", age(0.2)],
+        ["older-1", age(30)],
+      ])
+    );
+    expect(bands).toEqual([
+      { ids: ["today-1"], key: "today", label: "Today" },
+      { ids: ["older-1"], key: "earlier", label: "Earlier" },
+    ]);
+  });
+
+  it("sections This week and Earlier when Today is empty", () => {
+    const bands = sectionOfOrder(
+      ["week-1", "older-1"],
+      new Map([
+        ["week-1", age(3)],
+        ["older-1", age(20)],
+      ])
+    );
+    expect(bands).toEqual([
+      { ids: ["week-1"], key: "week", label: "This week" },
+      { ids: ["older-1"], key: "earlier", label: "Earlier" },
+    ]);
+  });
+
+  it("returns a single unlabelled band when all items fall in one band", () => {
+    const bands = sectionOfOrder(
       ["a", "b"],
       new Map([
         ["a", age(10)],
         ["b", age(40)],
       ])
     );
-    expect(groups).toEqual([["a", "b"]]);
+    expect(bands).toEqual([{ ids: ["a", "b"], key: "all", label: null }]);
   });
 
-  it("routes rows without a date to the older band", () => {
-    const groups = sectionOfOrder(
+  it("routes rows without a date to the Earlier band", () => {
+    const bands = sectionOfOrder(
       ["a", "b"],
       new Map([
         ["a", null],
         ["b", age(0.2)],
       ])
     );
-    expect(groups).toEqual([["b"], ["a"]]);
+    expect(bands).toEqual([
+      { ids: ["b"], key: "today", label: "Today" },
+      { ids: ["a"], key: "earlier", label: "Earlier" },
+    ]);
   });
 });
 
 describe("layoutSectionedWall", () => {
   it("reserves the header band above each labelled section's cards", () => {
     const laid = layoutSectionedWall(
-      [["a", "b"], ["c"]],
-      ["Today", "This week"],
+      [
+        { ids: ["a", "b"], key: "today", label: "Today" },
+        { ids: ["c"], key: "earlier", label: "Earlier" },
+      ],
       heightMap({ a: 100, b: 100, c: 100 }),
       100,
       0,
       1
     );
     expect(laid.sections).toHaveLength(2);
+    expect(laid.sections[0]?.key).toBe("today");
+    expect(laid.sections[0]?.label).toBe("Today");
     expect(laid.sections[0]?.top).toBe(0);
     expect(laid.sections[0]?.positions.get("a")).toEqual({
       x: 0,
@@ -262,6 +313,8 @@ describe("layoutSectionedWall", () => {
       y: SECTION_HEADER_HEIGHT + 100,
     });
     const secondTop = SECTION_HEADER_HEIGHT + 200;
+    expect(laid.sections[1]?.key).toBe("earlier");
+    expect(laid.sections[1]?.label).toBe("Earlier");
     expect(laid.sections[1]?.top).toBe(secondTop);
     expect(laid.sections[1]?.positions.get("c")).toEqual({
       x: 0,
@@ -272,8 +325,7 @@ describe("layoutSectionedWall", () => {
 
   it("lays an unlabelled single group flat from the top", () => {
     const laid = layoutSectionedWall(
-      [["a", "b"]],
-      [null],
+      [{ ids: ["a", "b"], key: "all", label: null }],
       heightMap({ a: 100, b: 100 }),
       100,
       0,
@@ -286,8 +338,7 @@ describe("layoutSectionedWall", () => {
 
   it("returns an empty layout for zero columns", () => {
     const laid = layoutSectionedWall(
-      [["a"]],
-      ["Today"],
+      [{ ids: ["a"], key: "today", label: "Today" }],
       heightMap({}),
       100,
       0,

@@ -1,14 +1,12 @@
 // Drag & drop for the whole app surface (sidebar tree + masonry wall). Drop
 // decision tree:
 //   - tree collection/root rows -> onMoveNode(nodeId, collectionId|null)
-//   - collection-kind cards     -> into (move into the collection)
 //   - plain cards               -> not drop targets (manual order is retired)
 // Plan math lives in move-rules.ts; this shell only translates events.
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  MeasuringStrategy,
   PointerSensor,
   closestCenter,
   pointerWithin,
@@ -18,11 +16,9 @@ import {
 import type {
   CollisionDetection,
   DragEndEvent,
-  DragOverEvent,
   DragStartEvent,
 } from "@dnd-kit/core";
-import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { createContext, useContext, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { DragCardClone, WallRegistrationProvider } from "./dnd-wall";
@@ -41,26 +37,14 @@ export interface DndPayload {
 export const collectionDroppableId = (collectionId: string): string =>
   `collection:${collectionId}`;
 
-/** Droppable id of the tree root ("All bookmarks") row. */
+/** Droppable id of the tree root ("Library") row. */
 export const ROOT_DROPPABLE_ID = "collection:root";
 
-export type DndEdge = "into-over" | null;
-
-interface DndEdgeContextValue {
-  readonly edgeFor: (rowId: string) => DndEdge;
-}
-
-const DndEdgeContext = createContext<DndEdgeContextValue>({
-  edgeFor: () => null,
-});
-
-/** Insertion-ring state for the hovered collection card during a drag. */
-export const useDndEdge = (rowId: string): DndEdge =>
-  useContext(DndEdgeContext).edgeFor(rowId);
-
 interface ActiveDrag {
+  readonly cardData: DragCardData | null;
   readonly id: string;
   readonly payload: DndPayload;
+  readonly width: number;
 }
 
 /** pointerWithin over gaps, closestCenter for keyboard / non-pointer drags. */
@@ -100,6 +84,8 @@ interface WallState {
   columnWidth: number | null;
 }
 
+const DEFAULT_CLONE_WIDTH = 280;
+
 export const BookmarkDndContext = ({
   children,
   onMoveNode,
@@ -107,7 +93,6 @@ export const BookmarkDndContext = ({
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
       keyboardCodes: {
         cancel: ["Escape"],
         end: ["Space"],
@@ -116,10 +101,6 @@ export const BookmarkDndContext = ({
     })
   );
   const [active, setActive] = useState<ActiveDrag | null>(null);
-  const [edge, setEdge] = useState<{
-    readonly id: string;
-    readonly into: boolean;
-  } | null>(null);
   const wallRef = useRef<WallState>({
     cardDataOf: null,
     columnWidth: null,
@@ -139,44 +120,17 @@ export const BookmarkDndContext = ({
     []
   );
 
-  const edgeFor = useMemo(
-    () =>
-      (rowId: string): DndEdge =>
-        edge?.id === rowId && edge.into ? "into-over" : null,
-    [edge]
-  );
-  const edgeContext = useMemo(() => ({ edgeFor }), [edgeFor]);
-
-  const clearDrag = (): void => {
-    setActive(null);
-    setEdge(null);
-  };
-
   const handleDragStart = (event: DragStartEvent): void => {
     const payload = payloadOf(event.active.data.current);
     if (payload === null) {
       return;
     }
-    setActive({ id: String(event.active.id), payload });
-  };
-
-  const handleDragOver = (event: DragOverEvent): void => {
-    if (active === null) {
-      return;
-    }
-    const { over } = event;
-    const overPayload = payloadOf(over?.data.current);
-    if (over === null || overPayload === null) {
-      setEdge(null);
-      return;
-    }
-    // Only collection-kind targets keep a drop affordance: the ring.
-    const into =
-      overPayload.kind === "collection" || overPayload.type !== "card";
-    const id = String(over.id);
-    setEdge((previous) =>
-      previous?.id === id && previous.into === into ? previous : { id, into }
-    );
+    setActive({
+      cardData: wallRef.current.cardDataOf?.(payload.nodeId) ?? null,
+      id: String(event.active.id),
+      payload,
+      width: wallRef.current.columnWidth ?? DEFAULT_CLONE_WIDTH,
+    });
   };
 
   const handleDragEnd = (event: DragEndEvent): void => {
@@ -191,12 +145,9 @@ export const BookmarkDndContext = ({
         return;
       }
       const draggedId = current.payload.nodeId;
-      // Tree rows and collection-kind cards move into the target (null =
-      // root). Dropping on the dragged node itself is a no-op.
+      // Tree rows move dragged nodes into the target collection (null = root).
       if (
-        (overPayload.type === "collection" ||
-          overPayload.type === "root" ||
-          overPayload.kind === "collection") &&
+        (overPayload.type === "collection" || overPayload.type === "root") &&
         draggedId !== overPayload.nodeId
       ) {
         onMoveNode(
@@ -205,42 +156,30 @@ export const BookmarkDndContext = ({
         );
       }
     } finally {
-      clearDrag();
+      setActive(null);
     }
   };
 
   const handleDragCancel = (): void => {
-    clearDrag();
+    setActive(null);
   };
-
-  const activeData =
-    active === null || wallRef.current.cardDataOf === null
-      ? null
-      : wallRef.current.cardDataOf(active.payload.nodeId);
 
   return (
     <DndContext
       collisionDetection={pointerOrClosest}
-      measuring={{ droppable: { strategy: MeasuringStrategy.Always } }}
       onDragCancel={handleDragCancel}
       onDragEnd={handleDragEnd}
-      onDragOver={handleDragOver}
       onDragStart={handleDragStart}
       sensors={sensors}
     >
-      <DndEdgeContext.Provider value={edgeContext}>
-        <WallRegistrationProvider value={registration}>
-          {children}
-        </WallRegistrationProvider>
-        <DragOverlay dropAnimation={null}>
-          {active === null || activeData === null ? null : (
-            <DragCardClone
-              cardData={activeData}
-              width={wallRef.current.columnWidth ?? 280}
-            />
-          )}
-        </DragOverlay>
-      </DndEdgeContext.Provider>
+      <WallRegistrationProvider value={registration}>
+        {children}
+      </WallRegistrationProvider>
+      <DragOverlay dropAnimation={null}>
+        {active === null || active.cardData === null ? null : (
+          <DragCardClone cardData={active.cardData} width={active.width} />
+        )}
+      </DragOverlay>
     </DndContext>
   );
 };

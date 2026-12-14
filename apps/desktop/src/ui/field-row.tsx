@@ -10,7 +10,7 @@ const fieldRowVariants = tv({
   slots: {
     control: "flex min-w-0 flex-wrap gap-2",
     label:
-      "text-ink-3 tracking-label mb-2 font-sans text-xs leading-none font-semibold uppercase",
+      "text-ink-3 tracking-label mb-2 block font-sans text-xs leading-none font-semibold uppercase",
     root: "mt-5",
   },
   variants: {
@@ -28,14 +28,26 @@ const fieldRowVariants = tv({
 interface FieldRowProps {
   readonly children: ReactNode;
   readonly first?: boolean;
+  readonly htmlFor?: string;
   readonly label: string;
 }
 
-export const FieldRow = ({ children, first = false, label }: FieldRowProps) => {
+export const FieldRow = ({
+  children,
+  first = false,
+  htmlFor,
+  label,
+}: FieldRowProps) => {
   const styles = fieldRowVariants({ first });
   return (
     <div className={styles.root()}>
-      <div className={styles.label()}>{label}</div>
+      {htmlFor === undefined ? (
+        <div className={styles.label()}>{label}</div>
+      ) : (
+        <label className={styles.label()} htmlFor={htmlFor}>
+          {label}
+        </label>
+      )}
       <div className={styles.control()}>{children}</div>
     </div>
   );

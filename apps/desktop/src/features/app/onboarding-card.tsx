@@ -20,7 +20,7 @@ const onboardingVariants = tv({
         dot: "border-line text-ink-faint border",
       },
       true: {
-        dot: "bg-fresh text-white",
+        dot: "bg-fresh text-on-fresh",
       },
     },
   },
@@ -31,7 +31,6 @@ export interface OnboardingCardProps {
   readonly onAddBookmark: () => void;
   readonly onOpenSettings: () => void;
   readonly pairedBrowsers: number;
-  readonly sourcesHealthy: boolean;
 }
 
 export interface OnboardingStep {
@@ -108,7 +107,7 @@ export const OnboardingCard = ({
     {
       done: bookmarkCount > 0,
       id: "saved",
-      label: "Save your first link",
+      label: "Save your first bookmark",
       onClick: onAddBookmark,
     },
   ];

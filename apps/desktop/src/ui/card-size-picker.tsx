@@ -3,7 +3,7 @@ import type { NodeSizeValue } from "@bookmark/schema/schema";
 // override (Auto | Compact | Standard | Tall), matching AspectRatioPicker's
 // roving-tabindex radiogroup keyboard contract.
 import { motion } from "motion/react";
-import { useRef } from "react";
+import { useId, useRef } from "react";
 import { tv } from "tailwind-variants";
 
 import { POP_SPRING } from "./motion";
@@ -46,6 +46,7 @@ interface CardSizePickerProps {
 }
 
 export const CardSizePicker = ({ onPick, size }: CardSizePickerProps) => {
+  const pillLayoutId = useId();
   const checked = SIZES.findIndex((option) => option.id === size);
   const activeIndex = checked === -1 ? 0 : checked;
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -95,7 +96,7 @@ export const CardSizePicker = ({ onPick, size }: CardSizePickerProps) => {
             {isChecked ? (
               <motion.span
                 className={tabStyles.pill()}
-                layoutId="card-size-pill"
+                layoutId={pillLayoutId}
                 transition={POP_SPRING}
               />
             ) : null}

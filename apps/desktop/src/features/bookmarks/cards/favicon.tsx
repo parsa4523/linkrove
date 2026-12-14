@@ -1,7 +1,7 @@
 // Favicon <img> with a deterministic letter-tile fallback and persistent
 // capture:// resolution. LetterTile shows only while loading or on hard
 // failure so transparent icons never reveal a colored gradient behind them.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { faviconUrlFor, hueOf } from "../../../lib/site-detect";
 import { useFaviconState } from "./use-cover";
@@ -64,7 +64,7 @@ export const Favicon = ({
       list.push(logoUrl);
     }
     const ddg = faviconUrlFor(host);
-    if (!list.includes(ddg)) {
+    if (ddg !== "" && !list.includes(ddg)) {
       list.push(ddg);
     }
     return list;
@@ -75,12 +75,22 @@ export const Favicon = ({
   const [attempt, setAttempt] = useState(0);
   const [hardFailed, setHardFailed] = useState(false);
   const [loaded, setLoaded] = useState(isLocalCapture);
+  const retryTimerRef = useRef<number | null>(null);
+
+  const clearRetryTimer = (): void => {
+    if (retryTimerRef.current !== null) {
+      window.clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
+    clearRetryTimer();
     setSourceIndex(0);
     setAttempt(0);
     setHardFailed(false);
     setLoaded(isLocalCapture);
+    return clearRetryTimer;
   }, [capturedRef, host, isLocalCapture, logoUrl]);
 
   const src = candidates[sourceIndex] ?? null;
@@ -108,7 +118,7 @@ export const Favicon = ({
         }`}
         decoding="async"
         key={`${src}#${String(attempt)}`}
-        loading="eager"
+        loading="lazy"
         onError={() => {
           if (isLocalCapture) {
             setHardFailed(true);
@@ -121,9 +131,11 @@ export const Favicon = ({
             return;
           }
           if (attempt < MAX_FAVICON_ATTEMPTS) {
-            window.setTimeout(
+            clearRetryTimer();
+            retryTimerRef.current = window.setTimeout(
               () => {
-                setAttempt(attempt + 1);
+                retryTimerRef.current = null;
+                setAttempt((previous) => previous + 1);
               },
               FAVICON_RETRY_DELAY_MS * (attempt + 1)
             );

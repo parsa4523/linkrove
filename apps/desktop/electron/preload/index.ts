@@ -1,6 +1,6 @@
-// Preload: exposes the typed `window.bookmark` API. Wire payload types come
-// from @bookmark/extension-protocol and @bookmark/server-core via type-only
-// imports (erased at compile, so the bundle stays runtime-dependency-free).
+// Preload: exposes the typed `window.bookmark` API. Wire payload and main
+// contract types come from type-only imports (erased at compile, so the CJS
+// sandboxed preload bundle stays runtime-dependency-free).
 import type {
   Browser,
   PageMetadata,
@@ -18,6 +18,9 @@ import type { CustomRelayRecord } from "@bookmark/server-core/sync-identity";
 import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 
+import type { OpenBackupResult, SaveBackupResult } from "../main/backup-ipc";
+import type { ResolvedCover as MainResolvedCover } from "../main/cover-resolver";
+import type { ResolveFaviconInput } from "../main/favicon-resolver";
 import { IPC_CHANNELS } from "../main/ipc-channels";
 
 export interface ConnectedExtension {
@@ -39,34 +42,17 @@ export interface BookmarkConfigInfo {
   readonly relayPort: number;
 }
 
-/** Mirrors ResolvedCover from electron/main/cover-resolver (desktop-owned
- * contract; keep in lockstep). */
-export interface ResolvedCover {
-  readonly height: number | null;
-  readonly ref: string;
-  readonly source: "opengraph" | "screenshot" | "spotify" | "youtube";
-  readonly width: number | null;
-}
+export type ResolvedCover = MainResolvedCover;
 
-export interface ResolveFaviconRequest {
-  readonly host: string;
-  readonly logoUrl?: string | null;
-  readonly pageUrl?: string | null;
-}
+export type ResolveFaviconRequest = ResolveFaviconInput;
 
 export type IpcActionResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly error: string; readonly ok: false };
 
-/** Mirrors SaveBackupResult / OpenBackupResult from electron/main/backup-ipc
- * (desktop-owned contract; keep in lockstep). */
-export type IpcSaveBackupResult =
-  | { readonly ok: true; readonly savedPath: string }
-  | { readonly error: "cancelled" | "write-failed"; readonly ok: false };
+export type IpcSaveBackupResult = SaveBackupResult;
 
-export type IpcOpenBackupResult =
-  | { readonly ok: true; readonly text: string }
-  | { readonly error: "cancelled" | "read-failed"; readonly ok: false };
+export type IpcOpenBackupResult = OpenBackupResult;
 
 export type Unsubscribe = () => void;
 
@@ -89,7 +75,7 @@ export interface BookmarkPreload {
     handler: (snapshot: SyncSnapshot) => void
   ) => Unsubscribe;
   readonly openBackup: () => Promise<IpcOpenBackupResult>;
-  readonly registerEvoluOwnerId: (ownerId: string) => Promise<void>;
+  readonly registerEvoluOwnerId: (ownerId: string) => Promise<boolean>;
   readonly resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   readonly resolveFavicon: (
     input: ResolveFaviconRequest
@@ -170,7 +156,7 @@ const api: BookmarkPreload = {
     ipcRenderer.invoke(
       IPC_CHANNELS.registerEvoluOwnerId,
       ownerId
-    ) as Promise<void>,
+    ) as Promise<boolean>,
   resolveCover: (pageUrl) =>
     ipcRenderer.invoke(
       IPC_CHANNELS.resolveCover,

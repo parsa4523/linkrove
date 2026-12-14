@@ -85,7 +85,11 @@ export const Sidebar = (props: SidebarProps) => (
     </button>
 
     <LibrarySection
-      activeView={props.activeView}
+      activeView={
+        props.activeCollectionId === null && props.activeTagId === null
+          ? props.activeView
+          : null
+      }
       counts={props.counts}
       onSelect={props.onSelectView}
     />

@@ -1,28 +1,21 @@
 // Main-process pipeline: page URL → locally captured cover ref. page_cover
 // first (offline relaunch), then coverOf precedence; every win pins page_cover.
-import { EMPTY_PAGE_METADATA } from "@bookmark/extension-protocol";
 import type { PageMetadata } from "@bookmark/extension-protocol";
 import { parseCaptureRef } from "@bookmark/server-core/capture-store";
 import type {
-  CoverSource,
+  CaptureLookup,
   CaptureStoreService,
+  CoverSource,
+  PageCoverHit,
 } from "@bookmark/server-core/capture-store";
-import type { AppServices } from "@bookmark/server-core/layers";
-import type { SqlClientService } from "@bookmark/server-core/sql";
-import { Effect } from "effect";
-import type { ManagedRuntime } from "effect";
+import type { Effect } from "effect";
 
 import { detectSite } from "../../src/lib/site-detect";
 import { fetchOembedThumbnail } from "./capture-fetch";
 import { COVER_BYTE_CAP, isFailureFresh } from "./capture-manager";
 import type { CaptureManager } from "./capture-manager";
-import { extractPageMetadata, fetchPageHtml, isWebUrl } from "./page-metadata";
-import {
-  enrichPageMetadata,
-  githubRepoOf,
-  isGenericMusicTitle,
-  twitterStatusIdOf,
-} from "./rich-metadata";
+import { githubRepoOf, twitterStatusIdOf } from "./rich-metadata";
+import { isWebUrl } from "./safe-fetch";
 import type { ScreenshotResult } from "./screenshot";
 
 export interface ResolvedCover {
@@ -61,103 +54,6 @@ export interface CoverResolverDeps {
   readonly store: CaptureStoreService;
 }
 
-const needsRichUpgrade = (
-  pageUrl: string,
-  cachedTitle?: string | null
-): boolean => {
-  if (twitterStatusIdOf(pageUrl) !== null || githubRepoOf(pageUrl) !== null) {
-    return true;
-  }
-  const { variant } = detectSite(pageUrl);
-  if (variant === "music" && isGenericMusicTitle(cachedTitle)) {
-    return true;
-  }
-  return variant === "youtube" || variant === "music";
-};
-
-/** The fetchPageMetadata IPC handler body, extracted (lifecycle delegates to it). */
-export const metadataForUrl = (
-  runtime: ManagedRuntime.ManagedRuntime<AppServices, never>,
-  sql: SqlClientService
-): ((pageUrl: string) => Promise<PageMetadata | null>) => {
-  const inFlight = new Map<string, Promise<PageMetadata | null>>();
-
-  const loadMetadata = async (
-    pageUrl: string
-  ): Promise<PageMetadata | null> => {
-    const nowMs = Date.now();
-    try {
-      const cached = await runtime.runPromise(
-        sql.pageMetadataGet(pageUrl, nowMs)
-      );
-      const upgradeGenericMusic =
-        detectSite(pageUrl).variant === "music" &&
-        isGenericMusicTitle(cached?.title);
-      if (
-        cached !== null &&
-        !upgradeGenericMusic &&
-        (cached.rich !== undefined || !needsRichUpgrade(pageUrl, cached.title))
-      ) {
-        return {
-          description: cached.description,
-          image: cached.image,
-          logo: cached.logo,
-          ...(cached.rich === undefined ? {} : { rich: cached.rich }),
-          title: cached.title,
-        };
-      }
-      const html = await fetchPageHtml(pageUrl);
-      const cachedBase: PageMetadata =
-        cached === null
-          ? EMPTY_PAGE_METADATA
-          : {
-              description: cached.description,
-              image: cached.image,
-              logo: cached.logo,
-              title: cached.title,
-            };
-      const base =
-        html === null ? cachedBase : await extractPageMetadata(pageUrl, html);
-      const metadata = await enrichPageMetadata({ base, html, pageUrl });
-      await runtime.runPromise(sql.pageMetadataSet(pageUrl, metadata, nowMs));
-      return metadata;
-    } catch (error) {
-      // Cache errors must not reject the IPC promise — fetch wins over
-      // persistence; the next call retries the write.
-      void runtime.runPromise(
-        Effect.logWarning(
-          "page metadata cache failed; fetching without persistence",
-          {
-            cause: String(error),
-          }
-        )
-      );
-      const html = await fetchPageHtml(pageUrl);
-      const base =
-        html === null
-          ? EMPTY_PAGE_METADATA
-          : await extractPageMetadata(pageUrl, html);
-      return enrichPageMetadata({ base, html, pageUrl });
-    }
-  };
-
-  return (pageUrl) => {
-    const pending = inFlight.get(pageUrl);
-    if (pending !== undefined) {
-      return pending;
-    }
-    const promise = (async (): Promise<PageMetadata | null> => {
-      try {
-        return await loadMetadata(pageUrl);
-      } finally {
-        inFlight.delete(pageUrl);
-      }
-    })();
-    inFlight.set(pageUrl, promise);
-    return promise;
-  };
-};
-
 const candidatesFor = (pageUrl: string): CoverCandidate[] => {
   const site = detectSite(pageUrl);
   const candidates: CoverCandidate[] = [];
@@ -182,6 +78,51 @@ const candidatesFor = (pageUrl: string): CoverCandidate[] => {
 
 export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
   const { log, manager, metadata, now, run, screenshot, store } = deps;
+  const inFlight = new Map<string, Promise<ResolvedCover | null>>();
+
+  const safeGetPageCover = async (
+    pageUrl: string
+  ): Promise<PageCoverHit | null> => {
+    try {
+      return await run(store.getPageCover(pageUrl));
+    } catch (error) {
+      log(`page_cover read failed (${String(error)})`);
+      return null;
+    }
+  };
+
+  const safeGetCapture = async (
+    remoteUrl: string
+  ): Promise<CaptureLookup | null> => {
+    try {
+      return await run(store.get(remoteUrl));
+    } catch (error) {
+      log(`capture read failed (${String(error)})`);
+      return null;
+    }
+  };
+
+  const safePinPageCover = async (args: {
+    readonly contentHash: string;
+    readonly pageUrl: string;
+    readonly remoteUrl: string;
+    readonly source: CoverSource;
+  }): Promise<void> => {
+    try {
+      await run(
+        store.putPageCover({
+          contentHash: args.contentHash,
+          nowMs: now(),
+          pageUrl: args.pageUrl,
+          remoteUrl: args.remoteUrl,
+          source: args.source,
+        })
+      );
+    } catch (error) {
+      // The capture itself won; the offline-path row can retry next ask.
+      log(`page_cover write failed (${String(error)})`);
+    }
+  };
 
   const captureAndPin = async (
     pageUrl: string,
@@ -201,20 +142,12 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
     if (parsed === null) {
       return null;
     }
-    try {
-      await run(
-        store.putPageCover({
-          contentHash: parsed.hash,
-          nowMs: now(),
-          pageUrl,
-          remoteUrl,
-          source,
-        })
-      );
-    } catch (error) {
-      // The capture itself won; the offline-path row can retry next ask.
-      log(`page_cover write failed (${String(error)})`);
-    }
+    await safePinPageCover({
+      contentHash: parsed.hash,
+      pageUrl,
+      remoteUrl,
+      source,
+    });
     return { height, ref, source, width };
   };
 
@@ -223,7 +156,7 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
   const tryScreenshot = async (
     pageUrl: string
   ): Promise<ResolvedCover | null> => {
-    const lookup = await run(store.get(pageUrl));
+    const lookup = await safeGetCapture(pageUrl);
     if (lookup?._tag === "captured") {
       const parsed = parseCaptureRef(lookup.ref);
       return parsed === null
@@ -235,33 +168,31 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
     }
     const result = await screenshot(pageUrl);
     if (result._tag === "ok") {
-      const ref = await run(
-        store.save({
-          bytes: result.bytes,
-          kind: "cover",
-          mime: result.mime,
-          nowMs: now(),
-          remoteUrl: pageUrl,
-        })
-      );
+      let ref: string;
+      try {
+        ref = await run(
+          store.save({
+            bytes: result.bytes,
+            kind: "cover",
+            mime: result.mime,
+            nowMs: now(),
+            remoteUrl: pageUrl,
+          })
+        );
+      } catch (error) {
+        log(`screenshot save failed (${String(error)})`);
+        return null;
+      }
       const parsed = parseCaptureRef(ref);
       if (parsed === null) {
         return null;
       }
-      try {
-        await run(
-          store.putPageCover({
-            contentHash: parsed.hash,
-            nowMs: now(),
-            pageUrl,
-            remoteUrl: pageUrl,
-            source: "screenshot",
-          })
-        );
-      } catch (error) {
-        // The shot is saved; the offline-path row can retry next ask.
-        log(`page_cover write failed (${String(error)})`);
-      }
+      await safePinPageCover({
+        contentHash: parsed.hash,
+        pageUrl,
+        remoteUrl: pageUrl,
+        source: "screenshot",
+      });
       return {
         height: result.height,
         ref,
@@ -285,7 +216,7 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
       return captureAndPin(pageUrl, candidate.remoteUrl, candidate.source);
     }
     if (candidate._tag === "oembed") {
-      const lookup = await run(store.get(candidate.oembedUrl));
+      const lookup = await safeGetCapture(candidate.oembedUrl);
       if (lookup !== null && isFailureFresh(lookup, now())) {
         return null;
       }
@@ -311,32 +242,53 @@ export const makeCoverResolver = (deps: CoverResolverDeps): CoverResolver => {
     return captureAndPin(pageUrl, image, "opengraph");
   };
 
+  const resolveOnce = async (
+    pageUrl: string
+  ): Promise<ResolvedCover | null> => {
+    const cached = await safeGetPageCover(pageUrl);
+    if (cached !== null) {
+      // The capture cache stores no dims by design; the renderer node
+      // already carries dims from the first resolve.
+      return {
+        height: null,
+        ref: cached.ref,
+        source: cached.source,
+        width: null,
+      };
+    }
+    for (const candidate of candidatesFor(pageUrl)) {
+      // Fallback legs are inherently sequential — each runs only if the
+      // previous one missed.
+      // oxlint-disable-next-line no-await-in-loop
+      const won = await tryCandidate(pageUrl, candidate);
+      if (won !== null) {
+        return won;
+      }
+    }
+    return null;
+  };
+
   return {
-    resolveCover: async (pageUrl) => {
+    resolveCover: (pageUrl) => {
       if (!isWebUrl(pageUrl)) {
-        return null;
+        return Promise.resolve(null);
       }
-      const cached = await run(store.getPageCover(pageUrl));
-      if (cached !== null) {
-        // The capture cache stores no dims by design; the renderer node
-        // already carries dims from the first resolve.
-        return {
-          height: null,
-          ref: cached.ref,
-          source: cached.source,
-          width: null,
-        };
+      const pending = inFlight.get(pageUrl);
+      if (pending !== undefined) {
+        return pending;
       }
-      for (const candidate of candidatesFor(pageUrl)) {
-        // Fallback legs are inherently sequential — each runs only if the
-        // previous one missed.
-        // oxlint-disable-next-line no-await-in-loop
-        const won = await tryCandidate(pageUrl, candidate);
-        if (won !== null) {
-          return won;
+      const promise = (async (): Promise<ResolvedCover | null> => {
+        try {
+          return await resolveOnce(pageUrl);
+        } catch (error) {
+          log(`resolveCover failed (${String(error)})`);
+          return null;
+        } finally {
+          inFlight.delete(pageUrl);
         }
-      }
-      return null;
+      })();
+      inFlight.set(pageUrl, promise);
+      return promise;
     },
   };
 };

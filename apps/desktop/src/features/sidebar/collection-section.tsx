@@ -320,10 +320,11 @@ export const CollectionSection = ({
   // data refresh never re-expands an ancestor the user just collapsed.
   const lastAutoExpandedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (
-      activeCollectionId === null ||
-      lastAutoExpandedRef.current === activeCollectionId
-    ) {
+    if (activeCollectionId === null) {
+      lastAutoExpandedRef.current = null;
+      return;
+    }
+    if (lastAutoExpandedRef.current === activeCollectionId) {
       return;
     }
     lastAutoExpandedRef.current = activeCollectionId;
@@ -382,7 +383,25 @@ export const CollectionSection = ({
     onStripRequestChange(null, null);
   }, [collections, onStripRequestChange, requestedCreateId, requestedRenameId]);
 
-  /** Expands/collapses one node and persists the resulting set. */
+  const didMountExpandedRef = useRef(false);
+  useEffect(() => {
+    if (!didMountExpandedRef.current) {
+      didMountExpandedRef.current = true;
+      return;
+    }
+    writeExpandedPref(expandedIds);
+  }, [expandedIds]);
+
+  const didMountOpenRef = useRef(false);
+  useEffect(() => {
+    if (!didMountOpenRef.current) {
+      didMountOpenRef.current = true;
+      return;
+    }
+    writeAccordionOpenPref(COLLECTIONS_OPEN_PREF_KEY, open);
+  }, [open]);
+
+  /** Expands/collapses one node; persistence runs in the effect above. */
   const toggleExpanded = (id: string): void => {
     setExpandedIds((previous) => {
       const next = new Set(previous);
@@ -391,17 +410,12 @@ export const CollectionSection = ({
       } else {
         next.add(id);
       }
-      writeExpandedPref(next);
       return next;
     });
   };
 
   const toggleSectionOpen = (): void => {
-    setOpen((previous) => {
-      const next = !previous;
-      writeAccordionOpenPref(COLLECTIONS_OPEN_PREF_KEY, next);
-      return next;
-    });
+    setOpen((previous) => !previous);
   };
 
   return (

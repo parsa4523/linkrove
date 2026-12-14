@@ -2,9 +2,11 @@
 // untrusted: the sniffed magic bytes decide the stored mime. Every failure
 // mode is returned as a value, never thrown.
 import type { ImageMime } from "@bookmark/server-core/capture-store";
+import { Predicate } from "effect";
 
-import { electronFetch } from "./net-fetch";
-import { isWebUrl, PAGE_USER_AGENT } from "./page-metadata";
+import { PAGE_USER_AGENT } from "./page-metadata";
+import { isWebUrl, safeFetchBytes, safeFetchJson } from "./safe-fetch";
+import type { DnsLookup } from "./safe-fetch";
 
 const IMAGE_FETCH_TIMEOUT_MS = 10_000;
 const OEMBED_TIMEOUT_MS = 5000;
@@ -88,127 +90,55 @@ export const sniffImageMime = (bytes: Uint8Array): ImageMime | null => {
   return isSvgBytes(bytes) ? "image/svg+xml" : null;
 };
 
-const isAbortError = (error: unknown): boolean =>
-  error instanceof Error && error.name === "AbortError";
-
-const concatChunks = (chunks: Uint8Array[], total: number): Uint8Array => {
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return merged;
-};
-
-/** Reads the body up to byteCap; null once the cap would be exceeded. */
-const readCapped = async (
-  body: ReadableStream<Uint8Array>,
-  byteCap: number
-): Promise<Uint8Array | null> => {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  // Sequential reads — each chunk continues the body.
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop
-    const { done, value } = await reader.read();
-    if (done) {
-      return concatChunks(chunks, total);
-    }
-    if (value === undefined) {
-      continue;
-    }
-    total += value.length;
-    if (total > byteCap) {
-      // The body is discarded; cancel releases the socket without rejecting.
-      void reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-};
-
 /** Fetches one remote image; rejection reasons are values (see ImageFetchFailure). */
 export const fetchImageBytes = async (
   remoteUrl: string,
-  byteCap: number
+  byteCap: number,
+  signal?: AbortSignal,
+  options?: { readonly lookup?: DnsLookup }
 ): Promise<ImageFetchResult> => {
-  if (!isWebUrl(remoteUrl)) {
-    return { _tag: "rejected-url" };
+  const result = await safeFetchBytes(remoteUrl, {
+    byteCap,
+    headers: {
+      Accept: IMAGE_ACCEPT_HEADER,
+      "User-Agent": PAGE_USER_AGENT,
+    },
+    lookup: options?.lookup,
+    signal,
+    timeoutMs: IMAGE_FETCH_TIMEOUT_MS,
+  });
+  if (result._tag !== "ok") {
+    return result;
   }
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, IMAGE_FETCH_TIMEOUT_MS);
-  try {
-    const response = await electronFetch(remoteUrl, {
-      headers: {
-        Accept: IMAGE_ACCEPT_HEADER,
-        "User-Agent": PAGE_USER_AGENT,
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok || response.body === null) {
-      return { _tag: "unreachable" };
-    }
-    const declaredLength = response.headers.get("content-length");
-    const declared =
-      declaredLength === null ? Number.NaN : Math.trunc(Number(declaredLength));
-    if (declared > byteCap) {
-      await response.body.cancel();
-      return { _tag: "oversized" };
-    }
-    const bytes = await readCapped(response.body, byteCap);
-    if (bytes === null) {
-      return { _tag: "oversized" };
-    }
-    const mime = sniffImageMime(bytes);
-    return mime === null ? { _tag: "not-image" } : { _tag: "ok", bytes, mime };
-  } catch (error) {
-    return isAbortError(error) ? { _tag: "timeout" } : { _tag: "unreachable" };
-  } finally {
-    clearTimeout(timer);
-  }
+  const mime = sniffImageMime(result.bytes);
+  return mime === null
+    ? { _tag: "not-image" }
+    : { _tag: "ok", bytes: result.bytes, mime };
 };
 
 /** Narrow thumbnail_url out of an oEmbed JSON body (string, http/https). */
 const thumbnailUrlOf = (data: unknown): string | null => {
-  if (typeof data !== "object" || data === null) {
+  if (!Predicate.isObject(data)) {
     return null;
   }
-  if (!("thumbnail_url" in data)) {
-    return null;
-  }
-  const thumbnail: unknown = data.thumbnail_url;
-  return typeof thumbnail === "string" && isWebUrl(thumbnail)
+  const thumbnail = data.thumbnail_url;
+  return Predicate.isString(thumbnail) && isWebUrl(thumbnail)
     ? thumbnail
     : null;
 };
 
 /** Spotify-style keyless oEmbed lookup; null on any failure. */
 export const fetchOembedThumbnail = async (
-  oembedUrl: string
+  oembedUrl: string,
+  options?: { readonly lookup?: DnsLookup }
 ): Promise<string | null> => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, OEMBED_TIMEOUT_MS);
-  try {
-    const response = await electronFetch(oembedUrl, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": PAGE_USER_AGENT,
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      return null;
-    }
-    return thumbnailUrlOf(await response.json());
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
+  const data = await safeFetchJson(oembedUrl, {
+    headers: {
+      Accept: "application/json",
+      "User-Agent": PAGE_USER_AGENT,
+    },
+    lookup: options?.lookup,
+    timeoutMs: OEMBED_TIMEOUT_MS,
+  });
+  return thumbnailUrlOf(data);
 };

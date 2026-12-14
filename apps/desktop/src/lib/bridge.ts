@@ -97,7 +97,7 @@ export interface BookmarkBridge {
   ) => Unsubscribe;
   onSyncState: (handler: (snapshot: SyncSnapshot) => void) => Unsubscribe;
   openBackup: () => Promise<BridgeOpenBackupResult>;
-  registerEvoluOwnerId: (ownerId: string) => Promise<void>;
+  registerEvoluOwnerId: (ownerId: string) => Promise<boolean>;
   resolveCover: (pageUrl: string) => Promise<ResolvedCover | null>;
   resolveFavicon: (input: ResolveFaviconRequest) => Promise<string | null>;
   saveBackup: (text: string) => Promise<BridgeSaveBackupResult>;
@@ -178,7 +178,7 @@ const devStub: BookmarkBridge = {
   onSyncPairingCompleted: () => noop,
   onSyncState: () => noop,
   openBackup: () => Promise.resolve({ error: "cancelled", ok: false }),
-  registerEvoluOwnerId: () => Promise.resolve(),
+  registerEvoluOwnerId: () => Promise.resolve(false),
   resolveCover: () => Promise.resolve(null),
   resolveFavicon: () => Promise.resolve(null),
   saveBackup: () => Promise.resolve({ error: "cancelled", ok: false }),

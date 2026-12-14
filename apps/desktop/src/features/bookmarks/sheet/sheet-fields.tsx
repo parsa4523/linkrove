@@ -2,7 +2,13 @@
 // add mode is URL-first with auto-scheme indicator and "Fetched from page" chip.
 // Note: URL and Title keep `data-slot="text-field"` as the first two inputs in
 // `[data-slot="sheet-shell"]` so the smoke test selector order stays deterministic.
+import {
+  MAX_BOOKMARK_TITLE_LEN,
+  MAX_DESCRIPTION_LEN,
+  MAX_URL_LEN,
+} from "@bookmark/schema/schema";
 import { Check, Loader2 } from "lucide-react";
+import { useId } from "react";
 
 import { FieldRow } from "../../../ui/field-row";
 import { TextField, textFieldVariants } from "../../../ui/text-field";
@@ -60,9 +66,13 @@ export const SheetFields = ({
   urlInvalid,
   url,
 }: SheetFieldsProps) => {
+  const titleId = useId();
+  const urlId = useId();
+  const notesId = useId();
+
   const urlHint = urlInvalid ? (
     <p className="text-danger text-xs leading-none" role="alert">
-      Enter a valid link (e.g. https://example.com)
+      Enter a valid URL (e.g. https://example.com)
     </p>
   ) : null;
 
@@ -79,17 +89,21 @@ export const SheetFields = ({
   if (isEdit) {
     return (
       <>
-        <FieldRow first label="Title">
+        <FieldRow first htmlFor={titleId} label="Title">
           <TextField
             autoFocus
+            id={titleId}
+            maxLength={MAX_BOOKMARK_TITLE_LEN}
             onBlur={onTitleCommit}
             onChange={onTitleChange}
             onKeyDown={commitOnEnter}
             value={title}
           />
         </FieldRow>
-        <FieldRow label="URL">
+        <FieldRow htmlFor={urlId} label="URL">
           <TextField
+            id={urlId}
+            maxLength={MAX_URL_LEN}
             onBlur={onUrlBlur}
             onChange={onUrlChange}
             onKeyDown={commitOnEnter}
@@ -98,10 +112,11 @@ export const SheetFields = ({
           />
           {urlHint}
         </FieldRow>
-        <FieldRow label="Notes">
+        <FieldRow htmlFor={notesId} label="Notes">
           <textarea
-            aria-label="Notes"
             className={textFieldVariants({ className: "min-h-15 resize-y" })}
+            id={notesId}
+            maxLength={MAX_DESCRIPTION_LEN}
             onBlur={onDescriptionCommit}
             onChange={(event) => {
               onDescriptionChange(event.target.value);
@@ -117,10 +132,12 @@ export const SheetFields = ({
 
   return (
     <>
-      <FieldRow first label="URL">
+      <FieldRow first htmlFor={urlId} label="URL">
         <div className="relative w-full">
           <TextField
             autoFocus
+            id={urlId}
+            maxLength={MAX_URL_LEN}
             onBlur={() => {
               onUrlFocus(false);
               onUrlBlur();
@@ -142,8 +159,10 @@ export const SheetFields = ({
         </div>
         {urlHint}
       </FieldRow>
-      <FieldRow label="Title">
+      <FieldRow htmlFor={titleId} label="Title">
         <TextField
+          id={titleId}
+          maxLength={MAX_BOOKMARK_TITLE_LEN}
           onChange={onTitleChange}
           onKeyDown={submitOnEnter}
           placeholder="Bookmark title"
@@ -165,10 +184,11 @@ export const SheetFields = ({
           </span>
         ) : null}
       </FieldRow>
-      <FieldRow label="Notes">
+      <FieldRow htmlFor={notesId} label="Notes">
         <textarea
-          aria-label="Notes"
           className={textFieldVariants({ className: "min-h-14 resize-y" })}
+          id={notesId}
+          maxLength={MAX_DESCRIPTION_LEN}
           onChange={(event) => {
             onDescriptionChange(event.target.value);
           }}

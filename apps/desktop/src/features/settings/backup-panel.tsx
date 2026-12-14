@@ -68,15 +68,27 @@ export const BackupPanel = () => {
   const onExport = async (): Promise<void> => {
     setBusy("export");
     setFeedback(null);
-    const result = await exportBackup(evolu);
-    report(exportMessage(result), result.ok);
+    try {
+      const result = await exportBackup(evolu);
+      report(exportMessage(result), result.ok);
+    } catch {
+      report("The backup could not be exported. Try again.", false);
+    } finally {
+      setBusy(null);
+    }
   };
 
   const onImport = async (): Promise<void> => {
     setBusy("import");
     setFeedback(null);
-    const result = await importBackup(evolu);
-    report(importMessage(result), result.ok);
+    try {
+      const result = await importBackup(evolu);
+      report(importMessage(result), result.ok);
+    } catch {
+      report("The backup could not be imported. Try again.", false);
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (

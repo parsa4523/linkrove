@@ -12,6 +12,7 @@ export const useToast = (): {
 } => {
   const [toast, setToast] = useState<ToastSpec | null>(null);
   const timerRef = useRef<number | null>(null);
+  const nextIdRef = useRef(0);
 
   useEffect(
     () => () => {
@@ -36,7 +37,8 @@ export const useToast = (): {
 
   const showToast = useCallback((spec: ToastSpec): void => {
     clearTimer();
-    setToast(spec);
+    nextIdRef.current += 1;
+    setToast({ ...spec, id: spec.id ?? nextIdRef.current });
     timerRef.current = window.setTimeout(() => {
       setToast(null);
     }, TOAST_TIMEOUT_MS);

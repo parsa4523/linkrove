@@ -11,7 +11,7 @@ import type { Semaphore } from "effect";
 import { imageSize } from "image-size";
 
 import type { ImageFetchResult } from "./capture-fetch";
-import { isWebUrl } from "./page-metadata";
+import { isWebUrl } from "./safe-fetch";
 
 export const COVER_BYTE_CAP = 2 * 1024 * 1024;
 
@@ -71,8 +71,12 @@ export interface CaptureManager {
 export interface CaptureManagerDeps {
   readonly fetchBytes: (
     remoteUrl: string,
-    byteCap: number
+    byteCap: number,
+    signal?: AbortSignal
   ) => Promise<ImageFetchResult>;
+  readonly getFailureKind?: (
+    remoteUrl: string
+  ) => Effect.Effect<string | null, unknown>;
   readonly log: (message: string) => void;
   readonly now: () => number;
   readonly run: <A>(effect: Effect.Effect<A, unknown>) => Promise<A>;
@@ -84,7 +88,10 @@ export const makeCaptureManager = (
   deps: CaptureManagerDeps
 ): CaptureManager => {
   const inFlight = new Map<string, Promise<CaptureResult | null>>();
-  const { fetchBytes, log, now, run, semaphore, store } = deps;
+  // Tracks URLs that failed oversized specifically at ICON_BYTE_CAP so an
+  // icon oversized failure never poisons a higher-cap cover request.
+  const iconOversized = new Set<string>();
+  const { fetchBytes, getFailureKind, log, now, run, semaphore, store } = deps;
 
   const readStore = async (
     remoteUrl: string
@@ -99,11 +106,29 @@ export const makeCaptureManager = (
     }
   };
 
+  const readFailureKind = async (remoteUrl: string): Promise<string | null> => {
+    if (getFailureKind === undefined) {
+      return null;
+    }
+    try {
+      return await run(getFailureKind(remoteUrl));
+    } catch {
+      return null;
+    }
+  };
+
   const writeFailure = async (
     kind: CaptureKind,
     reason: StoreableFailReason,
     remoteUrl: string
   ): Promise<void> => {
+    if (reason === "oversized") {
+      if (kind === "icon") {
+        iconOversized.add(remoteUrl);
+      } else {
+        iconOversized.delete(remoteUrl);
+      }
+    }
     try {
       await run(store.fail({ kind, nowMs: now(), reason, remoteUrl }));
     } catch (error) {
@@ -117,7 +142,10 @@ export const makeCaptureManager = (
   ): Promise<ImageFetchResult> =>
     run(
       semaphore.withPermits(1)(
-        Effect.promise(() => fetchBytes(remoteUrl, byteCap))
+        Effect.tryPromise({
+          catch: (error) => error,
+          try: (signal) => fetchBytes(remoteUrl, byteCap, signal),
+        })
       )
     );
 
@@ -143,14 +171,19 @@ export const makeCaptureManager = (
             // the cache, so the ratio falls back at render for hits.
             return { height: null, ref: lookup.ref, width: null };
           }
-          if (lookup?._tag === "failed") {
-            const fresh = isFailureFresh(lookup, now());
-            if (fresh) {
+          if (lookup?._tag === "failed" && isFailureFresh(lookup, now())) {
+            const skipIconOversizedForCover =
+              kind === "cover" &&
+              lookup.reason === "oversized" &&
+              (iconOversized.has(remoteUrl) ||
+                (await readFailureKind(remoteUrl)) === "icon");
+            if (!skipIconOversizedForCover) {
               return null;
             }
           }
           const result = await runFetch(remoteUrl, byteCap);
           if (result._tag === "ok") {
+            iconOversized.delete(remoteUrl);
             const ref = await run(
               store.save({
                 bytes: result.bytes,

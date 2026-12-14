@@ -2,6 +2,12 @@
 // so the sheet container stays a thin layout shell. All writes go through
 // the schema's write builders via applyLibraryWrites.
 import { mintBookmarkTagId, newNodeId, newTagId } from "@bookmark/schema/ids";
+import {
+  MAX_BOOKMARK_TITLE_LEN,
+  MAX_DESCRIPTION_LEN,
+  MAX_TAG_NAME_LEN,
+  MAX_URL_LEN,
+} from "@bookmark/schema/schema";
 import type { NodeAspectValue, NodeSizeValue } from "@bookmark/schema/schema";
 import { normalizeUrl } from "@bookmark/schema/url";
 import type { SchemaWrite } from "@bookmark/schema/writes";
@@ -215,6 +221,12 @@ export const addTagByName = (args: AddTagArgs): boolean => {
     args.onReset();
     return true;
   }
+  if (trimmed.length > MAX_TAG_NAME_LEN) {
+    args.onError(
+      `Tag name must be ${String(MAX_TAG_NAME_LEN)} characters or fewer`
+    );
+    return false;
+  }
   const lowered = trimmed.toLowerCase();
   const clash = args.allNames.find(
     (row) => (row.name ?? "").toLowerCase() === lowered
@@ -236,14 +248,19 @@ export const addTagByName = (args: AddTagArgs): boolean => {
   if (clash === undefined) {
     const tagId = newTagId();
     const nodeId = asNodeId(args.nodeId ?? "");
-    applyLibraryWrites(args.evolu, [
-      tagUpsert(tagId, { name: trimmed }),
-      bookmarkTagUpsert(mintBookmarkTagId(nodeId, tagId), {
-        bookmarkId: nodeId,
-        removedAt: null,
-        tagId,
-      }),
-    ]);
+    try {
+      applyLibraryWrites(args.evolu, [
+        tagUpsert(tagId, { name: trimmed }),
+        bookmarkTagUpsert(mintBookmarkTagId(nodeId, tagId), {
+          bookmarkId: nodeId,
+          removedAt: null,
+          tagId,
+        }),
+      ]);
+    } catch {
+      args.onError("Could not save tag. Check the name and try again.");
+      return false;
+    }
     args.onReset();
     return true;
   }
@@ -274,13 +291,63 @@ export interface CommitAddArgs {
   readonly evolu: AppEvolu;
 }
 
+const buildPendingTagWrites = (
+  nodeId: ReturnType<typeof newNodeId>,
+  pendingTags: readonly string[],
+  allNames: readonly TagNameRow[]
+): SchemaWrite[] => {
+  const writes: SchemaWrite[] = [];
+  const seenTagKeys = new Set<string>();
+  for (const name of pendingTags) {
+    const trimmedName = name.trim().slice(0, MAX_TAG_NAME_LEN);
+    const lowered = trimmedName.toLowerCase();
+    if (trimmedName === "" || seenTagKeys.has(lowered)) {
+      continue;
+    }
+    seenTagKeys.add(lowered);
+    const clash = allNames.find(
+      (row) => (row.name ?? "").toLowerCase() === lowered
+    );
+    if (clash !== undefined && clash.deletedAt === null) {
+      const clashTagId = asTagId(clash.id);
+      writes.push(
+        bookmarkTagUpsert(mintBookmarkTagId(nodeId, clashTagId), {
+          bookmarkId: nodeId,
+          removedAt: null,
+          tagId: clashTagId,
+        })
+      );
+      continue;
+    }
+    if (clash !== undefined) {
+      continue;
+    }
+    const tagId = newTagId();
+    writes.push(
+      tagUpsert(tagId, { name: trimmedName }),
+      bookmarkTagUpsert(mintBookmarkTagId(nodeId, tagId), {
+        bookmarkId: nodeId,
+        removedAt: null,
+        tagId,
+      })
+    );
+  }
+  return writes;
+};
+
 export const commitAdd = (args: CommitAddArgs): string | null => {
-  const trimmedTitle = args.title.trim();
+  const trimmedTitle = args.title.trim().slice(0, MAX_BOOKMARK_TITLE_LEN);
   const normalizedUrl = normalizeInputUrl(args.url);
-  if (trimmedTitle === "" || !isValidUrl(normalizedUrl)) {
+  if (
+    trimmedTitle === "" ||
+    !isValidUrl(normalizedUrl) ||
+    normalizedUrl.length > MAX_URL_LEN
+  ) {
     return null;
   }
-  const trimmedDescription = (args.description ?? "").trim();
+  const trimmedDescription = (args.description ?? "")
+    .trim()
+    .slice(0, MAX_DESCRIPTION_LEN);
   const addNodeId = newNodeId();
   const writes: SchemaWrite[] = [
     bookmarkUpsert(addNodeId, {
@@ -295,43 +362,14 @@ export const commitAdd = (args: CommitAddArgs): string | null => {
       title: trimmedTitle,
       url: normalizedUrl,
     }),
+    ...buildPendingTagWrites(addNodeId, args.pendingTags, args.allNames),
   ];
-  const seenTagKeys = new Set<string>();
-  for (const name of args.pendingTags) {
-    const trimmedName = name.trim();
-    const lowered = trimmedName.toLowerCase();
-    if (trimmedName === "" || seenTagKeys.has(lowered)) {
-      continue;
-    }
-    seenTagKeys.add(lowered);
-    const clash = args.allNames.find(
-      (row) => (row.name ?? "").toLowerCase() === lowered
-    );
-    if (clash !== undefined && clash.deletedAt === null) {
-      const clashTagId = asTagId(clash.id);
-      writes.push(
-        bookmarkTagUpsert(mintBookmarkTagId(addNodeId, clashTagId), {
-          bookmarkId: addNodeId,
-          removedAt: null,
-          tagId: clashTagId,
-        })
-      );
-      continue;
-    }
-    if (clash !== undefined && clash.deletedAt !== null) {
-      continue;
-    }
-    const tagId = newTagId();
-    writes.push(
-      tagUpsert(tagId, { name: trimmedName }),
-      bookmarkTagUpsert(mintBookmarkTagId(addNodeId, tagId), {
-        bookmarkId: addNodeId,
-        removedAt: null,
-        tagId,
-      })
-    );
+  try {
+    applyLibraryWrites(args.evolu, writes);
+  } catch (error) {
+    console.error("[bookmark-sheet] commitAdd failed:", error);
+    return null;
   }
-  applyLibraryWrites(args.evolu, writes);
   args.onAdded?.(addNodeId);
   args.onClose();
   return addNodeId;
@@ -348,16 +386,20 @@ export const commitField = (args: {
   }) => void;
   readonly title: string;
   readonly url: string;
-}): void => {
+}): boolean => {
   if (args.node === null) {
-    return;
+    return false;
   }
-  const trimmedTitle = args.title.trim();
+  const trimmedTitle = args.title.trim().slice(0, MAX_BOOKMARK_TITLE_LEN);
   const normalizedUrl = normalizeInputUrl(args.url);
-  if (trimmedTitle === "" || !isValidUrl(normalizedUrl)) {
-    return;
+  if (
+    trimmedTitle === "" ||
+    !isValidUrl(normalizedUrl) ||
+    normalizedUrl.length > MAX_URL_LEN
+  ) {
+    return false;
   }
-  const trimmedDesc = args.description.trim();
+  const trimmedDesc = args.description.trim().slice(0, MAX_DESCRIPTION_LEN);
   const nextDesc = trimmedDesc === "" ? null : trimmedDesc;
   const previousDesc =
     args.node.description === null || args.node.description.trim() === ""
@@ -368,14 +410,20 @@ export const commitField = (args: {
     normalizedUrl === args.node.url &&
     nextDesc === previousDesc
   ) {
-    return;
+    return true;
   }
-  args.onCommit({
-    description: nextDesc,
-    nodeId: args.node.id,
-    title: trimmedTitle,
-    url: normalizedUrl,
-  });
+  try {
+    args.onCommit({
+      description: nextDesc,
+      nodeId: args.node.id,
+      title: trimmedTitle,
+      url: normalizedUrl,
+    });
+    return true;
+  } catch (error) {
+    console.error("[bookmark-sheet] commitField failed:", error);
+    return false;
+  }
 };
 
 export const commitAspect = (

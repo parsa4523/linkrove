@@ -82,7 +82,6 @@ export const BookmarksView = ({
       onAddBookmark={onCreate}
       onOpenSettings={onOpenSettings}
       pairedBrowsers={pairedBrowsers}
-      sourcesHealthy
     />
   ) : null;
   return (

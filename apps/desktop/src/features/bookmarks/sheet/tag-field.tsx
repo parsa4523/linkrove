@@ -1,6 +1,7 @@
 // Tags field of the bookmark sheet — active chips with explicit remove button,
 // auto-focused inline input with existing-tag autocomplete suggestions, and
 // error line. Commits flow through sheet/commits.ts helpers.
+import { MAX_TAG_NAME_LEN } from "@bookmark/schema/schema";
 import { useMemo, useRef, useState } from "react";
 
 import { TagChip, tagChipVariants } from "../../../ui/tag-chip";
@@ -80,6 +81,7 @@ export const TagField = ({
       aria-label="New tag name"
       autoFocus
       className={textFieldVariants({ className: "w-35 rounded-full" })}
+      maxLength={MAX_TAG_NAME_LEN}
       onBlur={closeInput}
       onChange={(event) => {
         setDraft(event.target.value);

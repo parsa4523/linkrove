@@ -14,18 +14,26 @@ import type {
   GatewayError,
 } from "@bookmark/server-core/extension-gateway";
 import type { AppServices } from "@bookmark/server-core/layers";
-import { Logger } from "@bookmark/server-core/logger";
 import { SqlClient } from "@bookmark/server-core/sql";
 import { SyncCoordinator } from "@bookmark/server-core/sync-coordinator";
 import { Effect } from "effect";
 import type { ManagedRuntime } from "effect";
-import { BrowserWindow, Menu, Tray, app, nativeImage, shell } from "electron";
+import {
+  BrowserWindow,
+  Menu,
+  Tray,
+  app,
+  nativeImage,
+  session,
+  shell,
+} from "electron";
 import type { MenuItemConstructorOptions, NativeImage } from "electron";
 
 import { makeCapturePipeline } from "./capture-pipeline";
+import type { CapturePipeline } from "./capture-pipeline";
 import { IPC_CHANNELS as CHANNELS } from "./ipc-channels";
 import { registerCoreIpcHandlers } from "./ipc-core";
-import { isWebUrl } from "./page-metadata";
+import { isWebUrl } from "./safe-fetch";
 
 const WINDOW_HEIGHT = 750;
 const WINDOW_WIDTH = 1100;
@@ -38,20 +46,13 @@ const publicDir = (): string =>
     ? rendererDist()
     : path.join(import.meta.dirname, "../../public");
 
-const preloadPath = (): string => path.join(import.meta.dirname, "preload.mjs");
-
-const sendToAllWindows = (channel: string, payload: unknown): void => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(channel, payload);
-  }
-};
+const preloadPath = (): string => path.join(import.meta.dirname, "preload.cjs");
 
 interface LifecycleDeps {
   readonly captureStore: CaptureStore["Service"];
   readonly config: Config["Service"];
   readonly evoluRelay: EvoluRelay["Service"];
   readonly gateway: ExtensionGateway["Service"];
-  readonly logger: Logger["Service"];
   readonly runtime: ManagedRuntime.ManagedRuntime<AppServices, never>;
   readonly sql: SqlClient["Service"];
   readonly syncCoordinator: SyncCoordinator["Service"];
@@ -59,10 +60,53 @@ interface LifecycleDeps {
 
 let win: BrowserWindow | null = null;
 let tray: Tray | null = null;
+let activeCapturePipeline: CapturePipeline | null = null;
+let activeGateway: ExtensionGateway["Service"] | null = null;
+let activeRuntime: ManagedRuntime.ManagedRuntime<AppServices, never> | null =
+  null;
+
+export const getMainWindow = (): BrowserWindow | null =>
+  win !== null && !win.isDestroyed() ? win : null;
+
+const sendToMainWindow = (channel: string, payload: unknown): void => {
+  const mainWindow = getMainWindow();
+  if (mainWindow !== null) {
+    mainWindow.webContents.send(channel, payload);
+  }
+};
+
+const devOriginFor = (devUrl: string | undefined): string | null => {
+  if (devUrl === undefined || devUrl === "") {
+    return null;
+  }
+  try {
+    return new URL(devUrl).origin;
+  } catch {
+    return null;
+  }
+};
+
+const runBestEffort = async (promise: Promise<unknown>): Promise<void> => {
+  try {
+    await promise;
+  } catch {
+    // Best-effort background call; failures must not surface unhandled.
+  }
+};
+
+const installSessionPermissions = (): void => {
+  session.defaultSession.setPermissionRequestHandler(
+    (_webContents, _permission, respond) => {
+      respond(false);
+    }
+  );
+  session.defaultSession.setPermissionCheckHandler(() => false);
+};
 
 export const createWindow = (): void => {
-  if (win !== null && !win.isDestroyed()) {
-    win.focus();
+  const existing = getMainWindow();
+  if (existing !== null) {
+    existing.focus();
     return;
   }
   const window = new BrowserWindow({
@@ -96,12 +140,13 @@ export const createWindow = (): void => {
       contextIsolation: true,
       nodeIntegration: false,
       preload: preloadPath(),
-      sandbox: false,
+      sandbox: true,
     },
     width: WINDOW_WIDTH,
   });
   win = window;
   const devUrl = MAIN_WINDOW_VITE_DEV_SERVER_URL;
+  const devOrigin = devOriginFor(devUrl);
   if (devUrl === undefined || devUrl === "") {
     void window.loadFile(path.join(rendererDist(), "index.html"));
   } else {
@@ -113,35 +158,53 @@ export const createWindow = (): void => {
     window.webContents.openDevTools({ mode: "detach" });
   }
   window.on("closed", () => {
-    win = null;
+    if (win === window) {
+      win = null;
+    }
+    // On macOS the app stays running with no window open; mark the renderer
+    // unready so incoming extension SensorBatches buffer instead of dropping.
+    if (activeGateway !== null && activeRuntime !== null) {
+      void runBestEffort(
+        activeRuntime.runPromise(activeGateway.markRendererUnready())
+      );
+    }
   });
-  // Make all links open with the browser, not with the application.
+  window.webContents.on("will-attach-webview", (event) => {
+    event.preventDefault();
+  });
+  // Make all external links open in the system browser, not the application.
   window.webContents.setWindowOpenHandler(({ url }) => {
     if (isWebUrl(url)) {
-      void shell.openExternal(url);
+      void runBestEffort(shell.openExternal(url));
     }
     return { action: "deny" };
   });
-  // A plain navigation (no target=_blank) must not hijack the app window,
-  // except dev-server reloads during development.
+  // Block every navigation except exact dev-server origin reloads during dev.
   window.webContents.on("will-navigate", (event, url) => {
-    if (devUrl !== undefined && devUrl !== "" && url.startsWith(devUrl)) {
-      return;
+    if (devOrigin !== null) {
+      try {
+        if (new URL(url).origin === devOrigin) {
+          return;
+        }
+      } catch {
+        // Fall through and block invalid URLs.
+      }
     }
+    event.preventDefault();
     if (isWebUrl(url)) {
-      event.preventDefault();
-      void shell.openExternal(url);
+      void runBestEffort(shell.openExternal(url));
     }
   });
 };
 
 export const showMainWindow = (): void => {
-  if (win !== null && !win.isDestroyed()) {
-    if (win.isMinimized()) {
-      win.restore();
+  const existing = getMainWindow();
+  if (existing !== null) {
+    if (existing.isMinimized()) {
+      existing.restore();
     }
-    win.show();
-    win.focus();
+    existing.show();
+    existing.focus();
     return;
   }
   createWindow();
@@ -154,11 +217,22 @@ const trayIcon = (): NativeImage => {
     : nativeImage.createEmpty();
 };
 
-export const createTray = (): void => {
+export const destroyTray = (): void => {
   if (tray !== null) {
     tray.destroy();
     tray = null;
   }
+};
+
+export const closeCapturePipeline = (): void => {
+  if (activeCapturePipeline !== null) {
+    activeCapturePipeline.close();
+    activeCapturePipeline = null;
+  }
+};
+
+export const createTray = (): void => {
+  destroyTray();
   const icon = trayIcon();
   if (icon.isEmpty()) {
     return;
@@ -198,65 +272,67 @@ const registerIpcHandlers = (deps: LifecycleDeps): void => {
     runtime,
     sql,
   });
+  activeCapturePipeline = capturePipeline;
   registerCoreIpcHandlers({
     capturePipeline,
+    config,
+    evoluRelay,
+    gateway,
+    getMainWindow,
+    runtime,
+    syncCoordinator,
+  });
+};
+
+export const bootstrap = Effect.fn("desktop.bootstrap")(function* bootstrap(
+  runtime: ManagedRuntime.ManagedRuntime<AppServices, never>
+): Effect.fn.Return<void, GatewayError, AppServices> {
+  const captureStore = yield* CaptureStore;
+  const config = yield* Config;
+  const evoluRelay = yield* EvoluRelay;
+  const gateway = yield* ExtensionGateway;
+  const sql = yield* SqlClient;
+  const syncCoordinator = yield* SyncCoordinator;
+
+  activeGateway = gateway;
+  activeRuntime = runtime;
+  installSessionPermissions();
+
+  const gatewayBridge: GatewayBridge = {
+    onExtensionStatus: (status) => {
+      sendToMainWindow(CHANNELS.extensionStatus, status);
+    },
+    onSensorBatch: (batch) => {
+      sendToMainWindow(CHANNELS.sensorBatch, batch);
+    },
+  };
+  gateway.setRendererBridge(gatewayBridge);
+
+  syncCoordinator.setEventSink({
+    onPairingCompleted: (event) => {
+      sendToMainWindow(CHANNELS.syncPairingCompleted, event);
+    },
+    onSnapshot: (snapshot) => {
+      sendToMainWindow(CHANNELS.syncState, snapshot);
+    },
+  });
+
+  yield* gateway.start();
+
+  const deps: LifecycleDeps = {
+    captureStore,
     config,
     evoluRelay,
     gateway,
     runtime,
     sql,
     syncCoordinator,
-  });
-};
+  };
+  registerIpcHandlers(deps);
+  createWindow();
+  createTray();
 
-export const bootstrap = (
-  runtime: ManagedRuntime.ManagedRuntime<AppServices, never>
-): Effect.Effect<void, GatewayError, AppServices> =>
-  Effect.gen(function* bootstrapEffect() {
-    const captureStore = yield* CaptureStore;
-    const config = yield* Config;
-    const evoluRelay = yield* EvoluRelay;
-    const gateway = yield* ExtensionGateway;
-    const logger = yield* Logger;
-    const sql = yield* SqlClient;
-    const syncCoordinator = yield* SyncCoordinator;
-
-    const gatewayBridge: GatewayBridge = {
-      onExtensionStatus: (status) => {
-        sendToAllWindows(CHANNELS.extensionStatus, status);
-      },
-      onSensorBatch: (batch) => {
-        sendToAllWindows(CHANNELS.sensorBatch, batch);
-      },
-    };
-    gateway.setRendererBridge(gatewayBridge);
-
-    syncCoordinator.setEventSink({
-      onPairingCompleted: (event) => {
-        sendToAllWindows(CHANNELS.syncPairingCompleted, event);
-      },
-      onSnapshot: (snapshot) => {
-        sendToAllWindows(CHANNELS.syncState, snapshot);
-      },
-    });
-
-    yield* gateway.start();
-
-    const deps: LifecycleDeps = {
-      captureStore,
-      config,
-      evoluRelay,
-      gateway,
-      logger,
-      runtime,
-      sql,
-      syncCoordinator,
-    };
-    registerIpcHandlers(deps);
-    createWindow();
-    createTray();
-
-    yield* Effect.log(
-      `bookmark desktop ready (extension port ${String(config.ports.extension)}, relay port ${String(config.ports.relay)})`
-    );
-  });
+  yield* Effect.log(
+    `bookmark desktop ready (extension port ${String(config.ports.extension)}, relay port ${String(config.ports.relay)})`
+  );
+});

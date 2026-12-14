@@ -6,9 +6,10 @@ import type {
   PageMetadata,
   RichPageMetadata,
 } from "@bookmark/extension-protocol";
+import { Predicate } from "effect";
 
 import { detectSite } from "../../src/lib/site-detect";
-import { electronFetch } from "./net-fetch";
+import { safeFetchJson } from "./safe-fetch";
 
 const RICH_FETCH_TIMEOUT_MS = 4000;
 const MAX_TWEET_MEDIA = 2;
@@ -18,31 +19,16 @@ export type JsonFetch = (
   headers?: Readonly<Record<string, string>>
 ) => Promise<unknown>;
 
-const defaultFetchJson: JsonFetch = async (url, headers = {}) => {
-  const controller = new AbortController();
-  const timer = setTimeout(() => {
-    controller.abort();
-  }, RICH_FETCH_TIMEOUT_MS);
-  try {
-    const response = await electronFetch(url, {
-      headers: {
-        "User-Agent": "Bookmark-Desktop/1.0",
-        ...headers,
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      return null;
-    }
-    return (await response.json()) as unknown;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-};
+const defaultFetchJson: JsonFetch = (url, headers = {}) =>
+  safeFetchJson(url, {
+    headers: {
+      "User-Agent": "Bookmark-Desktop/1.0",
+      ...headers,
+    },
+    timeoutMs: RICH_FETCH_TIMEOUT_MS,
+  });
 
-const emptyRich = (): RichPageMetadata => ({
+export const emptyRich = (): RichPageMetadata => ({
   authorAvatar: null,
   authorHandle: null,
   authorName: null,
@@ -55,28 +41,122 @@ const emptyRich = (): RichPageMetadata => ({
   text: null,
 });
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
+export const hasAnyRichValue = (rich: RichPageMetadata): boolean =>
+  rich.authorAvatar !== null ||
+  rich.authorHandle !== null ||
+  rich.authorName !== null ||
+  rich.duration !== null ||
+  rich.forks !== null ||
+  rich.language !== null ||
+  rich.mediaImages.length > 0 ||
+  rich.price !== null ||
+  rich.stars !== null ||
+  rich.text !== null;
 
-const asString = (value: unknown): string | null => {
-  if (typeof value !== "string") {
+const trimmedOrNull = (value: unknown): string | null => {
+  if (!Predicate.isString(value)) {
     return null;
   }
   const trimmed = value.trim();
   return trimmed === "" ? null : trimmed;
 };
 
-const asNumber = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) ? value : null;
+const finiteNumberOrNull = (value: unknown): number | null =>
+  Predicate.isNumber(value) && Number.isFinite(value) ? value : null;
+
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  apos: "'",
+  gt: ">",
+  lt: "<",
+  nbsp: " ",
+  quot: '"',
+};
+
+const ENTITY_RE =
+  /&(?:(?<named>amp|apos|gt|lt|nbsp|quot)|#(?<dec>\d+)|#x(?<hex>[0-9a-f]+));/giu;
+
+/** Single-pass HTML entity decoder (`&amp;lt;` decodes once to `&lt;`). */
+export const decodeEntities = (text: string): string =>
+  text.replaceAll(ENTITY_RE, (full, ...args: unknown[]) => {
+    const groups = args.at(-1);
+    if (!Predicate.isObject(groups)) {
+      return full;
+    }
+    const { named } = groups;
+    if (Predicate.isString(named)) {
+      return NAMED_ENTITIES[named.toLowerCase()] ?? full;
+    }
+    const { dec } = groups;
+    if (Predicate.isString(dec)) {
+      const code = Math.trunc(Number(dec));
+      return Number.isFinite(code) && code >= 0 && code <= 0x10_ff_ff
+        ? String.fromCodePoint(code)
+        : full;
+    }
+    const { hex } = groups;
+    if (Predicate.isString(hex)) {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) && code >= 0 && code <= 0x10_ff_ff
+        ? String.fromCodePoint(code)
+        : full;
+    }
+    return full;
+  });
+
+// --- Attribute-order-independent HTML tag helpers ---
+
+const TAG_ATTR_RE =
+  /(?<name>[a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*(?:"(?<dval>[^"]*)"|'(?<sval>[^']*)'|(?<uval>[^\s"'=<>`]+))/gu;
+const META_OR_LINK_TAG_RE = /<(?<tag>meta|link)\b(?<attrs>[^>]*)\/?>/giu;
+const SPAN_BLOCK_RE =
+  /<span\b(?<attrs>[^>]*)>(?<inner>[\s\S]{0,400}?)<\/span>/giu;
+const SCRIPT_BLOCK_RE =
+  /<script\b(?<attrs>[^>]*)>(?<bodyText>[\s\S]*?)<\/script>/giu;
+
+const parseTagAttrs = (rawAttrs: string): ReadonlyMap<string, string> => {
+  const attrs = new Map<string, string>();
+  for (const match of rawAttrs.matchAll(TAG_ATTR_RE)) {
+    const name = match.groups?.name?.toLowerCase();
+    const value =
+      match.groups?.dval ?? match.groups?.sval ?? match.groups?.uval;
+    if (name !== undefined && value !== undefined) {
+      attrs.set(name, decodeEntities(value).trim());
+    }
+  }
+  return attrs;
+};
+
+const iterMetaOrLinkAttrs = (
+  html: string,
+  allowedTags: readonly ("link" | "meta")[]
+): ReadonlyMap<string, string>[] => {
+  const results: ReadonlyMap<string, string>[] = [];
+  for (const match of html.matchAll(META_OR_LINK_TAG_RE)) {
+    const tag = match.groups?.tag?.toLowerCase();
+    const rawAttrs = match.groups?.attrs;
+    if (
+      rawAttrs === undefined ||
+      (tag !== "meta" && tag !== "link") ||
+      !allowedTags.includes(tag)
+    ) {
+      continue;
+    }
+    results.push(parseTagAttrs(rawAttrs));
+  }
+  return results;
+};
+
+// --- URL matchers ---
 
 const TWEET_URL_RE = /^\/(?:i\/web|[a-zA-Z0-9_]+)\/status\/(?<id>\d+)(?:\/|$)/u;
 
 export const twitterStatusIdOf = (rawUrl: string): string | null => {
   try {
     const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase().replace(/^www\./u, "");
+    const host = parsed.hostname
+      .toLowerCase()
+      .replace(/^(?:www|mobile)\./u, "");
     if (host !== "x.com" && host !== "twitter.com") {
       return null;
     }
@@ -131,8 +211,11 @@ export const githubRepoOf = (
   }
 };
 
+// --- HTML extractors (duration, author, price) ---
+
 const ISO_DURATION_RE =
   /^PT(?:(?<hours>\d+)H)?(?:(?<minutes>\d+)M)?(?:(?<seconds>\d+)S)?$/u;
+const APPROX_MS_RE = /"approxDurationMs"\s*:\s*"(?<ms>\d+)"/u;
 
 export const formatIsoDuration = (iso: string): string | null => {
   const match = ISO_DURATION_RE.exec(iso.trim().toUpperCase());
@@ -151,20 +234,29 @@ export const formatIsoDuration = (iso: string): string | null => {
   return `${String(minutes)}:${String(seconds).padStart(2, "0")}`;
 };
 
-const META_DURATION_RE =
-  /<meta\b[^>]*?(?:itemprop|property)=["'](?:duration|music:duration)["'][^>]*?content=["'](?<val>[^"']+)["']/iu;
-const APPROX_MS_RE = /"approxDurationMs"\s*:\s*"(?<ms>\d+)"/u;
-
 export const extractDurationFromHtml = (html: string): string | null => {
-  const metaVal = META_DURATION_RE.exec(html)?.groups?.val;
-  if (metaVal !== undefined) {
-    if (/^\d+$/u.test(metaVal.trim())) {
-      const totalSec = Math.round(Number(metaVal.trim()));
-      const mins = Math.floor(totalSec / 60);
-      const secs = totalSec % 60;
-      return `${String(mins)}:${String(secs).padStart(2, "0")}`;
+  for (const attrs of iterMetaOrLinkAttrs(html, ["meta"])) {
+    const itemprop = attrs.get("itemprop")?.toLowerCase();
+    const property = attrs.get("property")?.toLowerCase();
+    const content = attrs.get("content");
+    if (
+      content !== undefined &&
+      content !== "" &&
+      (itemprop === "duration" ||
+        property === "duration" ||
+        property === "music:duration")
+    ) {
+      if (/^\d+$/u.test(content)) {
+        const totalSec = Math.round(Number(content));
+        const mins = Math.floor(totalSec / 60);
+        const secs = totalSec % 60;
+        return `${String(mins)}:${String(secs).padStart(2, "0")}`;
+      }
+      const formatted = formatIsoDuration(content);
+      if (formatted !== null) {
+        return formatted;
+      }
     }
-    return formatIsoDuration(metaVal);
   }
   const msRaw = APPROX_MS_RE.exec(html)?.groups?.ms;
   if (msRaw !== undefined) {
@@ -179,24 +271,38 @@ export const extractDurationFromHtml = (html: string): string | null => {
   return null;
 };
 
-const AUTHOR_LINK_RE =
-  /<(?:link|meta)\b[^>]*?(?:itemprop|name)=["']author["'][^>]*?content=["'](?<val>[^"']+)["']/iu;
-const ITEMPROP_NAME_RE =
-  /<span\b[^>]*?itemprop=["']author["'][^>]*>[\s\S]{0,240}?itemprop=["']name["'][^>]*?content=["'](?<val>[^"']+)["']/iu;
-
 export const extractAuthorFromHtml = (html: string): string | null => {
-  const val =
-    ITEMPROP_NAME_RE.exec(html)?.groups?.val ??
-    AUTHOR_LINK_RE.exec(html)?.groups?.val;
-  return asString(val);
+  for (const match of html.matchAll(SPAN_BLOCK_RE)) {
+    const rawAttrs = match.groups?.attrs;
+    const inner = match.groups?.inner;
+    if (rawAttrs === undefined || inner === undefined) {
+      continue;
+    }
+    const spanAttrs = parseTagAttrs(rawAttrs);
+    if (spanAttrs.get("itemprop")?.toLowerCase() !== "author") {
+      continue;
+    }
+    for (const childAttrs of iterMetaOrLinkAttrs(inner, ["link", "meta"])) {
+      if (childAttrs.get("itemprop")?.toLowerCase() === "name") {
+        const content = trimmedOrNull(childAttrs.get("content"));
+        if (content !== null) {
+          return content;
+        }
+      }
+    }
+  }
+  for (const attrs of iterMetaOrLinkAttrs(html, ["link", "meta"])) {
+    const itemprop = attrs.get("itemprop")?.toLowerCase();
+    const name = attrs.get("name")?.toLowerCase();
+    if (itemprop === "author" || name === "author") {
+      const content = trimmedOrNull(attrs.get("content"));
+      if (content !== null) {
+        return content;
+      }
+    }
+  }
+  return null;
 };
-
-const PRICE_AMOUNT_RE =
-  /<meta\b[^>]*?property=["'](?:product:price:amount|og:price:amount)["'][^>]*?content=["'](?<amount>[^"']+)["']/iu;
-const PRICE_CURRENCY_RE =
-  /<meta\b[^>]*?property=["'](?:product:price:currency|og:price:currency)["'][^>]*?content=["'](?<currency>[^"']+)["']/iu;
-const JSON_LD_RE =
-  /<script\b[^>]*?type=["']application\/ld\+json["'][^>]*>(?<json>[\s\S]*?)<\/script>/giu;
 
 const CURRENCY_SYMBOL: Readonly<Record<string, string>> = {
   EUR: "€",
@@ -229,23 +335,23 @@ const findOfferInJsonLd = (
     }
     return null;
   }
-  const obj = asRecord(node);
-  if (obj === null) {
+  if (!Predicate.isObject(node)) {
     return null;
   }
-  if (obj.price !== undefined && obj.price !== null) {
-    const rawPrice =
-      typeof obj.price === "number" ? String(obj.price) : asString(obj.price);
+  if (node.price !== undefined && node.price !== null) {
+    const rawPrice = Predicate.isNumber(node.price)
+      ? String(node.price)
+      : trimmedOrNull(node.price);
     if (rawPrice !== null) {
       return {
         amount: rawPrice,
-        currency: asString(obj.priceCurrency),
+        currency: trimmedOrNull(node.priceCurrency),
       };
     }
   }
   for (const key of ["offers", "mainEntity", "@graph"]) {
-    if (obj[key] !== undefined) {
-      const found = findOfferInJsonLd(obj[key]);
+    if (node[key] !== undefined) {
+      const found = findOfferInJsonLd(node[key]);
       if (found !== null) {
         return found;
       }
@@ -255,16 +361,38 @@ const findOfferInJsonLd = (
 };
 
 export const extractPriceFromHtml = (html: string): string | null => {
-  const metaAmount = asString(PRICE_AMOUNT_RE.exec(html)?.groups?.amount);
+  let metaAmount: string | null = null;
+  let metaCurrency: string | null = null;
+  for (const attrs of iterMetaOrLinkAttrs(html, ["meta"])) {
+    const property = attrs.get("property")?.toLowerCase();
+    const content = trimmedOrNull(attrs.get("content"));
+    if (content === null) {
+      continue;
+    }
+    if (
+      metaAmount === null &&
+      (property === "product:price:amount" || property === "og:price:amount")
+    ) {
+      metaAmount = content;
+    } else if (
+      metaCurrency === null &&
+      (property === "product:price:currency" ||
+        property === "og:price:currency")
+    ) {
+      metaCurrency = content;
+    }
+  }
   if (metaAmount !== null) {
-    const metaCurrency = asString(
-      PRICE_CURRENCY_RE.exec(html)?.groups?.currency
-    );
     return formatCurrencyPrice(metaAmount, metaCurrency);
   }
-  for (const match of html.matchAll(JSON_LD_RE)) {
-    const rawJson = match.groups?.json;
-    if (rawJson === undefined) {
+  for (const match of html.matchAll(SCRIPT_BLOCK_RE)) {
+    const rawAttrs = match.groups?.attrs;
+    const rawJson = match.groups?.bodyText;
+    if (rawAttrs === undefined || rawJson === undefined) {
+      continue;
+    }
+    const scriptType = parseTagAttrs(rawAttrs).get("type")?.toLowerCase();
+    if (scriptType !== "application/ld+json") {
       continue;
     }
     try {
@@ -274,30 +402,26 @@ export const extractPriceFromHtml = (html: string): string | null => {
         return formatCurrencyPrice(offer.amount, offer.currency);
       }
     } catch {
-      // Ignore malformed JSON-LD scripts
+      // Ignore malformed JSON-LD scripts.
     }
   }
   return null;
 };
+
+// --- X/Twitter extractor ---
 
 const TRAILING_TCO_RE = /\s*https:\/\/t\.co\/[A-Za-z0-9]+$/u;
 const HTML_TAG_RE = /<[^>]+>/gu;
 const OEMBED_P_RE = /<p[^>]*>(?<bodyHtml>[\s\S]*?)<\/p>/iu;
 const HANDLE_FROM_URL_RE = /\/(?<handle>[A-Za-z0-9_]+)\/?$/u;
 
-const decodeEntities = (text: string): string =>
-  text
-    .replaceAll("&amp;", "&")
-    .replaceAll("&lt;", "<")
-    .replaceAll("&gt;", ">")
-    .replaceAll("&quot;", '"')
-    .replaceAll("&#39;", "'");
-
-const mediaFromTweetJson = (data: Record<string, unknown>): string[] => {
+const mediaFromTweetJson = (
+  data: Readonly<Record<string, unknown>>
+): string[] => {
   const photos = Array.isArray(data.photos) ? data.photos : [];
   const urls: string[] = [];
   for (const item of photos) {
-    const url = asString(asRecord(item)?.url);
+    const url = Predicate.isObject(item) ? trimmedOrNull(item.url) : null;
     if (url !== null) {
       urls.push(url);
     }
@@ -307,7 +431,9 @@ const mediaFromTweetJson = (data: Record<string, unknown>): string[] => {
   }
   const details = Array.isArray(data.mediaDetails) ? data.mediaDetails : [];
   for (const item of details) {
-    const url = asString(asRecord(item)?.media_url_https);
+    const url = Predicate.isObject(item)
+      ? trimmedOrNull(item.media_url_https)
+      : null;
     if (url !== null && !urls.includes(url)) {
       urls.push(url);
     }
@@ -325,13 +451,13 @@ interface TweetRichResult {
 }
 
 const parseSyndicationTweet = (
-  syndication: Record<string, unknown>
+  syndication: Readonly<Record<string, unknown>>
 ): TweetRichResult | null => {
-  const user = asRecord(syndication.user);
-  const authorName = asString(user?.name);
-  const screenName = asString(user?.screen_name);
+  const user = Predicate.isObject(syndication.user) ? syndication.user : null;
+  const authorName = trimmedOrNull(user?.name);
+  const screenName = trimmedOrNull(user?.screen_name);
   const mediaImages = mediaFromTweetJson(syndication);
-  const rawText = asString(syndication.text);
+  const rawText = trimmedOrNull(syndication.text);
   const body =
     rawText !== null && mediaImages.length > 0
       ? rawText.replace(TRAILING_TCO_RE, "")
@@ -344,7 +470,7 @@ const parseSyndicationTweet = (
     image: mediaImages[0] ?? null,
     rich: {
       ...emptyRich(),
-      authorAvatar: asString(user?.profile_image_url_https),
+      authorAvatar: trimmedOrNull(user?.profile_image_url_https),
       authorHandle: screenName === null ? null : `@${screenName}`,
       authorName,
       mediaImages,
@@ -354,14 +480,16 @@ const parseSyndicationTweet = (
   };
 };
 
-const parseOembedTweet = (oembed: Record<string, unknown>): TweetRichResult => {
-  const authorName = asString(oembed.author_name);
-  const authorUrl = asString(oembed.author_url);
+const parseOembedTweet = (
+  oembed: Readonly<Record<string, unknown>>
+): TweetRichResult => {
+  const authorName = trimmedOrNull(oembed.author_name);
+  const authorUrl = trimmedOrNull(oembed.author_url);
   const handle =
     authorUrl === null
       ? null
       : (HANDLE_FROM_URL_RE.exec(authorUrl)?.groups?.handle ?? null);
-  const htmlBody = asString(oembed.html);
+  const htmlBody = trimmedOrNull(oembed.html);
   const paragraph =
     htmlBody === null
       ? null
@@ -394,24 +522,22 @@ export const fetchTweetRich = async (
   if (statusId === null) {
     return null;
   }
-  const syndication = asRecord(
-    await fetchJson(
-      `https://cdn.syndication.twimg.com/tweet-result?id=${statusId}&token=x`
-    )
+  const syndication = await fetchJson(
+    `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(statusId)}&token=x`
   );
-  if (syndication !== null) {
+  if (Predicate.isObject(syndication)) {
     const parsed = parseSyndicationTweet(syndication);
     if (parsed !== null) {
       return parsed;
     }
   }
-  const oembed = asRecord(
-    await fetchJson(
-      `https://publish.twitter.com/oembed?omit_script=1&url=${encodeURIComponent(pageUrl)}`
-    )
+  const oembed = await fetchJson(
+    `https://publish.twitter.com/oembed?omit_script=1&url=${encodeURIComponent(pageUrl)}`
   );
-  return oembed === null ? null : parseOembedTweet(oembed);
+  return Predicate.isObject(oembed) ? parseOembedTweet(oembed) : null;
 };
+
+// --- GitHub extractor ---
 
 export const fetchGitHubRich = async (
   pageUrl: string,
@@ -424,18 +550,19 @@ export const fetchGitHubRich = async (
   if (repo === null) {
     return null;
   }
-  const data = asRecord(
-    await fetchJson(`https://api.github.com/repos/${repo.owner}/${repo.repo}`, {
+  const data = await fetchJson(
+    `https://api.github.com/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.repo)}`,
+    {
       Accept: "application/vnd.github+json",
-    })
+    }
   );
-  if (data === null) {
+  if (!Predicate.isObject(data)) {
     return null;
   }
-  const description = asString(data.description);
-  const language = asString(data.language);
-  const stars = asNumber(data.stargazers_count);
-  const forks = asNumber(data.forks_count);
+  const description = trimmedOrNull(data.description);
+  const language = trimmedOrNull(data.language);
+  const stars = finiteNumberOrNull(data.stargazers_count);
+  const forks = finiteNumberOrNull(data.forks_count);
   return {
     description,
     rich: {
@@ -447,6 +574,8 @@ export const fetchGitHubRich = async (
     },
   };
 };
+
+// --- Music & YouTube extractors ---
 
 const SPOTIFY_DESC_RE =
   /^(?<kind>Song|Album|Single|EP|Podcast|Episode)\s*·\s*(?<artist>[^·]+)/iu;
@@ -469,9 +598,9 @@ const musicRichFromMeta = (
   const matched = SPOTIFY_DESC_RE.exec(desc);
   const duration = html === null ? null : extractDurationFromHtml(html);
   const authorName =
-    asString(matched?.groups?.artist) ??
+    trimmedOrNull(matched?.groups?.artist) ??
     (html === null ? null : extractAuthorFromHtml(html));
-  const kind = asString(matched?.groups?.kind);
+  const kind = trimmedOrNull(matched?.groups?.kind);
   const label = [kind, duration].filter(Boolean).join(" · ");
   if (authorName === null && label === "") {
     return null;
@@ -491,16 +620,14 @@ const enrichMusicMetadata = async (input: {
 }): Promise<PageMetadata> => {
   const { base, fetchJson, html, oembedUrl } = input;
   const htmlRich = musicRichFromMeta(base, html);
-  const oembed =
-    oembedUrl === null ? null : asRecord(await fetchJson(oembedUrl));
-  const oembedTitle = asString(oembed?.title);
-  const oembedAuthor = asString(oembed?.author_name);
-  const oembedThumb = asString(oembed?.thumbnail_url);
+  const rawOembed = oembedUrl === null ? null : await fetchJson(oembedUrl);
+  const oembed = Predicate.isObject(rawOembed) ? rawOembed : null;
+  const oembedTitle = trimmedOrNull(oembed?.title);
+  const oembedAuthor = trimmedOrNull(oembed?.author_name);
+  const oembedThumb = trimmedOrNull(oembed?.thumbnail_url);
 
   const nextTitle =
-    oembedTitle !== null &&
-    !isGenericMusicTitle(oembedTitle) &&
-    (isGenericMusicTitle(base.title) || oembedUrl !== null)
+    oembedTitle !== null && !isGenericMusicTitle(oembedTitle)
       ? oembedTitle
       : base.title;
   const authorName = htmlRich?.authorName ?? oembedAuthor;
@@ -522,18 +649,6 @@ const enrichMusicMetadata = async (input: {
   };
 };
 
-const hasAnyRichValue = (rich: RichPageMetadata): boolean =>
-  rich.authorAvatar !== null ||
-  rich.authorHandle !== null ||
-  rich.authorName !== null ||
-  rich.duration !== null ||
-  rich.forks !== null ||
-  rich.language !== null ||
-  rich.mediaImages.length > 0 ||
-  rich.price !== null ||
-  rich.stars !== null ||
-  rich.text !== null;
-
 const enrichYouTubeMetadata = async (
   pageUrl: string,
   html: string | null,
@@ -542,12 +657,12 @@ const enrichYouTubeMetadata = async (
   const duration = html === null ? null : extractDurationFromHtml(html);
   let authorName = html === null ? null : extractAuthorFromHtml(html);
   if (authorName === null) {
-    const oembed = asRecord(
-      await fetchJson(
-        `https://www.youtube.com/oembed?url=${encodeURIComponent(pageUrl)}&format=json`
-      )
+    const oembed = await fetchJson(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(pageUrl)}&format=json`
     );
-    authorName = asString(oembed?.author_name);
+    authorName = Predicate.isObject(oembed)
+      ? trimmedOrNull(oembed.author_name)
+      : null;
   }
   const rich: RichPageMetadata = {
     ...emptyRich(),

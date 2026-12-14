@@ -1,10 +1,8 @@
 // The card wall: flow masonry over one sorted id array, banded into Today /
 // This week / Earlier sections when recency-sorted. layoutSectionedWall
 // places every id (trashed rows included — dimmed, non-draggable, still
-// occupying a slot). Drags move cards into collections only; manual reorder
-// is retired, so there is no live-preview session state.
-import { SortableContext } from "@dnd-kit/sortable";
-import { useEffect, useMemo, useRef } from "react";
+// occupying a slot) and viewport windowing mounts only visible cards + overscan.
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { detectSite } from "../../lib/site-detect";
@@ -25,13 +23,17 @@ import type { CardSize } from "./cards/card-spec";
 import { useDndWall } from "./dnd-wall";
 import { useCardHeights, useContainerWidth } from "./use-card-heights";
 import {
-  SECTION_LABELS,
+  ESTIMATED_CARD_HEIGHT,
   WALL_GAP,
   columnCountOf,
   columnWidthOf,
   layoutSectionedWall,
   sectionOfOrder,
 } from "./wall-layout";
+import type { SectionBand } from "./wall-layout";
+
+const VIEWPORT_OVERSCAN_PX = 800;
+const FALLBACK_VIEWPORT_HEIGHT = 1200;
 
 interface BookmarkGridProps extends BookmarkMenuHandlers {
   readonly empty: ReactNode;
@@ -50,6 +52,54 @@ interface BookmarkGridProps extends BookmarkMenuHandlers {
   readonly selectionMode?: boolean;
   readonly toneColorOf: (collectionId: string | null) => string;
 }
+
+const useScrollViewport = (
+  wallRef: React.RefObject<HTMLDivElement | null>
+): { readonly scrollTop: number; readonly viewportHeight: number } => {
+  const [viewport, setViewport] = useState({
+    scrollTop: 0,
+    viewportHeight: FALLBACK_VIEWPORT_HEIGHT,
+  });
+
+  useEffect(() => {
+    const scrollEl = wallRef.current?.parentElement;
+    if (scrollEl === null || scrollEl === undefined) {
+      return;
+    }
+    let rafId: number | null = null;
+    const sync = (): void => {
+      rafId = null;
+      const nextTop = scrollEl.scrollTop;
+      const nextHeight =
+        scrollEl.clientHeight > 0
+          ? scrollEl.clientHeight
+          : FALLBACK_VIEWPORT_HEIGHT;
+      setViewport((previous) =>
+        previous.scrollTop === nextTop && previous.viewportHeight === nextHeight
+          ? previous
+          : { scrollTop: nextTop, viewportHeight: nextHeight }
+      );
+    };
+    const schedule = (): void => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(sync);
+      }
+    };
+    sync();
+    scrollEl.addEventListener("scroll", schedule, { passive: true });
+    const resizeObserver = new ResizeObserver(schedule);
+    resizeObserver.observe(scrollEl);
+    return () => {
+      scrollEl.removeEventListener("scroll", schedule);
+      resizeObserver.disconnect();
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [wallRef]);
+
+  return viewport;
+};
 
 export const BookmarkGrid = ({
   empty,
@@ -74,12 +124,13 @@ export const BookmarkGrid = ({
   toneColorOf,
 }: BookmarkGridProps) => {
   const { ref: wallRef, width: containerWidth } = useContainerWidth();
-  const { heights, observe } = useCardHeights();
-
   const rowById = useMemo(
     () => new Map(rows.map((row) => [row.id, row])),
     [rows]
   );
+  const { heights, observe } = useCardHeights(rowById);
+  const viewport = useScrollViewport(wallRef);
+
   const rowsIds = useMemo(() => rows.map((row) => row.id), [rows]);
   // Registration callbacks read the latest rows through a ref so they stay
   // stable (identity never changes; dnd events always see current data).
@@ -99,9 +150,9 @@ export const BookmarkGrid = ({
     }
     return new Map(rows.map((row) => [row.id, row.createdAt]));
   }, [rows, sectioned]);
-  const groups = useMemo(() => {
+  const bands = useMemo<readonly SectionBand[]>(() => {
     if (createdAtById === null) {
-      return [rowsIds];
+      return [{ ids: rowsIds, key: "all", label: null }];
     }
     return sectionOfOrder(rowsIds, createdAtById);
   }, [createdAtById, rowsIds]);
@@ -139,20 +190,14 @@ export const BookmarkGrid = ({
   const layout = useMemo(
     () =>
       layoutSectionedWall(
-        groups,
-        groups.length === 1 ? [null] : SECTION_LABELS,
+        bands,
         heights,
         columnWidth,
         WALL_GAP,
         columnCount,
         estimatedHeights
       ),
-    [columnCount, columnWidth, estimatedHeights, groups, heights]
-  );
-
-  const sortableIds = useMemo(
-    () => rows.filter((row) => row.deletedAt === null).map((row) => row.id),
-    [rows]
+    [bands, columnCount, columnWidth, estimatedHeights, heights]
   );
 
   const { registerCardDataOf, registerColumnWidth } = useDndWall();
@@ -175,23 +220,11 @@ export const BookmarkGrid = ({
     return () => {
       registerCardDataOf(null);
     };
-  }, [collectionNameOf, registerCardDataOf, rowById, toneColorOf]);
+  }, [collectionNameOf, registerCardDataOf, toneColorOf]);
 
-  const shared = (row: CardRow) => ({
-    collectionName: collectionNameOf(row.parentId),
-    onEdit,
-    onPermanentDelete,
-    onRestore,
-    onTagClick,
-    onToggleFavorite,
-    onToggleSelect,
-    onTrash,
-    row,
-    selected: selectedIds?.has(row.id) ?? false,
-    selectionMode: (selectionMode ?? false) && row.deletedAt === null,
-    sizeOverride: globalSizeOverride,
-    toneColor: toneColorOf(row.parentId),
-  });
+  const minY = viewport.scrollTop - VIEWPORT_OVERSCAN_PX;
+  const maxY =
+    viewport.scrollTop + viewport.viewportHeight + VIEWPORT_OVERSCAN_PX;
 
   return (
     <BookmarkMenuSurface
@@ -205,7 +238,9 @@ export const BookmarkGrid = ({
       onPermanentDelete={onPermanentDelete}
       onRestore={onRestore}
       onToggleFavorite={onToggleFavorite}
+      onToggleSelect={onToggleSelect}
       rows={rows}
+      selectedIds={selectedIds}
     >
       {rows.length === 0 ? empty : null}
       <div
@@ -213,17 +248,48 @@ export const BookmarkGrid = ({
         className="relative w-full shrink-0"
         style={{ height: layout.wallHeight }}
       >
-        {/* dnd-kit measures droppable rects at registration and only refreshes
-          them on scroll; cards registered against the pre-measurement frame
-          keep width-0 rects forever, which silently reroutes wall drops to
-          sidebar droppables via the closestCenter fallback. Mount cards only
-          once the container width is known. */}
-        {columnWidth > 0 ? (
-          <SortableContext items={sortableIds}>
-            {layout.sections.map((section, sectionIndex) => {
+        {columnWidth > 0
+          ? layout.sections.map((section) => {
               const { label } = section;
+              const visibleCards: ReactNode[] = [];
+              for (const [id, slot] of section.positions) {
+                const cardHeight =
+                  heights.get(id) ??
+                  estimatedHeights.get(id) ??
+                  ESTIMATED_CARD_HEIGHT;
+                if (slot.y + cardHeight < minY || slot.y > maxY) {
+                  continue;
+                }
+                const row = rowById.get(id);
+                if (row === undefined) {
+                  continue;
+                }
+                visibleCards.push(
+                  <BookmarkCard
+                    collectionName={collectionNameOf(row.parentId)}
+                    key={id}
+                    onEdit={onEdit}
+                    onPermanentDelete={onPermanentDelete}
+                    onRestore={onRestore}
+                    onTagClick={onTagClick}
+                    onToggleFavorite={onToggleFavorite}
+                    onToggleSelect={onToggleSelect}
+                    onTrash={onTrash}
+                    ref={observe(id)}
+                    row={row}
+                    selected={selectedIds?.has(row.id) ?? false}
+                    selectionMode={
+                      (selectionMode ?? false) && row.deletedAt === null
+                    }
+                    sizeOverride={globalSizeOverride}
+                    slot={slot}
+                    toneColor={toneColorOf(row.parentId)}
+                    width={columnWidth}
+                  />
+                );
+              }
               return (
-                <div key={sectionIndex}>
+                <div key={section.key}>
                   {label === null ? null : (
                     <div
                       className="m-0 flex h-6 items-center gap-2.5"
@@ -246,26 +312,11 @@ export const BookmarkGrid = ({
                       <span className="bg-line h-px flex-1" />
                     </div>
                   )}
-                  {[...section.positions.entries()].map(([id, slot]) => {
-                    const row = rowById.get(id);
-                    if (row === undefined) {
-                      return null;
-                    }
-                    return (
-                      <BookmarkCard
-                        key={id}
-                        ref={observe(id)}
-                        slot={slot}
-                        width={columnWidth}
-                        {...shared(row)}
-                      />
-                    );
-                  })}
+                  {visibleCards}
                 </div>
               );
-            })}
-          </SortableContext>
-        ) : null}
+            })
+          : null}
       </div>
     </BookmarkMenuSurface>
   );

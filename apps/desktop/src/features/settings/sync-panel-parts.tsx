@@ -13,6 +13,7 @@ import type {
   SyncSnapshot,
 } from "../../lib/bridge";
 import { Button } from "../../ui/button";
+import { ConfirmDialog } from "../../ui/confirm-dialog";
 import { statusRowVariants } from "../../ui/status-row";
 import { QrCode } from "./qr-code";
 
@@ -459,6 +460,7 @@ export const TransportCards = ({
           )}
           <div className="flex gap-2">
             <input
+              aria-label="Peer or relay URL"
               className="border-line bg-surface text-ink placeholder-ink-faint focus:border-accent min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs outline-none"
               onChange={(event) => {
                 setCustomRelayInput(event.target.value);
@@ -530,21 +532,37 @@ export const RecoverySection = ({
   const [restoreState, setRestoreState] = useState<
     "idle" | "restoring" | "done"
   >("idle");
+  const [pendingMnemonic, setPendingMnemonic] = useState<Mnemonic | null>(null);
 
-  const restore = async (): Promise<void> => {
+  const requestRestore = (): void => {
     setRestoreError(null);
     const parsed = Mnemonic.fromUnknown(restoreDraft.trim());
     if (!parsed.ok) {
       setRestoreError("That is not a valid recovery phrase.");
       return;
     }
+    setPendingMnemonic(parsed.value);
+  };
+
+  const confirmRestore = async (): Promise<void> => {
+    const mnemonic = pendingMnemonic;
+    setPendingMnemonic(null);
+    if (mnemonic === null) {
+      return;
+    }
+    setRestoreError(null);
     setRestoreState("restoring");
-    const secret = mnemonicToOwnerSecret(parsed.value);
-    const added = await app.add(secret);
-    if (added.ok) {
-      setRestoreState("done");
-      setRestoreDraft("");
-    } else {
+    try {
+      const secret = mnemonicToOwnerSecret(mnemonic);
+      const added = await app.add(secret);
+      if (added.ok) {
+        setRestoreState("done");
+        setRestoreDraft("");
+      } else {
+        setRestoreState("idle");
+        setRestoreError("Restore failed. Check the phrase and try again.");
+      }
+    } catch {
       setRestoreState("idle");
       setRestoreError("Restore failed. Check the phrase and try again.");
     }
@@ -573,8 +591,14 @@ export const RecoverySection = ({
 
       {recoveryOpen ? (
         <div className="flex flex-col gap-3">
-          <div className="border-line bg-surface-muted flex items-center justify-between gap-2 rounded-xl border px-3 py-2">
-            <span className="text-ink truncate font-mono text-xs">
+          <div className="border-line bg-surface-muted flex items-start justify-between gap-2 rounded-xl border px-3 py-2">
+            <span
+              className={`text-ink min-w-0 flex-1 font-mono text-xs leading-relaxed ${
+                phraseRevealed
+                  ? "break-words whitespace-normal select-all"
+                  : "truncate"
+              }`}
+            >
               {phraseRevealed
                 ? evolu.appOwner.mnemonic
                 : "•••• •••• •••• •••• •••• •••• •••• ••••"}
@@ -610,6 +634,7 @@ export const RecoverySection = ({
           <div className="flex flex-col gap-2">
             <div className="flex gap-2">
               <input
+                aria-label="Recovery phrase"
                 className="border-line bg-surface text-ink placeholder-ink-faint focus:border-accent min-w-0 flex-1 rounded-lg border px-3 py-1.5 text-xs outline-none"
                 onChange={(event) => {
                   setRestoreDraft(event.target.value);
@@ -623,9 +648,7 @@ export const RecoverySection = ({
                 disabled={
                   restoreDraft.trim() === "" || restoreState === "restoring"
                 }
-                onClick={() => {
-                  void restore();
-                }}
+                onClick={requestRestore}
                 shape="pill"
                 size="sm"
                 variant="soft"
@@ -633,6 +656,21 @@ export const RecoverySection = ({
                 {restoreState === "restoring" ? "Restoring…" : "Restore"}
               </Button>
             </div>
+            <ConfirmDialog
+              confirmLabel="Switch library"
+              description="Restoring a recovery phrase switches this device to that library. Make sure you have saved your current recovery phrase first if you want to return to it."
+              onConfirm={() => {
+                void confirmRestore();
+              }}
+              onOpenChange={(open) => {
+                if (!open) {
+                  setPendingMnemonic(null);
+                }
+              }}
+              open={pendingMnemonic !== null}
+              title="Switch to restored library?"
+              variant="danger"
+            />
             {restoreError === null ? null : (
               <p className="text-danger text-xs" role="alert">
                 {restoreError}

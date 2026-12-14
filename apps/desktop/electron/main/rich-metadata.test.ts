@@ -2,19 +2,26 @@ import { EMPTY_PAGE_METADATA } from "@bookmark/extension-protocol";
 import { describe, expect, it } from "vitest";
 
 import {
+  decodeEntities,
   enrichPageMetadata,
+  extractAuthorFromHtml,
   extractDurationFromHtml,
   extractPriceFromHtml,
+  fetchGitHubRich,
   formatIsoDuration,
   githubRepoOf,
   twitterStatusIdOf,
 } from "./rich-metadata";
 
 describe("URL & HTML rich extractors", () => {
-  it("parses Twitter/X status IDs and GitHub owner/repo pairs", () => {
+  it("parses Twitter/X status IDs (including mobile subdomains) and GitHub owner/repo pairs", () => {
     expect(twitterStatusIdOf("https://x.com/vinoth/status/123456789")).toBe(
       "123456789"
     );
+    expect(twitterStatusIdOf("https://mobile.x.com/user/status/77")).toBe("77");
+    expect(
+      twitterStatusIdOf("https://mobile.twitter.com/user/status/42?s=20")
+    ).toBe("42");
     expect(twitterStatusIdOf("https://twitter.com/user/status/42?s=20")).toBe(
       "42"
     );
@@ -28,6 +35,41 @@ describe("URL & HTML rich extractors", () => {
       githubRepoOf("https://github.com/effect-ts/effect/issues/1")
     ).toBeNull();
     expect(githubRepoOf("https://github.com/explore")).toBeNull();
+  });
+
+  it("decodes HTML entities in a single pass without double-unescaping", () => {
+    expect(
+      decodeEntities("A &amp; B &lt;C&gt; &quot;D&quot; &apos;E&apos;")
+    ).toBe("A & B <C> \"D\" 'E'");
+    expect(decodeEntities("&amp;lt;script&amp;gt;")).toBe("&lt;script&gt;");
+    expect(decodeEntities("hello&nbsp;&#8217;&#x27;")).toBe("hello \u2019'");
+  });
+
+  it("parses meta tags regardless of attribute order", () => {
+    expect(
+      extractDurationFromHtml('<meta content="PT4M12S" itemprop="duration">')
+    ).toBe("4:12");
+    expect(
+      extractPriceFromHtml(
+        '<meta content="19.99" property="product:price:amount"><meta content="USD" property="product:price:currency">'
+      )
+    ).toBe("$19.99");
+    expect(
+      extractAuthorFromHtml(
+        '<span itemprop="author"><link content="Ada Lovelace" itemprop="name"></span>'
+      )
+    ).toBe("Ada Lovelace");
+  });
+
+  it("encodes GitHub owner and repo segments in API requests", async () => {
+    const requested: string[] = [];
+    await fetchGitHubRich("https://github.com/org%20name/repo%231", (url) => {
+      requested.push(url);
+      return Promise.resolve(null);
+    });
+    expect(requested[0]).toBe(
+      "https://api.github.com/repos/org%2520name/repo%25231"
+    );
   });
 
   it("formats ISO-8601 and HTML durations cleanly", () => {

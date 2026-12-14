@@ -138,7 +138,8 @@ export const useViewDerivation = (args: ViewDerivationArgs): ViewDerivation => {
     libraryView === "all" &&
     currentCollectionId === null &&
     activeTagId === null &&
-    rows.length === 0;
+    liveBookmarks.length === 0 &&
+    filterTerm.trim() === "";
 
   return {
     childCountById,

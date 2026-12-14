@@ -7,7 +7,7 @@ import type { NodeRow } from "./commits";
 
 interface SheetFooterProps {
   readonly canAdd: boolean;
-  /** Overrides "Copy link" while the clipboard feedback is showing. */
+  /** Overrides "Copy URL" while the clipboard feedback is showing. */
   readonly copyLabel?: string;
   readonly isEdit: boolean;
   readonly node: NodeRow | null;
@@ -48,7 +48,7 @@ export const SheetFooter = ({
           size="md"
           variant="ghost"
         >
-          {copyLabel ?? "Copy link"}
+          {copyLabel ?? "Copy URL"}
         </Button>
         <span aria-hidden className="ml-auto" />
         <Button onClick={onOpen} size="md" variant="ink">

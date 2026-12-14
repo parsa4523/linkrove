@@ -40,6 +40,11 @@ export class ErrorBoundary extends Component<
         <button
           className="rounded bg-neutral-800 px-4 py-2 text-sm hover:bg-neutral-700"
           onClick={() => {
+            if (this.props.onReset !== undefined) {
+              this.setState({ error: null });
+              this.props.onReset();
+              return;
+            }
             location.reload();
           }}
           type="button"

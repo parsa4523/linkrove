@@ -9,7 +9,7 @@ import {
 import type { LibrarySnapshot } from "@bookmark/schema/backup";
 import { bookmarks, collections, tags } from "@bookmark/schema/queries";
 
-import { applyLibraryWrites } from "../../evolu/apply";
+import { applyChunkedLibraryWrites } from "../../evolu/apply";
 import type { AppEvolu } from "../../evolu/store";
 import { bookmarkBridge } from "../../lib/bridge";
 
@@ -52,10 +52,20 @@ const loadSnapshot = async (evolu: AppEvolu): Promise<LibrarySnapshot> => {
     evolu.loadQuery(tags.allBookmarkTags()),
   ]);
   return {
-    bookmarks: bookmarkRows,
-    collections: collectionRows,
+    bookmarks: bookmarkRows.map((row) => ({
+      ...row,
+      isDeleted: row.isDeleted,
+    })),
+    collections: collectionRows.map((row) => ({
+      ...row,
+      deletedAt: row.deletedAt,
+      isDeleted: row.isDeleted,
+    })),
     tagJoins,
-    tags: tagRows,
+    tags: tagRows.map((row) => ({
+      ...row,
+      isDeleted: row.isDeleted,
+    })),
   };
 };
 
@@ -91,7 +101,7 @@ export const importBackup = async (
     return { error: parsed.error, ok: false };
   }
   const plan = planBackupMerge(parsed.value, await loadSnapshot(evolu));
-  applyLibraryWrites(evolu, plan.changes);
+  applyChunkedLibraryWrites(evolu, plan.changes);
   const addedIn = (table: string): number =>
     plan.changes.filter((change) => change.table === table).length;
   return {

@@ -36,8 +36,6 @@ export default defineConfig({
       "@base-ui/react/context-menu",
       "@base-ui/react/menu",
       "@dnd-kit/core",
-      "@dnd-kit/sortable",
-      "@dnd-kit/utilities",
       "cmdk",
       "effect",
       "lucide-react",

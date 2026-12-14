@@ -8,9 +8,26 @@ import type { Evolu } from "@evolu/common";
 
 import type { AppEvolu } from "./store";
 
+/** Max writes per apply pass — keeps bulk transactions bounded. */
+export const COMMIT_CHUNK_SIZE = 200;
+
 export const applyLibraryWrites = (
   evolu: AppEvolu,
   writes: readonly SchemaWrite[]
 ): void => {
   applyWrites(evolu as Evolu<BookmarkSchema>, writes);
+};
+
+export const applyChunkedLibraryWrites = (
+  evolu: AppEvolu,
+  writes: readonly SchemaWrite[],
+  chunkSize = COMMIT_CHUNK_SIZE
+): number => {
+  let applied = 0;
+  for (let offset = 0; offset < writes.length; offset += chunkSize) {
+    const slice = writes.slice(offset, offset + chunkSize);
+    applyLibraryWrites(evolu, slice);
+    applied += slice.length;
+  }
+  return applied;
 };

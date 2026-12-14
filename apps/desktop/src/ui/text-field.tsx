@@ -7,6 +7,8 @@ export const textFieldVariants = tv({
 
 interface TextFieldProps {
   readonly autoFocus?: boolean;
+  readonly id?: string;
+  readonly maxLength?: number;
   readonly onBlur?: () => void;
   readonly onChange: (value: string) => void;
   readonly onFocus?: () => void;
@@ -24,6 +26,8 @@ interface TextFieldProps {
 
 export const TextField = ({
   autoFocus = false,
+  id,
+  maxLength,
   onBlur,
   onChange,
   onFocus,
@@ -35,6 +39,8 @@ export const TextField = ({
   <input
     className={textFieldVariants()}
     data-slot="text-field"
+    id={id}
+    maxLength={maxLength}
     onChange={(event) => {
       onChange(event.target.value);
     }}

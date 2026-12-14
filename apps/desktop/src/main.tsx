@@ -30,19 +30,21 @@ const NoOwner = (): ReactNode => (
   </div>
 );
 
+const LoadingFallback = (): ReactNode => (
+  <div className="bg-canvas text-ink-faint flex h-screen items-center justify-center text-sm">
+    Loading store…
+  </div>
+);
+
 const Root = ({ onReset }: { onReset: () => void }): ReactNode => (
   <ErrorBoundary onReset={onReset}>
-    <EvoluAppProvider value={appPromise} withoutAppOwner={<NoOwner />}>
-      <Suspense
-        fallback={
-          <div className="bg-canvas text-ink-faint flex h-screen items-center justify-center text-sm">
-            Loading store…
-          </div>
-        }
-      >
-        <App />
-      </Suspense>
-    </EvoluAppProvider>
+    <Suspense fallback={<LoadingFallback />}>
+      <EvoluAppProvider value={appPromise} withoutAppOwner={<NoOwner />}>
+        <Suspense fallback={<LoadingFallback />}>
+          <App />
+        </Suspense>
+      </EvoluAppProvider>
+    </Suspense>
   </ErrorBoundary>
 );
 

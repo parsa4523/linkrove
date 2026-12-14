@@ -33,6 +33,7 @@ interface UrlPreviewProps {
   readonly description?: string | null;
   readonly emptyLabel?: string;
   readonly favicon?: ReactNode;
+  readonly isSecure?: boolean;
   readonly loading: boolean;
   readonly media?: ReactNode;
   readonly siteName?: string | null;
@@ -115,7 +116,8 @@ const mediaBodyOf = (
 export const UrlPreview = (props: UrlPreviewProps) => {
   const styles = urlPreviewVariants({ loading: props.loading });
   const isSecure =
-    props.url !== "No URL yet" && !props.url.startsWith("http://");
+    props.isSecure ??
+    (props.url !== "No URL yet" && props.url.startsWith("https://"));
   return (
     <div className={styles.root()}>
       <div className={styles.chrome()}>

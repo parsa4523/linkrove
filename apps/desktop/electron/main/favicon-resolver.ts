@@ -11,10 +11,16 @@ import type { Effect } from "effect";
 import { faviconUrlFor } from "../../src/lib/site-detect";
 import { ICON_BYTE_CAP } from "./capture-manager";
 import type { CaptureManager, CaptureResult } from "./capture-manager";
-import { isWebUrl } from "./page-metadata";
+import { isBlockedHostnameSync, isWebUrl } from "./safe-fetch";
 
 export const FAVICON_QUALITY_TIER = 1;
 const MIN_CRISP_ICON_PX = 32;
+const FALLBACK_ICO_WIDTH = 16;
+const MAX_HOSTNAME_LENGTH = 253;
+
+// Strict DNS hostname validation: labels of [a-z0-9-], no slashes/ports/queries/paths.
+const VALID_HOSTNAME_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 
 export interface ResolveFaviconInput {
   readonly host: string;
@@ -37,11 +43,21 @@ export interface FaviconResolverDeps {
   readonly store: CaptureStoreService;
 }
 
-const normalizeHost = (raw: string): string =>
-  raw
+const normalizeValidHost = (raw: string): string | null => {
+  const host = raw
     .trim()
     .toLowerCase()
     .replace(/^www\./u, "");
+  if (
+    host === "" ||
+    host.length > MAX_HOSTNAME_LENGTH ||
+    !VALID_HOSTNAME_RE.test(host) ||
+    isBlockedHostnameSync(host)
+  ) {
+    return null;
+  }
+  return host;
+};
 
 const originsFor = (
   host: string,
@@ -50,7 +66,10 @@ const originsFor = (
   const origins: string[] = [];
   if (typeof pageUrl === "string" && isWebUrl(pageUrl)) {
     try {
-      origins.push(new URL(pageUrl).origin);
+      const parsed = new URL(pageUrl);
+      if (!isBlockedHostnameSync(parsed.hostname)) {
+        origins.push(parsed.origin);
+      }
     } catch {
       // Ignore unparseable URL; fall through to host origin.
     }
@@ -62,15 +81,37 @@ const originsFor = (
   return origins;
 };
 
-const isCrispIcon = (captured: CaptureResult): boolean =>
-  captured.ref.endsWith(".svg") ||
-  captured.width === null ||
-  captured.width >= MIN_CRISP_ICON_PX;
+const isIcoAsset = (ref: string, remoteUrl: string): boolean => {
+  if (ref.endsWith(".ico")) {
+    return true;
+  }
+  const pathname = remoteUrl.toLowerCase().split(/[?#]/u)[0] ?? "";
+  return pathname.endsWith(".ico");
+};
 
-const widthScore = (captured: CaptureResult): number =>
-  captured.ref.endsWith(".svg")
-    ? Number.MAX_SAFE_INTEGER
-    : (captured.width ?? MIN_CRISP_ICON_PX);
+const isCrispIcon = (captured: CaptureResult, remoteUrl: string): boolean => {
+  if (captured.ref.endsWith(".svg")) {
+    return true;
+  }
+  if (captured.width !== null) {
+    return captured.width >= MIN_CRISP_ICON_PX;
+  }
+  // A cached .ico hit carries null dims (often 16x16); keep searching for a
+  // higher-tier crisp raster or vector icon rather than short-circuiting.
+  return !isIcoAsset(captured.ref, remoteUrl);
+};
+
+const widthScore = (captured: CaptureResult, remoteUrl: string): number => {
+  if (captured.ref.endsWith(".svg")) {
+    return Number.MAX_SAFE_INTEGER;
+  }
+  if (captured.width !== null) {
+    return captured.width;
+  }
+  return isIcoAsset(captured.ref, remoteUrl)
+    ? FALLBACK_ICO_WIDTH
+    : MIN_CRISP_ICON_PX;
+};
 
 export const makeFaviconResolver = (
   deps: FaviconResolverDeps
@@ -169,14 +210,15 @@ export const makeFaviconResolver = (
       if (captured === null) {
         continue;
       }
-      if (isCrispIcon(captured)) {
+      if (isCrispIcon(captured, remoteUrl)) {
         // oxlint-disable-next-line no-await-in-loop
         await pinSiteFavicon(host, remoteUrl, captured.ref);
         return captured.ref;
       }
       if (
         bestLowRes === null ||
-        widthScore(captured) > widthScore(bestLowRes.captured)
+        widthScore(captured, remoteUrl) >
+          widthScore(bestLowRes.captured, bestLowRes.remoteUrl)
       ) {
         bestLowRes = { captured, remoteUrl };
       }
@@ -195,8 +237,8 @@ export const makeFaviconResolver = (
 
   return {
     resolveFavicon: (input) => {
-      const host = normalizeHost(input.host);
-      if (host === "") {
+      const host = normalizeValidHost(input.host);
+      if (host === null) {
         return Promise.resolve(null);
       }
       const pending = inFlight.get(host);
@@ -206,6 +248,9 @@ export const makeFaviconResolver = (
       const promise = (async (): Promise<string | null> => {
         try {
           return await resolveHost(host, input);
+        } catch (error) {
+          log(`resolveFavicon failed (${String(error)})`);
+          return null;
         } finally {
           inFlight.delete(host);
         }

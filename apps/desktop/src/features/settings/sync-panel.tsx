@@ -4,7 +4,7 @@
 import { Mnemonic, mnemonicToOwnerSecret } from "@evolu/common";
 import type { OwnerSyncStatus } from "@evolu/common/local-first";
 import { QrCode as QrIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   useEvolu,
@@ -31,15 +31,15 @@ interface StatusSummary {
 
 const dotClassOf = (tone: StatusSummary["tone"]): string => {
   if (tone === "ok") {
-    return "bg-[var(--color-fresh)]";
+    return "bg-fresh";
   }
   if (tone === "bad") {
-    return "bg-[var(--color-danger)]";
+    return "bg-danger";
   }
   if (tone === "idle") {
-    return "bg-[var(--color-dot)]";
+    return "bg-dot";
   }
-  return "bg-[var(--color-warn)]";
+  return "bg-warn";
 };
 
 const summarizeSyncStatus = (
@@ -97,6 +97,7 @@ export const SyncPanel = () => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [joinInput, setJoinInput] = useState("");
   const [joinBusy, setJoinBusy] = useState(false);
+  const [panelError, setPanelError] = useState<string | null>(null);
   const [joinFeedback, setJoinFeedback] = useState<{
     readonly text: string;
     readonly tone: "ok" | "error";
@@ -104,13 +105,56 @@ export const SyncPanel = () => {
   const [refreshing, setRefreshing] = useState(false);
 
   const bridge = bookmarkBridge();
+  const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const pairActiveRef = useRef(false);
+
+  useEffect(() => {
+    pairActiveRef.current =
+      drawer === "pair" || snapshot.activePairingSession !== null;
+  }, [drawer, snapshot.activePairingSession]);
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      if (pairActiveRef.current) {
+        void (async () => {
+          try {
+            await bridge.syncCancelPairingSession();
+          } catch {
+            // Unmount cleanup is best-effort.
+          }
+        })();
+      }
+    },
+    [bridge]
+  );
 
   const flashCopy = (key: string, value: string): void => {
-    void navigator.clipboard.writeText(value);
-    setCopiedKey(key);
-    window.setTimeout(() => {
-      setCopiedKey((current) => (current === key ? null : current));
-    }, 1400);
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        if (!mountedRef.current) {
+          return;
+        }
+        setCopiedKey(key);
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = window.setTimeout(() => {
+          if (mountedRef.current) {
+            setCopiedKey((current) => (current === key ? null : current));
+          }
+        }, 1400);
+      } catch {
+        if (mountedRef.current) {
+          setPanelError("Could not copy to clipboard.");
+        }
+      }
+    })();
   };
 
   const switchToLibrary = async (
@@ -127,16 +171,30 @@ export const SyncPanel = () => {
   };
 
   const togglePairDrawer = async (): Promise<void> => {
+    setPanelError(null);
     if (drawer === "pair") {
       setDrawer("none");
-      await bridge.syncCancelPairingSession();
+      try {
+        await bridge.syncCancelPairingSession();
+      } catch {
+        if (mountedRef.current) {
+          setPanelError("Could not cancel pairing session.");
+        }
+      }
       return;
     }
     setDrawer("pair");
-    await bridge.syncStartPairingSession({
-      ownerId: evolu.appOwner.id,
-      ownerMnemonic: evolu.appOwner.mnemonic,
-    });
+    try {
+      await bridge.syncStartPairingSession({
+        ownerId: evolu.appOwner.id,
+        ownerMnemonic: evolu.appOwner.mnemonic,
+      });
+    } catch {
+      if (mountedRef.current) {
+        setDrawer("none");
+        setPanelError("Could not start pairing session. Try again.");
+      }
+    }
   };
 
   const handleJoinSubmit = async (): Promise<void> => {
@@ -171,43 +229,108 @@ export const SyncPanel = () => {
           tone: "ok",
         });
       }
+    } catch {
+      setJoinFeedback({
+        text: "Could not connect to that library. Check the link and try again.",
+        tone: "error",
+      });
     } finally {
-      setJoinBusy(false);
+      if (mountedRef.current) {
+        setJoinBusy(false);
+      }
     }
   };
 
   const handleAddTailscaleOrRelay = async (
     url: string
   ): Promise<{ readonly error: string | null }> => {
-    const res = await bridge.syncJoinLibrary(url);
-    if (!res.ok) {
-      return { error: res.error };
+    try {
+      const res = await bridge.syncJoinLibrary(url);
+      if (!res.ok) {
+        return { error: res.error };
+      }
+      const outcome = res.value;
+      if (outcome.kind === "pendingApproval") {
+        setJoinFeedback({
+          text: `Confirm code ${outcome.sasCode} on ${outcome.deviceName} to complete pairing.`,
+          tone: "ok",
+        });
+      } else if (outcome.kind === "paired") {
+        await switchToLibrary(outcome.ownerId, outcome.ownerMnemonic);
+      }
+      return { error: null };
+    } catch {
+      return { error: "Could not add peer or relay. Try again." };
     }
-    const outcome = res.value;
-    if (outcome.kind === "pendingApproval") {
-      setJoinFeedback({
-        text: `Confirm code ${outcome.sasCode} on ${outcome.deviceName} to complete pairing.`,
-        tone: "ok",
-      });
-    } else if (outcome.kind === "paired") {
-      await switchToLibrary(outcome.ownerId, outcome.ownerMnemonic);
-    }
-    return { error: null };
   };
 
   const handlePairNearby = async (peerId: string): Promise<void> => {
-    const res = await bridge.syncPairNearby(peerId);
-    if (!res.ok) {
-      setJoinFeedback({ text: res.error, tone: "error" });
+    setPanelError(null);
+    try {
+      const res = await bridge.syncPairNearby(peerId);
+      if (!res.ok) {
+        setPanelError(res.error);
+      }
+    } catch {
+      if (mountedRef.current) {
+        setPanelError("Could not start pairing with that device.");
+      }
+    }
+  };
+
+  const handleApproveRequest = async (requestId: string): Promise<void> => {
+    setPanelError(null);
+    try {
+      const ok = await bridge.syncApprovePairingRequest({
+        ownerId: evolu.appOwner.id,
+        ownerMnemonic: evolu.appOwner.mnemonic,
+        requestId,
+      });
+      if (!ok && mountedRef.current) {
+        setPanelError("Pairing request expired or failed. Try pairing again.");
+      }
+    } catch {
+      if (mountedRef.current) {
+        setPanelError("Could not approve pairing request.");
+      }
+    }
+  };
+
+  const handleDeclineRequest = async (requestId: string): Promise<void> => {
+    setPanelError(null);
+    try {
+      await bridge.syncDeclinePairingRequest(requestId);
+    } catch {
+      if (mountedRef.current) {
+        setPanelError("Could not decline pairing request.");
+      }
+    }
+  };
+
+  const handleRemovePeer = async (peerId: string): Promise<void> => {
+    setPanelError(null);
+    try {
+      await bridge.syncRemovePairedPeer(peerId);
+    } catch {
+      if (mountedRef.current) {
+        setPanelError("Could not remove synced device.");
+      }
     }
   };
 
   const handleRefresh = async (): Promise<void> => {
     setRefreshing(true);
+    setPanelError(null);
     try {
       await bridge.syncRefresh();
+    } catch {
+      if (mountedRef.current) {
+        setPanelError("Could not refresh sync state.");
+      }
     } finally {
-      setRefreshing(false);
+      if (mountedRef.current) {
+        setRefreshing(false);
+      }
     }
   };
 
@@ -249,16 +372,18 @@ export const SyncPanel = () => {
         </div>
       </header>
 
+      {panelError === null ? null : (
+        <p className="text-danger text-xs" role="alert">
+          {panelError}
+        </p>
+      )}
+
       <IncomingRequestsList
         onApprove={(requestId) => {
-          void bridge.syncApprovePairingRequest({
-            ownerId: evolu.appOwner.id,
-            ownerMnemonic: evolu.appOwner.mnemonic,
-            requestId,
-          });
+          void handleApproveRequest(requestId);
         }}
         onDecline={(requestId) => {
-          void bridge.syncDeclinePairingRequest(requestId);
+          void handleDeclineRequest(requestId);
         }}
         requests={snapshot.incomingRequests}
       />
@@ -280,6 +405,7 @@ export const SyncPanel = () => {
           </p>
           <div className="flex gap-2">
             <input
+              aria-label="Pairing link, 8-digit code, or Tailscale relay URL"
               className="border-line bg-surface text-ink placeholder-ink-faint focus:border-accent min-w-0 flex-1 rounded-lg border px-3 py-1.5 font-mono text-xs outline-none"
               onChange={(event) => {
                 setJoinInput(event.target.value);
@@ -327,7 +453,7 @@ export const SyncPanel = () => {
 
       <PairedDevicesList
         onRemove={(peerId) => {
-          void bridge.syncRemovePairedPeer(peerId);
+          void handleRemovePeer(peerId);
         }}
         peers={snapshot.pairedPeers}
       />

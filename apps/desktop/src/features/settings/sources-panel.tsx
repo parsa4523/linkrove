@@ -110,7 +110,10 @@ export const SourcesPanel = ({ extensionStatus }: SourcesPanelProps) => {
                 when={
                   view.lastIngestAt === null
                     ? "no imports yet"
-                    : `imported ${view.lastIngestAt.toLocaleTimeString()}`
+                    : `imported ${view.lastIngestAt.toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}`
                 }
               />
             </li>

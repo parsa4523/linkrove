@@ -20,7 +20,6 @@ import { MAIN_EXTERNAL_PACKAGES } from "./vite.main.config.ts";
 interface PackageManifest {
   readonly dependencies?: Record<string, string>;
   readonly optionalDependencies?: Record<string, string>;
-  readonly peerDependencies?: Record<string, string>;
 }
 
 const resolvePackageDir = (name: string, fromDir: string): string | null => {
@@ -81,7 +80,6 @@ const copyExternalClosure = (projectDir: string, buildPath: string): void => {
     const depNames = [
       ...Object.keys(manifest.dependencies ?? {}),
       ...Object.keys(manifest.optionalDependencies ?? {}),
-      ...Object.keys(manifest.peerDependencies ?? {}),
     ];
     for (const depName of depNames) {
       copyPackage(depName, realDir, destDir);
@@ -142,6 +140,7 @@ const config: ForgeConfig = {
       ],
     }),
     new FusesPlugin({
+      strictlyRequireAllFuses: true,
       version: FuseVersion.V1,
       [FuseV1Options.RunAsNode]: false,
       [FuseV1Options.EnableCookieEncryption]: true,
@@ -149,6 +148,9 @@ const config: ForgeConfig = {
       [FuseV1Options.EnableNodeCliInspectArguments]: false,
       [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
       [FuseV1Options.OnlyLoadAppFromAsar]: true,
+      [FuseV1Options.LoadBrowserProcessSpecificV8Snapshot]: false,
+      [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
+      [FuseV1Options.WasmTrapHandlers]: true,
     }),
   ],
   rebuildConfig: {},

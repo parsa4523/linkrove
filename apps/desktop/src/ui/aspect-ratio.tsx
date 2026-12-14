@@ -135,6 +135,7 @@ export const AspectRatioPicker = ({
           ref={(el) => {
             tabs.current[index] = el;
           }}
+          role="radio"
           // Roving tabindex; unset keeps every tab Tab-reachable.
           tabIndex={checked === -1 || checked === index ? 0 : -1}
           type="button"

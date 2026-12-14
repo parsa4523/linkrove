@@ -1,10 +1,15 @@
 // Backup file IPC: the Save and Open dialogs. The renderer owns the backup's
 // content (it holds the library); this side only picks paths and moves bytes.
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 
-import { dialog, BrowserWindow, ipcMain } from "electron";
+import { Option, Schema } from "effect";
+import { dialog } from "electron";
 
+import { handleAuthorized } from "./ipc-auth";
+import type { GetMainWindow } from "./ipc-auth";
 import { IPC_CHANNELS } from "./ipc-channels";
+
+export const BACKUP_MAX_BYTES = 50 * 1024 * 1024;
 
 /** `saveBackup`: the path written, or `cancelled` when the dialog closes. */
 export type SaveBackupResult =
@@ -16,23 +21,34 @@ export type OpenBackupResult =
   | { readonly ok: true; readonly text: string }
   | { readonly error: "cancelled" | "read-failed"; readonly ok: false };
 
-const CANCELLED = { error: "cancelled", ok: false } as const;
+interface BackupIpcDeps {
+  readonly getMainWindow: GetMainWindow;
+}
 
-/** The window a dialog belongs to; dialogs are modal to it when found. */
-const ownerWindow = (): BrowserWindow | null =>
-  BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0] ?? null;
+const CANCELLED = { error: "cancelled", ok: false } as const;
+const WRITE_FAILED = { error: "write-failed", ok: false } as const;
+const READ_FAILED = { error: "read-failed", ok: false } as const;
+
+const decodeString = Schema.decodeUnknownOption(Schema.String);
 
 const defaultFileName = (now: Date): string =>
   `bookmark-backup-${now.toISOString().slice(0, 10)}.json`;
 
-export const registerBackupIpc = (): void => {
-  ipcMain.handle(
+export const registerBackupIpc = (deps: BackupIpcDeps): void => {
+  const { getMainWindow } = deps;
+
+  handleAuthorized(
     IPC_CHANNELS.saveBackup,
-    async (_event, payload: unknown): Promise<SaveBackupResult> => {
-      if (typeof payload !== "string") {
-        return { error: "cancelled", ok: false };
+    getMainWindow,
+    async (_event, payload): Promise<SaveBackupResult> => {
+      const text = Option.getOrNull(decodeString(payload));
+      if (
+        text === null ||
+        Buffer.byteLength(text, "utf-8") > BACKUP_MAX_BYTES
+      ) {
+        return WRITE_FAILED;
       }
-      const owner = ownerWindow();
+      const owner = getMainWindow();
       const options = {
         defaultPath: defaultFileName(new Date()),
         filters: [{ extensions: ["json"], name: "Bookmark backup" }],
@@ -45,18 +61,19 @@ export const registerBackupIpc = (): void => {
         return CANCELLED;
       }
       try {
-        await writeFile(picked.filePath, payload, "utf-8");
+        await writeFile(picked.filePath, text, "utf-8");
       } catch {
-        return { error: "write-failed", ok: false };
+        return WRITE_FAILED;
       }
       return { ok: true, savedPath: picked.filePath };
     }
   );
 
-  ipcMain.handle(
+  handleAuthorized(
     IPC_CHANNELS.openBackup,
+    getMainWindow,
     async (): Promise<OpenBackupResult> => {
-      const owner = ownerWindow();
+      const owner = getMainWindow();
       const options = {
         filters: [{ extensions: ["json"], name: "Bookmark backup" }],
         properties: ["openFile" as const],
@@ -70,9 +87,17 @@ export const registerBackupIpc = (): void => {
         return CANCELLED;
       }
       try {
-        return { ok: true, text: await readFile(filePath, "utf-8") };
+        const info = await stat(filePath);
+        if (info.size > BACKUP_MAX_BYTES) {
+          return READ_FAILED;
+        }
+        const bytes = await readFile(filePath);
+        if (bytes.byteLength > BACKUP_MAX_BYTES) {
+          return READ_FAILED;
+        }
+        return { ok: true, text: bytes.toString("utf-8") };
       } catch {
-        return { error: "read-failed", ok: false };
+        return READ_FAILED;
       }
     }
   );

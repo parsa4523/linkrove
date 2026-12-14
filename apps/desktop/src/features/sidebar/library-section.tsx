@@ -82,7 +82,7 @@ const RootDrop = ({ children }: { readonly children: ReactNode }) => {
 };
 
 interface LibrarySectionProps {
-  readonly activeView: LibraryView;
+  readonly activeView: LibraryView | null;
   readonly counts: LibraryCounts;
   readonly onSelect: (view: LibraryView) => void;
 }
@@ -97,7 +97,7 @@ export const LibrarySection = ({
       <RootDrop>
         <BentoTile
           active={activeView === "all"}
-          ariaLabel="All bookmarks"
+          ariaLabel="Library"
           count={counts.live}
           data-id="view-all"
           icon={<LayoutGrid className="size-3.5" strokeWidth={1.9} />}

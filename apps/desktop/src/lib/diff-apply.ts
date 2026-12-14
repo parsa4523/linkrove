@@ -10,11 +10,10 @@ import {
   mappings as mappingQueries,
   sources as sourceQueries,
 } from "@bookmark/schema/queries";
-import type { SchemaWrite } from "@bookmark/schema/writes";
 import { browserSourceUpsert, nowIso } from "@bookmark/schema/writes";
 import { sqliteFalse } from "@evolu/common";
 
-import { applyLibraryWrites } from "../evolu/apply";
+import { applyChunkedLibraryWrites, applyLibraryWrites } from "../evolu/apply";
 import { collectionsAllIncludingTrashed } from "../evolu/queries";
 import type { AppEvolu } from "../evolu/store";
 import type { SensorBatchMessage } from "./bridge";
@@ -27,21 +26,7 @@ export interface DiffOutcome {
   skippedCount: number;
 }
 
-/** Max writes per apply pass — keep transactions bounded under Evolu's cap. */
-export const COMMIT_CHUNK_SIZE = 200;
-
-const applyChunked = (
-  evolu: AppEvolu,
-  changes: readonly SchemaWrite[]
-): number => {
-  let applied = 0;
-  for (let offset = 0; offset < changes.length; offset += COMMIT_CHUNK_SIZE) {
-    const slice = changes.slice(offset, offset + COMMIT_CHUNK_SIZE);
-    applyLibraryWrites(evolu, slice);
-    applied += slice.length;
-  }
-  return applied;
-};
+export { COMMIT_CHUNK_SIZE } from "../evolu/apply";
 
 const parsedFromBatch = (batch: SensorBatchMessage): ParsedNode[] =>
   batch.ops.map((op) => ({
@@ -93,7 +78,7 @@ const applySensorBatch = async (
     profile: batch.browserClientId,
   });
 
-  const appliedCount = applyChunked(evolu, result.changes);
+  const appliedCount = applyChunkedLibraryWrites(evolu, result.changes);
 
   applyLibraryWrites(evolu, [
     browserSourceUpsert(sourceId, {

@@ -25,7 +25,7 @@ interface ToastViewportProps {
 
 /** Auto-expire: clear the toast once its lifetime passes. */
 const ToastViewport = ({ onExpire, toast }: ToastViewportProps) => {
-  const key = toast === null ? null : toast.message;
+  const key = toast === null ? null : String(toast.id ?? toast.message);
   const styles = toastVariants();
   return (
     <div aria-live="polite" className={styles.viewport()} role="status">

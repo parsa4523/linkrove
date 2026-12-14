@@ -12,7 +12,7 @@ import { ViewMenu, toolbarIconVariants } from "./view-menu";
 const toolbarVariants = tv({
   slots: {
     crumb:
-      "font-display text-ink-faint tracking-display hover:bg-sunk hover:text-ink aria-[current=page]:text-ink cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.75 text-lg leading-tight font-semibold whitespace-nowrap aria-[current=page]:cursor-default",
+      "app-no-drag font-display text-ink-faint tracking-display hover:bg-sunk hover:text-ink aria-[current=page]:text-ink cursor-pointer rounded-md border-0 bg-transparent px-1.5 py-0.75 text-lg leading-tight font-semibold whitespace-nowrap aria-[current=page]:cursor-default",
     crumbSep: "text-ink-faint text-md flex-none",
     crumbs: "flex min-w-0 items-center gap-0.5 overflow-hidden",
     filterInput:
@@ -108,7 +108,7 @@ export const Toolbar = ({
           {onClearTag === undefined ? null : (
             <button
               aria-label={`Clear tag filter: ${tagName}`}
-              className="hover:text-ink ml-0.5"
+              className="app-no-drag hover:text-ink ml-0.5 cursor-pointer"
               onClick={onClearTag}
               type="button"
             >

@@ -12,9 +12,18 @@ export interface WallLayout {
   readonly wallHeight: number;
 }
 
+export type SectionKey = "all" | "earlier" | "today" | "week";
+
+export interface SectionBand {
+  readonly ids: readonly string[];
+  readonly key: SectionKey;
+  readonly label: string | null;
+}
+
 /** Sectioned wall: label bands interleaved with per-section masonry. */
 export interface WallSection {
   readonly count: number;
+  readonly key: SectionKey;
   readonly label: string | null;
   readonly positions: ReadonlyMap<string, WallSlot>;
   /** Top of the section header within the wall. */
@@ -141,58 +150,54 @@ const bandOf = (ageDays: number): number => {
 
 /**
  * Bands rows into Today / This week / Earlier sections by createdAt age.
- * Only meaningful when the wall order is recency-sorted (sortMode "added");
- * single null-label section otherwise. Pure, order-preserving.
+ * Only emits labelled bands when more than one band is non-empty; otherwise
+ * returns a single unlabelled `"all"` band. Pure, order-preserving.
  */
 export const sectionOfOrder = (
   order: readonly string[],
   createdAtById: ReadonlyMap<string, Date | null>
-): readonly (readonly string[])[] => {
+): readonly SectionBand[] => {
   const today: string[] = [];
   const week: string[] = [];
-  const older: string[] = [];
+  const earlier: string[] = [];
   const now = Date.now();
-  let banded = false;
   for (const id of order) {
     const createdAt = createdAtById.get(id) ?? null;
     if (createdAt === null) {
-      older.push(id);
+      earlier.push(id);
       continue;
     }
     const ageDays = (now - createdAt.getTime()) / DAY_MS;
     const band = bandOf(ageDays);
     if (band === TODAY) {
       today.push(id);
-      banded = true;
     } else if (band === WEEK) {
       week.push(id);
     } else {
-      older.push(id);
+      earlier.push(id);
     }
   }
-  if (!banded) {
-    return [order];
+  const candidates: readonly SectionBand[] = [
+    { ids: today, key: "today", label: "Today" },
+    { ids: week, key: "week", label: "This week" },
+    { ids: earlier, key: "earlier", label: "Earlier" },
+  ];
+  const nonEmpty = candidates.filter((band) => band.ids.length > 0);
+  if (nonEmpty.length <= 1) {
+    return [{ ids: order, key: "all", label: null }];
   }
-  const groups = [today, week, older].filter((group) => group.length > 0);
-  return groups.length === 1 ? [order] : groups;
+  return nonEmpty;
 };
 
-export const SECTION_LABELS: readonly (string | null)[] = [
-  "Today",
-  "This week",
-  "Earlier",
-];
-
 /**
- * Sectioned masonry: each group from sectionOfOrder lays out as its own
+ * Sectioned masonry: each band from sectionOfOrder lays out as its own
  * short wall. A labelled section reserves SECTION_HEADER_HEIGHT above its
  * cards for the header band (the header renders at section.top); an
  * unlabelled one starts cards at the cursor directly. Sections stack with
  * one gap.
  */
 export const layoutSectionedWall = (
-  groups: readonly (readonly string[])[],
-  labels: readonly (string | null)[],
+  bands: readonly SectionBand[],
   heights: ReadonlyMap<string, number>,
   columnWidth: number,
   gap: number,
@@ -201,15 +206,14 @@ export const layoutSectionedWall = (
 ): SectionedWallLayout => {
   const sections: WallSection[] = [];
   let cursor = 0;
-  if (columnCount <= 0 || groups.length === 0) {
+  if (columnCount <= 0 || bands.length === 0) {
     return { sections, wallHeight: 0 };
   }
-  for (const [index, group] of groups.entries()) {
-    const label = labels[index] ?? null;
-    const hasHeader = label !== null;
+  for (const band of bands) {
+    const hasHeader = band.label !== null;
     const contentTop = cursor + (hasHeader ? SECTION_HEADER_HEIGHT : 0);
     const { bottom, positions } = placeColumnItems(
-      group,
+      band.ids,
       heights,
       columnWidth,
       gap,
@@ -218,8 +222,9 @@ export const layoutSectionedWall = (
       estimatedHeights
     );
     sections.push({
-      count: group.length,
-      label,
+      count: band.ids.length,
+      key: band.key,
+      label: band.label,
       positions,
       top: cursor,
     });

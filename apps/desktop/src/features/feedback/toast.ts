@@ -7,6 +7,7 @@ import type { LibraryActions } from "../app/use-library-actions";
 
 export interface ToastSpec {
   readonly actionLabel?: string;
+  readonly id?: number;
   readonly message: string;
   readonly onAction?: () => void;
 }
