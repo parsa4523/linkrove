@@ -2,7 +2,7 @@
   "name": "extension",
   "version": "0.0.0",
   "private": true,
-  "description": "manifest.json description",
+  "description": "Add-only bookmark capture extension for Bookmark desktop",
   "type": "module",
   "scripts": {
     "dev": "wxt --port 5555",
@@ -11,21 +11,20 @@
     "build:firefox": "wxt build -b firefox",
     "zip": "wxt zip",
     "zip:firefox": "wxt zip -b firefox",
-    "compile": "tsc --noEmit",
+    "check-types": "tsc --noEmit",
     "postinstall": "wxt prepare",
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "@bookmark/extension-protocol": "workspace:*",
-    "effect": "^4.0.6",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4"
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7"
   },
   "devDependencies": {
-    "@types/react": "^19.2.14",
+    "@types/react": "^19.2.16",
     "@types/react-dom": "^19.2.3",
     "@wxt-dev/module-react": "^1.1.5",
-    "typescript": "^5.9.3",
+    "typescript": "^6.0.3",
     "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
   }
