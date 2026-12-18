@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { Logger, makeLogger } from "./logger.ts";
 import {
   MAX_DISCOVERED_PEERS,
+  MDNS_SERVICE_TYPE,
   MdnsDiscovery,
   makeMdnsDiscoveryLive,
   parseDiscoveredService,
@@ -116,16 +117,22 @@ describe("MdnsDiscoveryLive", () => {
       stop: () => {},
     } as unknown as Browser;
 
+    const seenTypes: { find?: string; publish?: string } = {};
     const factory: MdnsBonjourFactory = {
       create: () => ({
         // oxlint-disable-next-line no-empty-function -- fake bonjour destroy
         destroy: () => {},
-        find: () => fakeBrowser,
-        publish: () =>
-          ({
+        find: (opts) => {
+          seenTypes.find = opts.type;
+          return fakeBrowser;
+        },
+        publish: (opts) => {
+          seenTypes.publish = opts.type;
+          return {
             // oxlint-disable-next-line no-empty-function -- fake service stop
             stop: () => {},
-          }) as unknown as Service,
+          } as unknown as Service;
+        },
       }),
     };
 
@@ -141,6 +148,12 @@ describe("MdnsDiscoveryLive", () => {
             deviceName: "Test Mac",
             peerId: "self-peer",
             port: 49_872,
+          });
+
+          expect(MDNS_SERVICE_TYPE).toBe("linkrove");
+          expect(seenTypes).toEqual({
+            find: "linkrove",
+            publish: "linkrove",
           });
 
           const peerSvc = makeService({

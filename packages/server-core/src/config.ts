@@ -34,7 +34,7 @@ export interface ConfigService {
 }
 
 export class Config extends Context.Service<Config, ConfigService>()(
-  "bookmark/server-core/Config"
+  "linkrove/server-core/Config"
 ) {}
 
 /** Parse an env-provided port, falling back when absent or out of range. */

@@ -1,4 +1,4 @@
-// The single source of truth for every `bookmark:*` IPC channel name, shared
+// The single source of truth for every `linkrove:*` IPC channel name, shared
 // by main (ipcMain.handle/on) and preload (ipcRenderer). Adding a channel
 // here is the only edit; both sides reference this map, so a typo or drift
 // fails at compile time instead of silently mismatching at runtime.

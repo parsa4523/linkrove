@@ -452,7 +452,7 @@ export interface SqlClientService {
 }
 
 export class SqlClient extends Context.Service<SqlClient, SqlClientService>()(
-  "bookmark/server-core/SqlClient"
+  "linkrove/server-core/SqlClient"
 ) {}
 
 export const makeSqlClient = (core: SqliteCore): SqlClientService => ({

@@ -246,7 +246,7 @@ export interface CaptureStoreService {
 export class CaptureStore extends Context.Service<
   CaptureStore,
   CaptureStoreService
->()("bookmark/server-core/CaptureStore") {}
+>()("linkrove/server-core/CaptureStore") {}
 
 const fromSql = <A>(
   message: string,

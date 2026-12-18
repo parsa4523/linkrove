@@ -31,7 +31,7 @@ export interface LoggerOptions {
 }
 
 export class Logger extends Context.Service<Logger, LoggerService>()(
-  "bookmark/server-core/Logger"
+  "linkrove/server-core/Logger"
 ) {}
 
 const rotatedFileName = (index: number): string =>

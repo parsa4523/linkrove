@@ -137,6 +137,7 @@ describe("pairing crypto and input parser", () => {
       token: "tok-1",
       v: 1,
     });
+    expect(link.startsWith("linkrove://pair/v1#")).toBe(true);
     const parsedLink = parsePairingInput(link);
     expect(parsedLink.kind).toBe("link");
     if (parsedLink.kind === "link") {

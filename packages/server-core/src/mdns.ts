@@ -11,7 +11,7 @@ import { Context, Effect, Layer, Predicate } from "effect";
 import { Logger } from "./logger.ts";
 import { isLoopbackAddress } from "./tailscale.ts";
 
-export const MDNS_SERVICE_TYPE = "bookmark";
+export const MDNS_SERVICE_TYPE = "linkrove";
 export const MAX_DISCOVERED_PEERS = 128;
 
 const MIN_PORT = 1;
@@ -49,7 +49,7 @@ export interface MdnsDiscoveryService {
 export class MdnsDiscovery extends Context.Service<
   MdnsDiscovery,
   MdnsDiscoveryService
->()("bookmark/server-core/MdnsDiscovery") {}
+>()("linkrove/server-core/MdnsDiscovery") {}
 
 export interface MdnsBonjourFactory {
   readonly create: (onError: (error: unknown) => void) => {

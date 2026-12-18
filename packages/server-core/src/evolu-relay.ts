@@ -90,7 +90,7 @@ export interface EvoluRelayService {
 export class EvoluRelay extends Context.Service<
   EvoluRelay,
   EvoluRelayService
->()("bookmark/server-core/EvoluRelay") {}
+>()("linkrove/server-core/EvoluRelay") {}
 
 class RelayStartError extends Schema.TaggedError<RelayStartError>()(
   "RelayStartError",

@@ -166,7 +166,7 @@ export interface SyncCoordinatorService {
 export class SyncCoordinator extends Context.Service<
   SyncCoordinator,
   SyncCoordinatorService
->()("bookmark/server-core/SyncCoordinator") {}
+>()("linkrove/server-core/SyncCoordinator") {}
 
 const toCoordinatorError = (error: unknown): SyncCoordinatorError =>
   error instanceof SyncCoordinatorError

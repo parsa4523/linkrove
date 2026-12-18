@@ -12,8 +12,13 @@
 // with a hint — quit that instance first.
 
 import { spawn, spawnSync } from "node:child_process";
+import path from "node:path";
 
 const APP_DIR = import.meta.dirname;
+const ELECTRON_PROCESS_MATCH = path.join(
+  path.basename(path.resolve(APP_DIR, "../../..")),
+  "node_modules/.bun/electron"
+);
 const CDP_PORT = 9222;
 const CDP_URL = `http://127.0.0.1:${CDP_PORT}`;
 const BOOT_TIMEOUT_MS = 90_000;
@@ -388,12 +393,9 @@ const main = async (): Promise<number> => {
   } else if (spawned !== undefined) {
     spawned.kill();
     await sleep(2000);
-    const stragglers = spawnSync("pgrep", [
-      "-f",
-      "bookmark/node_modules/.bun/electron",
-    ]);
+    const stragglers = spawnSync("pgrep", ["-f", ELECTRON_PROCESS_MATCH]);
     if (stragglers.status === 0) {
-      spawnSync("pkill", ["-9", "-f", "bookmark/node_modules/.bun/electron"]);
+      spawnSync("pkill", ["-9", "-f", ELECTRON_PROCESS_MATCH]);
     }
     console.log("\n→ app shut down (pass --keep to leave it running)");
   }

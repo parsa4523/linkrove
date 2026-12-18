@@ -370,6 +370,6 @@ export const bootstrap = Effect.fn("desktop.bootstrap")(function* bootstrap(
   createTray();
 
   yield* Effect.log(
-    `bookmark desktop ready (extension port ${String(config.ports.extension)}, relay port ${String(config.ports.relay)})`
+    `linkrove desktop ready (extension port ${String(config.ports.extension)}, relay port ${String(config.ports.relay)})`
   );
 });

@@ -87,7 +87,7 @@ export interface LoadedSyncIdentity {
 
 const createFreshSyncState = (): PersistedSyncState => {
   const peerId = randomUUID();
-  const tls = generateSelfSignedCert(`bookmark-${peerId.slice(0, 8)}`);
+  const tls = generateSelfSignedCert(`linkrove-${peerId.slice(0, 8)}`);
   return {
     certPem: tls.certPem,
     customRelays: [],

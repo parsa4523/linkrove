@@ -258,7 +258,7 @@ export interface TailscaleServiceShape {
 export class Tailscale extends Context.Service<
   Tailscale,
   TailscaleServiceShape
->()("bookmark/server-core/Tailscale") {}
+>()("linkrove/server-core/Tailscale") {}
 
 export const makeTailscaleLive = (
   detect: () => Promise<TailscaleInfo> = detectTailscaleStatus

@@ -2,7 +2,7 @@
 // - Ephemeral X25519 ECDH key exchange + HKDF-SHA256 key derivation
 // - 8-digit Short Authentication String (SAS) bound to both cert fingerprints
 // - AES-256-GCM authenticated payload encryption/decryption
-// - Pairing link (`bookmark://pair/v1#...`) & user input parsing
+// - Pairing link (`linkrove://pair/v1#...`) & user input parsing
 import {
   createCipheriv,
   createDecipheriv,
@@ -22,7 +22,7 @@ import { Schema } from "effect";
 
 import { isValidFingerprint, normalizeFingerprint } from "./x509.ts";
 
-export const PAIRING_LINK_PREFIX = "bookmark://pair/v1#";
+export const PAIRING_LINK_PREFIX = "linkrove://pair/v1#";
 export const PAIRING_TTL_MS = 5 * 60 * 1000;
 export const PAIRING_MAX_CODE_ATTEMPTS = 5;
 export const MAX_PAIRING_ENDPOINTS = 16;
@@ -312,7 +312,7 @@ const isValidPairingEndpoint = (raw: string): boolean => {
   }
 };
 
-/** Encode a pairing link (`bookmark://pair/v1#...`) for QR / clipboard sharing. */
+/** Encode a pairing link (`linkrove://pair/v1#...`) for QR / clipboard sharing. */
 export const encodePairingLink = (payload: PairingLinkPayload): string => {
   const json = JSON.stringify(payload);
   return `${PAIRING_LINK_PREFIX}${Buffer.from(json, "utf-8").toString("base64url")}`;
@@ -405,6 +405,6 @@ export const parsePairingInput = (rawInput: string): ParsedPairingInput => {
   return {
     kind: "invalid",
     reason:
-      "Expected a bookmark://pair/v1 link, an 8-digit code, or a ws:// / wss:// URL.",
+      "Expected a linkrove://pair/v1 link, an 8-digit code, or a ws:// / wss:// URL.",
   };
 };

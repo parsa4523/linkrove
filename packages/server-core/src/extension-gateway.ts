@@ -496,7 +496,7 @@ export interface ExtensionGatewayService {
 export class ExtensionGateway extends Context.Service<
   ExtensionGateway,
   ExtensionGatewayService
->()("bookmark/server-core/ExtensionGateway") {}
+>()("linkrove/server-core/ExtensionGateway") {}
 
 export interface ExtensionGatewayLayerArgs {
   /** Override only for tests; defaults to config.ports.extension. */
