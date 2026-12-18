@@ -1,13 +1,13 @@
-# Bookmark desktop verification map
+# Linkrove desktop verification map
 
-This directory is the maintained source for verifying the user-facing behavior of the Bookmark desktop app (`apps/desktop`). Read the index before driving the app, then use the matching feature file as the recipe. Harness details live in the parent [SKILL.md](../SKILL.md).
+This directory is the maintained source for verifying the user-facing behavior of the Linkrove desktop app (`apps/desktop`). Read the index before driving the app, then use the matching feature file as the recipe. Harness details live in the parent [SKILL.md](../SKILL.md).
 
 ## Baseline preconditions
 
 - Boot a fresh verification instance: `cd apps/desktop && bun run smoke --keep`, and require `6/6 checks passed.` before driving anything else.
-- `bun scripts/drive.ts --doctor` passes (CDP :9222 reachable, page target `Bookmark`, library UI rendered).
-- If CDP :9222 was already serving a `Bookmark` window before your run, smoke attaches instead of booting — say so in the proof; do not kill an instance you did not start without asking.
-- Writes persist in the dev store (OPFS in `~/Library/Application Support/@bookmark/desktop`). Drive with unique timestamped names (`Verify <ISO timestamp>`) so runs never collide with each other or real data.
+- `bun scripts/drive.ts --doctor` passes (CDP :9222 reachable, page target `Linkrove`, library UI rendered).
+- If CDP :9222 was already serving a `Linkrove` window before your run, smoke attaches instead of booting — say so in the proof; do not kill an instance you did not start without asking.
+- Writes persist in the dev store (OPFS in `~/Library/Application Support/@linkrove/desktop`). Drive with unique timestamped names (`Verify <ISO timestamp>`) so runs never collide with each other or real data.
 
 ## Driving conventions
 

@@ -1,4 +1,4 @@
-// Uses an isolated non-persistent Electron session (`bookmark-net-fetch`) inside
+// Uses an isolated non-persistent Electron session (`linkrove-net-fetch`) inside
 // Electron main so macOS system proxies/VPNs are honored without leaking cookies
 // or invoking custom protocol handlers, while keeping plain `globalThis.fetch`
 // under Node/Vitest (preserving `vi.stubGlobal("fetch")`).
@@ -27,7 +27,7 @@ const getElectronSession = async (): Promise<ElectronSessionFetch | null> => {
   try {
     const electron = await import("electron");
     if (typeof electron.session?.fromPartition === "function") {
-      const isolated = electron.session.fromPartition("bookmark-net-fetch");
+      const isolated = electron.session.fromPartition("linkrove-net-fetch");
       if (typeof isolated.fetch === "function") {
         cachedElectronSession = isolated as unknown as ElectronSessionFetch;
         return cachedElectronSession;

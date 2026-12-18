@@ -1,10 +1,3 @@
-// Evolu bootstrap: one Run + shared deps, the typed React binding, and the
-// app promise created once at module scope (the Run must outlive the app).
-// Sync transports come from Electron main's SyncCoordinator (local loopback
-// relay + authenticated peer bridges for mDNS/Tailscale + custom relays) and
-// update dynamically via evolu.useOwner as peers/relays change or owners switch.
-import type { BookmarkSchema } from "@bookmark/schema/schema";
-import { bookmarkIndexes, bookmarkSchema } from "@bookmark/schema/schema";
 import {
   AppName,
   Mnemonic,
@@ -26,6 +19,13 @@ import type {
 import { createEvoluBinding } from "@evolu/react";
 import { createEvoluDeps } from "@evolu/react-web";
 import { createRun } from "@evolu/web";
+// Evolu bootstrap: one Run + shared deps, the typed React binding, and the
+// app promise created once at module scope (the Run must outlive the app).
+// Sync transports come from Electron main's SyncCoordinator (local loopback
+// relay + authenticated peer bridges for mDNS/Tailscale + custom relays) and
+// update dynamically via evolu.useOwner as peers/relays change or owners switch.
+import type { BookmarkSchema } from "@linkrove/schema/schema";
+import { bookmarkIndexes, bookmarkSchema } from "@linkrove/schema/schema";
 import { useSyncExternalStore } from "react";
 
 import { EMPTY_SYNC_SNAPSHOT, bookmarkBridge } from "../lib/bridge";
@@ -59,7 +59,7 @@ export const useOwnerSyncStatus = (): OwnerSyncStatus =>
 /** The app promise for the root provider; created exactly once. */
 export const appPromise = run.orThrow(
   createEvoluApp(bookmarkSchema, {
-    appName: AppName.orThrow("bookmark"),
+    appName: AppName.orThrow("linkrove"),
     auth: { type: "InstantStart" },
     createFirstAppOwner: true,
     indexes: bookmarkIndexes,

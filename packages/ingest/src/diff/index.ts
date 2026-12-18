@@ -6,8 +6,8 @@ import {
   makeMappingKey,
   mintMappingId,
   mintNodeId,
-} from "@bookmark/schema/ids";
-import type { MappingId, NodeId } from "@bookmark/schema/ids";
+} from "@linkrove/schema/ids";
+import type { MappingId, NodeId } from "@linkrove/schema/ids";
 import {
   MAX_BOOKMARK_TITLE_LEN,
   MAX_BROWSER_LEN,
@@ -16,14 +16,14 @@ import {
   MAX_MAPPING_KEY_LEN,
   MAX_PROFILE_LEN,
   MAX_URL_LEN,
-} from "@bookmark/schema/schema";
-import { normalizeUrl } from "@bookmark/schema/url";
+} from "@linkrove/schema/schema";
+import { normalizeUrl } from "@linkrove/schema/url";
 import {
   bookmarkUpsert,
   collectionUpsert,
   mappingUpsert,
-} from "@bookmark/schema/writes";
-import type { SchemaWrite, UpsertWrite } from "@bookmark/schema/writes";
+} from "@linkrove/schema/writes";
+import type { SchemaWrite, UpsertWrite } from "@linkrove/schema/writes";
 
 import type {
   CanonicalNode,

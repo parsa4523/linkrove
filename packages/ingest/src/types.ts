@@ -1,7 +1,7 @@
 // Shared types for add-only browser ingest: parsed browser nodes, canonical
 // store rows, and diff I/O.
-import type { MappingId, NodeId } from "@bookmark/schema/ids";
-import type { SchemaWrite } from "@bookmark/schema/writes";
+import type { MappingId, NodeId } from "@linkrove/schema/ids";
+import type { SchemaWrite } from "@linkrove/schema/writes";
 
 /** Kind as a browser reports it; the diff skips separators entirely. */
 export type NodeKind = "bookmark" | "collection" | "separator";

@@ -1,5 +1,5 @@
 {
-  "name": "bookmark",
+  "name": "linkrove",
   "private": true,
   "workspaces": [
     "apps/*",
@@ -8,8 +8,8 @@
   "type": "module",
   "scripts": {
     "dev": "turbo run dev",
-    "dev:desktop": "turbo run dev --filter=@bookmark/desktop",
-    "dev:extension": "turbo run dev --filter=extension",
+    "dev:desktop": "turbo run dev --filter=@linkrove/desktop",
+    "dev:extension": "turbo run dev --filter=@linkrove/extension",
     "build": "turbo run build",
     "check-types": "turbo run check-types",
     "test": "turbo run test",
@@ -20,8 +20,8 @@
     "test:electron": "bash scripts/test-electron-abi.sh"
   },
   "devDependencies": {
-    "@bookmark/config": "workspace:*",
     "@effect/vitest": "^4.0.3",
+    "@linkrove/config": "workspace:*",
     "@shadcn/lint": "^0.2.5",
     "@types/node": "^26.4.1",
     "effect": "^4.0.6",

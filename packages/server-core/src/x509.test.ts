@@ -17,9 +17,9 @@ import {
 
 describe("x509 self-signed certificate", () => {
   it("generates a valid ECDSA X.509 v3 certificate verifiable with TLS", async () => {
-    const identity = generateSelfSignedCert("bookmark-test");
+    const identity = generateSelfSignedCert("linkrove-test");
     const cert = new X509Certificate(identity.certPem);
-    expect(cert.subject).toContain("CN=bookmark-test");
+    expect(cert.subject).toContain("CN=linkrove-test");
     expect(cert.verify(cert.publicKey)).toBe(true);
     expect(identity.fingerprint).toHaveLength(64);
     expect(certFingerprintFromPem(identity.certPem)).toBe(identity.fingerprint);
@@ -89,7 +89,7 @@ describe("x509 self-signed certificate", () => {
   it("encodes post-2050 certificate validity dates using ASN.1 GeneralizedTime", () => {
     const notBefore = new Date("2050-01-01T00:00:00.000Z");
     const notAfter = new Date("2060-06-15T12:30:45.000Z");
-    const identity = generateSelfSignedCert("bookmark-future", {
+    const identity = generateSelfSignedCert("linkrove-future", {
       notAfter,
       notBefore,
     });

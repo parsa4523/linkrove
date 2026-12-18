@@ -5,7 +5,7 @@
 import { mkdirSync } from "node:fs";
 import os from "node:os";
 
-import { RELAY_PORT } from "@bookmark/extension-protocol";
+import { RELAY_PORT } from "@linkrove/extension-protocol";
 import {
   Context,
   Duration,
@@ -689,7 +689,7 @@ export const makeSyncCoordinatorLive = (
                 try: () => pairing.redeemFromCode(parsed.digits),
               });
             }
-            // URL input: probe if it's a Bookmark peer first, otherwise add as custom Evolu relay.
+            // URL input: probe if it's a Linkrove peer first, otherwise add as custom Evolu relay.
             const urlObj = yield* Effect.try({
               catch: toCoordinatorError,
               try: () => new URL(parsed.url),
@@ -708,7 +708,7 @@ export const makeSyncCoordinatorLive = (
                 return (
                   probe.statusCode === HTTP_OK &&
                   Predicate.isObject(probe.body) &&
-                  probe.body.service === "bookmark-sync"
+                  probe.body.service === "linkrove-sync"
                 );
               },
             }).pipe(Effect.catch(() => Effect.succeed(false)));

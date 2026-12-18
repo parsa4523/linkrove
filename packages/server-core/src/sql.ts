@@ -4,11 +4,11 @@
 // blobs, image captures and page covers. The sync eventlog lives in Evolu's
 // own relay db (`evolu-relay.db`, owned by the EvoluRelay service); bytes stay
 // in files under `<userData>/captures/` (see docs/implementation-notes.md).
-import { RichPageMetadataSchema } from "@bookmark/extension-protocol";
+import { RichPageMetadataSchema } from "@linkrove/extension-protocol";
 import type {
   PageMetadata,
   RichPageMetadata,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import BetterSqlite3 from "better-sqlite3";
 import type Database from "better-sqlite3";
 import { Context, Effect, Layer, Option, Schema } from "effect";

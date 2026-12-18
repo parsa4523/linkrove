@@ -1,8 +1,8 @@
 import os from "node:os";
 
-import { installEvoluNodePolyfills } from "@bookmark/schema/polyfill";
-import { makeAppLive } from "@bookmark/server-core/layers";
-import type { AppServices } from "@bookmark/server-core/layers";
+import { installEvoluNodePolyfills } from "@linkrove/schema/polyfill";
+import { makeAppLive } from "@linkrove/server-core/layers";
+import type { AppServices } from "@linkrove/server-core/layers";
 import { ManagedRuntime } from "effect";
 import { app, dialog, protocol } from "electron";
 
@@ -95,7 +95,7 @@ const start = async (): Promise<void> => {
     bootstrapReady = true;
   } catch (error) {
     dialog.showErrorBox(
-      "Bookmark failed to start",
+      "Linkrove failed to start",
       error instanceof Error ? error.message : String(error)
     );
     app.quit();
@@ -108,7 +108,7 @@ const ready = async (): Promise<void> => {
     await start();
   } catch (error) {
     dialog.showErrorBox(
-      "Bookmark failed to start",
+      "Linkrove failed to start",
       error instanceof Error ? error.message : String(error)
     );
     app.quit();

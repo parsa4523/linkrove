@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { Config, envPort, makeConfigLayer } from "./config.ts";
 
 const makeTmpDir = (): string =>
-  mkdtempSync(path.join(tmpdir(), "bookmark-config-"));
+  mkdtempSync(path.join(tmpdir(), "linkrove-config-"));
 
 const runWithConfig = async (
   dir: string,

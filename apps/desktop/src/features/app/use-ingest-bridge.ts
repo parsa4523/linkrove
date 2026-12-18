@@ -1,10 +1,10 @@
+import { sqliteFalse } from "@evolu/common";
 // The renderer side of the ingest pipeline: subscribes to the preload bridge
 // (extension status, sensor batches), ensures connected extensions have a
 // `_browserSource` row immediately, loads device name, and signals readiness.
-import { makeSourceKey, mintSourceId } from "@bookmark/schema/ids";
-import { sources as sourceQueries } from "@bookmark/schema/queries";
-import { browserSourceUpsert } from "@bookmark/schema/writes";
-import { sqliteFalse } from "@evolu/common";
+import { makeSourceKey, mintSourceId } from "@linkrove/schema/ids";
+import { sources as sourceQueries } from "@linkrove/schema/queries";
+import { browserSourceUpsert } from "@linkrove/schema/writes";
 import { useEffect, useState } from "react";
 
 import { applyLibraryWrites } from "../../evolu/apply";

@@ -3,9 +3,9 @@
 // explicit/metadata logo → <origin>/apple-touch-icon.png → /favicon.svg →
 // /favicon.png → /favicon.ico → DuckDuckGo favicon CDN.
 // Tiny (< 32px) raster hits keep searching for crisp/vector icons first.
-import type { PageMetadata } from "@bookmark/extension-protocol";
-import { parseCaptureRef } from "@bookmark/server-core/capture-store";
-import type { CaptureStoreService } from "@bookmark/server-core/capture-store";
+import type { PageMetadata } from "@linkrove/extension-protocol";
+import { parseCaptureRef } from "@linkrove/server-core/capture-store";
+import type { CaptureStoreService } from "@linkrove/server-core/capture-store";
 import type { Effect } from "effect";
 
 import { faviconUrlFor } from "../../src/lib/site-detect";

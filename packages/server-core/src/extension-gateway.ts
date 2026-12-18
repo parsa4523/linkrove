@@ -17,14 +17,14 @@ import {
   PROTOCOL_VERSION,
   encodeFrame,
   parseFrame,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import type {
   Browser,
   ClientHelloMessage,
   SensorBatchAckMessage,
   SensorBatchMessage,
   WireMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import { Context, Effect, Layer, Schema } from "effect";
 import { WebSocketServer } from "ws";
 

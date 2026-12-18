@@ -1,6 +1,6 @@
 // Curated offline fixtures for the dev Card Gallery: covers every SiteVariant
 // and CardSize tier with crisp data-URI SVG artwork and rich page metadata.
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
 
 import type { ResolvedCover } from "../../../lib/bridge";
 import type { CardRow } from "./card-spec";

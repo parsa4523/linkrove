@@ -1,7 +1,7 @@
 // TagCloud: the sidebar's TAGS chips (design TagChip) — click filters the
 // grid; hover reveals rename/delete. Selection/commits stay in App.
-import { tags as tagQueries } from "@bookmark/schema/queries";
-import { MAX_TAG_NAME_LEN } from "@bookmark/schema/schema";
+import { tags as tagQueries } from "@linkrove/schema/queries";
+import { MAX_TAG_NAME_LEN } from "@linkrove/schema/schema";
 import { Pencil, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -29,7 +29,7 @@ interface TagCloudProps {
   readonly rows: readonly TagRow[];
 }
 
-const TAGS_OPEN_PREF_KEY = "bookmark.sidebar.tagsOpen";
+const TAGS_OPEN_PREF_KEY = "linkrove.sidebar.tagsOpen";
 
 const rowClassOf = (active: boolean): string =>
   active

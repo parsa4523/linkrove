@@ -1,5 +1,5 @@
-import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
-import type { WireMessage } from "@bookmark/extension-protocol";
+import { PROTOCOL_VERSION } from "@linkrove/extension-protocol";
+import type { WireMessage } from "@linkrove/extension-protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ReconnectingSocket } from "./socket.ts";

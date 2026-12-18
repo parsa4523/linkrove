@@ -188,11 +188,11 @@ export interface TestClient {
 export const createTestClient = async (label: string): Promise<TestClient> => {
   installEvoluNodePolyfills();
   const sqliteDir = await mkdtemp(
-    path.join(tmpdir(), `bookmark-evolu-${label}-`)
+    path.join(tmpdir(), `linkrove-evolu-${label}-`)
   );
   const owner = createAppOwner(createOwnerSecret(createRunDefaultDeps()));
   const evolu = await startEvoluInstance({
-    appName: "bookmark-schema-test",
+    appName: "linkrove-schema-test",
     appOwner: owner,
     indexes: bookmarkIndexes,
     schema: bookmarkSchema,

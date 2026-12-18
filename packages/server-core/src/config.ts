@@ -5,7 +5,7 @@ import { mkdirSync } from "node:fs";
 import { hostname } from "node:os";
 import path from "node:path";
 
-import { EXTENSION_WS_PORT, RELAY_PORT } from "@bookmark/extension-protocol";
+import { EXTENSION_WS_PORT, RELAY_PORT } from "@linkrove/extension-protocol";
 import { Context, Effect, Layer } from "effect";
 
 const MIN_PORT = 1;

@@ -99,21 +99,21 @@ const config: ForgeConfig = {
     },
   },
   makers: [
-    new MakerSquirrel({ name: "Bookmark" }),
+    new MakerSquirrel({ name: "Linkrove" }),
     new MakerZIP({}, ["darwin"]),
     new MakerDeb({}),
   ],
   packagerConfig: {
-    appBundleId: "com.bookmark.desktop",
+    appBundleId: "com.linkrove.desktop",
     asar: true,
-    executableName: "Bookmark",
+    executableName: "Linkrove",
     extendInfo: {
-      NSBonjourServices: ["_bookmark._tcp"],
+      NSBonjourServices: ["_linkrove._tcp"],
       NSLocalNetworkUsageDescription:
-        "Bookmark uses local network discovery to find and sync with your other devices on the same Wi-Fi.",
+        "Linkrove uses local network discovery to find and sync with your other devices on the same Wi-Fi.",
     },
     icon: "./build/icon",
-    name: "Bookmark",
+    name: "Linkrove",
     prune: false,
   },
   plugins: [

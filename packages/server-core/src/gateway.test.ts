@@ -5,8 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { PROTOCOL_VERSION, parseFrame } from "@bookmark/extension-protocol";
-import type { ClientHello, WireMessage } from "@bookmark/extension-protocol";
+import { PROTOCOL_VERSION, parseFrame } from "@linkrove/extension-protocol";
+import type { ClientHello, WireMessage } from "@linkrove/extension-protocol";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 import { WebSocket } from "ws";

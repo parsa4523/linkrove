@@ -185,7 +185,7 @@ export const createPeerGateway = (deps: PeerGatewayDeps): PeerGateway => {
     }
     const reqPath = (req.url ?? "/").split("?")[0] ?? "/";
     if (reqPath === "/health" && req.method === "GET") {
-      sendJson(res, HTTP_OK, { ok: true, service: "bookmark-sync" });
+      sendJson(res, HTTP_OK, { ok: true, service: "linkrove-sync" });
       return;
     }
     if (reqPath === "/peer/info" && req.method === "GET") {

@@ -1,17 +1,17 @@
+import { sqliteFalse } from "@evolu/common";
 // Ingest pipeline: serializes extension SensorBatches, checks whether the
 // source browser is enabled or paused, runs add-only treeDiff (with URL
 // deduplication + on-demand ancestor collections), applies chunked writes to
 // Evolu, and sends SensorBatchAck back to the extension.
-import { treeDiff } from "@bookmark/ingest/diff";
-import type { ParsedNode } from "@bookmark/ingest/diff";
-import { makeSourceKey, mintSourceId } from "@bookmark/schema/ids";
+import { treeDiff } from "@linkrove/ingest/diff";
+import type { ParsedNode } from "@linkrove/ingest/diff";
+import { makeSourceKey, mintSourceId } from "@linkrove/schema/ids";
 import {
   bookmarks as bookmarkQueries,
   mappings as mappingQueries,
   sources as sourceQueries,
-} from "@bookmark/schema/queries";
-import { browserSourceUpsert, nowIso } from "@bookmark/schema/writes";
-import { sqliteFalse } from "@evolu/common";
+} from "@linkrove/schema/queries";
+import { browserSourceUpsert, nowIso } from "@linkrove/schema/writes";
 
 import { applyChunkedLibraryWrites, applyLibraryWrites } from "../evolu/apply";
 import { collectionsAllIncludingTrashed } from "../evolu/queries";

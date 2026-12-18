@@ -1,5 +1,5 @@
 {
-  "name": "@bookmark/extension-protocol",
+  "name": "@linkrove/extension-protocol",
   "version": "0.0.0",
   "private": true,
   "type": "module",

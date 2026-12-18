@@ -6,7 +6,7 @@ import {
   MAX_BOOKMARK_TITLE_LEN,
   MAX_DESCRIPTION_LEN,
   MAX_URL_LEN,
-} from "@bookmark/schema/schema";
+} from "@linkrove/schema/schema";
 import { Check, Loader2 } from "lucide-react";
 import { useId } from "react";
 

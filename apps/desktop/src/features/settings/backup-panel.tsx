@@ -30,7 +30,7 @@ const IMPORT_ERRORS: Record<
 > = {
   cancelled: null,
   invalid: "That file is not a readable backup.",
-  "not-a-backup": "That file is not a Bookmark backup.",
+  "not-a-backup": "That file is not a Linkrove backup.",
   "read-failed": "The file could not be read.",
   "too-large": "That file is too large to be a backup.",
 };

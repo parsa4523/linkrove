@@ -5,7 +5,7 @@
 import type {
   PageMetadata,
   RichPageMetadata,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import { Predicate } from "effect";
 
 import { detectSite } from "../../src/lib/site-detect";
@@ -22,7 +22,7 @@ export type JsonFetch = (
 const defaultFetchJson: JsonFetch = (url, headers = {}) =>
   safeFetchJson(url, {
     headers: {
-      "User-Agent": "Bookmark-Desktop/1.0",
+      "User-Agent": "Linkrove-Desktop/1.0",
       ...headers,
     },
     timeoutMs: RICH_FETCH_TIMEOUT_MS,

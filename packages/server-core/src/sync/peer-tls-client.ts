@@ -8,7 +8,7 @@ import { isIP } from "node:net";
 import tls from "node:tls";
 import type { TLSSocket } from "node:tls";
 
-import { RELAY_PORT } from "@bookmark/extension-protocol";
+import { RELAY_PORT } from "@linkrove/extension-protocol";
 import { WebSocket } from "ws";
 
 import type { PairedPeerRecord } from "../sync-identity.ts";

@@ -1,21 +1,21 @@
-// Window / tray / app-bootstrap wiring for the Bookmark Electron shell. The
+// Window / tray / app-bootstrap wiring for the Linkrove Electron shell. The
 // capture pipeline (capture-pipeline.ts) and the renderer IPC handlers
 // (ipc-core.ts) are split out of here; the Effect layer composition lives in
-// @bookmark/server-core and this file bridges the two via a ManagedRuntime.
+// @linkrove/server-core and this file bridges the two via a ManagedRuntime.
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { CaptureStore } from "@bookmark/server-core/capture-store";
-import { Config } from "@bookmark/server-core/config";
-import { EvoluRelay } from "@bookmark/server-core/evolu-relay";
-import { ExtensionGateway } from "@bookmark/server-core/extension-gateway";
+import { CaptureStore } from "@linkrove/server-core/capture-store";
+import { Config } from "@linkrove/server-core/config";
+import { EvoluRelay } from "@linkrove/server-core/evolu-relay";
+import { ExtensionGateway } from "@linkrove/server-core/extension-gateway";
 import type {
   GatewayBridge,
   GatewayError,
-} from "@bookmark/server-core/extension-gateway";
-import type { AppServices } from "@bookmark/server-core/layers";
-import { SqlClient } from "@bookmark/server-core/sql";
-import { SyncCoordinator } from "@bookmark/server-core/sync-coordinator";
+} from "@linkrove/server-core/extension-gateway";
+import type { AppServices } from "@linkrove/server-core/layers";
+import { SqlClient } from "@linkrove/server-core/sql";
+import { SyncCoordinator } from "@linkrove/server-core/sync-coordinator";
 import { Effect } from "effect";
 import type { ManagedRuntime } from "effect";
 import {
@@ -135,7 +135,7 @@ export const createWindow = (): void => {
           visualEffectState: "followWindow" as const,
         }
       : {}),
-    title: "Bookmark",
+    title: "Linkrove",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -238,7 +238,7 @@ export const createTray = (): void => {
     return;
   }
   const nextTray = new Tray(icon);
-  nextTray.setToolTip("Bookmark");
+  nextTray.setToolTip("Linkrove");
   const template: MenuItemConstructorOptions[] = [
     {
       click: () => {

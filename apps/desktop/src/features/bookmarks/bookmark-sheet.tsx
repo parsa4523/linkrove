@@ -1,11 +1,11 @@
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
 // Bookmark side-sheet — the one-sheet rule's single surface. Layout shell over
 // sheet/* helpers: state & commit logic live in use-sheet-state.ts / commits.ts.
 import {
   bookmarks as bookmarkQueries,
   collections as collectionQueries,
   tags as tagQueries,
-} from "@bookmark/schema/queries";
+} from "@linkrove/schema/queries";
 import { Star } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";

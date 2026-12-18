@@ -3,7 +3,7 @@
 // multi-endpoint link redemption, and Effect-fiber-tracked interactive polling.
 import type http from "node:http";
 
-import { RELAY_PORT } from "@bookmark/extension-protocol";
+import { RELAY_PORT } from "@linkrove/extension-protocol";
 import { Duration, Effect, Fiber, Schema } from "effect";
 import type { Scope } from "effect";
 

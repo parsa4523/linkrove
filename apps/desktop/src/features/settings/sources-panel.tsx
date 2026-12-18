@@ -1,13 +1,13 @@
+import { sqliteFalse } from "@evolu/common";
+import type { DateIso } from "@evolu/common";
 // Browsers panel: live connected extension count, per-browser Pause/Resume,
 // and Remove for offline browser entries.
-import { mintSourceId } from "@bookmark/schema/ids";
-import { sources as sourceQueries } from "@bookmark/schema/queries";
+import { mintSourceId } from "@linkrove/schema/ids";
+import { sources as sourceQueries } from "@linkrove/schema/queries";
 import {
   browserSourceDelete,
   browserSourceUpsert,
-} from "@bookmark/schema/writes";
-import { sqliteFalse } from "@evolu/common";
-import type { DateIso } from "@evolu/common";
+} from "@linkrove/schema/writes";
 
 import { applyLibraryWrites } from "../../evolu/apply";
 import { useEvolu, useQuery } from "../../evolu/store";
@@ -79,7 +79,7 @@ export const SourcesPanel = ({ extensionStatus }: SourcesPanelProps) => {
             ? `${String(extensionStatus.connected)} browser ${
                 extensionStatus.connected === 1 ? "extension" : "extensions"
               } connected — new bookmarks import automatically; deletions are never synced.`
-            : "No browsers connected right now. Open a browser with the Bookmark extension installed, or install it in Chrome, Firefox, Edge, Brave, Arc, or Vivaldi."}
+            : "No browsers connected right now. Open a browser with the Linkrove extension installed, or install it in Chrome, Firefox, Edge, Brave, Arc, or Vivaldi."}
         </p>
       </header>
       <ul className="flex flex-col gap-2">

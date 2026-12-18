@@ -1,9 +1,9 @@
 // Page-metadata extraction tests: inline HTML fixtures, no network - the
 // logo-favicon resolver is stubbed (the real one validates candidates with
 // live fetches; see page-metadata.ts).
-import type { PageMetadata } from "@bookmark/extension-protocol";
-import { SqlError } from "@bookmark/server-core/sql";
-import type { PageMetadataRow } from "@bookmark/server-core/sql";
+import type { PageMetadata } from "@linkrove/extension-protocol";
+import { SqlError } from "@linkrove/server-core/sql";
+import type { PageMetadataRow } from "@linkrove/server-core/sql";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

@@ -1,13 +1,13 @@
 // Main-process pipeline: page URL → locally captured cover ref. page_cover
 // first (offline relaunch), then coverOf precedence; every win pins page_cover.
-import type { PageMetadata } from "@bookmark/extension-protocol";
-import { parseCaptureRef } from "@bookmark/server-core/capture-store";
+import type { PageMetadata } from "@linkrove/extension-protocol";
+import { parseCaptureRef } from "@linkrove/server-core/capture-store";
 import type {
   CaptureLookup,
   CaptureStoreService,
   CoverSource,
   PageCoverHit,
-} from "@bookmark/server-core/capture-store";
+} from "@linkrove/server-core/capture-store";
 import type { Effect } from "effect";
 
 import { detectSite } from "../../src/lib/site-detect";

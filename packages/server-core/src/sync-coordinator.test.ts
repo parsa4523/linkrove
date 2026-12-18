@@ -48,7 +48,7 @@ const createTestNode = async (args: {
   readonly deviceName: string;
   readonly tailscale?: TailscaleInfo;
 }): Promise<TestNode> => {
-  const tmpDir = mkdtempSync(path.join(tmpdir(), "bookmark-sync-coord-"));
+  const tmpDir = mkdtempSync(path.join(tmpdir(), "linkrove-sync-coord-"));
   const configLayer = makeConfigLayer({
     deviceName: args.deviceName,
     userDataDir: tmpDir,

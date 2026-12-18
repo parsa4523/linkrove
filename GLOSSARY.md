@@ -1,6 +1,6 @@
-# Bookmark
+# Linkrove
 
-Bookmark is a cross-browser bookmark manager: a desktop app that mirrors bookmarks from connected browsers, lets the user organize them, and syncs edits back.
+Linkrove is a cross-browser bookmark manager: a desktop app that mirrors bookmarks in from connected browsers and lets the user organize them. Edits made in the app stay in the app and never change the browser's bookmarks.
 
 ## Language
 
@@ -10,7 +10,9 @@ Bookmark is a cross-browser bookmark manager: a desktop app that mirrors bookmar
 
 **Tag**: A flat label attached to bookmarks across collections; tags do not nest. _Avoid_: label, keyword
 
-**Archived**: The hidden, restorable state of a bookmark or collection; archived items appear only in the Archived view. _Avoid_: trash, trashed, deleted
+**Archived**: The hidden, restorable state of a bookmark or collection; archived items appear only in the Archived view and are kept until restored or permanently deleted. _Avoid_: trash, trashed, deleted
+
+**Permanent delete**: Irreversible removal of a bookmark; the only action that asks for confirmation. _Avoid_: delete (unqualified), purge
 
 **Favorites**: Bookmarks the user has starred for quick access. _Avoid_: starred, pinned
 

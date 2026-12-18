@@ -15,7 +15,7 @@ import type { MdnsBonjourFactory } from "./mdns.ts";
 const makeService = (overrides: Partial<Service> = {}): Service =>
   ({
     addresses: ["192.168.1.20"],
-    fqdn: "Peer._bookmark._tcp.local",
+    fqdn: "Peer._linkrove._tcp.local",
     host: "peer.local",
     name: "Peer (abc123)",
     port: 49_872,
@@ -144,7 +144,7 @@ describe("MdnsDiscoveryLive", () => {
           });
 
           const peerSvc = makeService({
-            fqdn: "Alpha._bookmark._tcp.local",
+            fqdn: "Alpha._linkrove._tcp.local",
             name: "Alpha (111111)",
             txt: { name: "Alpha", peerId: "peer-alpha" },
           });
@@ -155,7 +155,7 @@ describe("MdnsDiscoveryLive", () => {
           emitEvent(
             "down",
             makeService({
-              fqdn: "Alpha._bookmark._tcp.local",
+              fqdn: "Alpha._linkrove._tcp.local",
               name: "Alpha (111111)",
               txt: {},
             })
@@ -167,7 +167,7 @@ describe("MdnsDiscoveryLive", () => {
             emitEvent(
               "up",
               makeService({
-                fqdn: `P${String(i)}._bookmark._tcp.local`,
+                fqdn: `P${String(i)}._linkrove._tcp.local`,
                 name: `P${String(i)}`,
                 txt: { name: `P${String(i)}`, peerId: `peer-${String(i)}` },
               })

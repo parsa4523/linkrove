@@ -1,6 +1,6 @@
 // Capture IPC surface: the capture:// protocol handler (async blob read)
 // plus the renderer-facing cover, favicon, and image capture channels.
-import { blobResponseAsync } from "@bookmark/server-core/capture-store";
+import { blobResponseAsync } from "@linkrove/server-core/capture-store";
 import { Option, Schema } from "effect";
 import { protocol } from "electron";
 

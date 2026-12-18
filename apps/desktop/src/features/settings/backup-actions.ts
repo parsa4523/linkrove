@@ -1,13 +1,13 @@
 // Backup actions: load the library's rows, build or merge a backup file, and
 // move it through the Electron file dialogs. The file format and the merge
-// rules live in @bookmark/schema/backup; this is the app's wiring.
+// rules live in @linkrove/schema/backup; this is the app's wiring.
 import {
   buildBackup,
   parseBackup,
   planBackupMerge,
-} from "@bookmark/schema/backup";
-import type { LibrarySnapshot } from "@bookmark/schema/backup";
-import { bookmarks, collections, tags } from "@bookmark/schema/queries";
+} from "@linkrove/schema/backup";
+import type { LibrarySnapshot } from "@linkrove/schema/backup";
+import { bookmarks, collections, tags } from "@linkrove/schema/queries";
 
 import { applyChunkedLibraryWrites } from "../../evolu/apply";
 import type { AppEvolu } from "../../evolu/store";

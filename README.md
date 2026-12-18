@@ -1,4 +1,4 @@
-# Bookmark
+# Linkrove
 
 Cross-browser bookmark sync: an Electron desktop shell, a WXT browser extension (sensor + actuator), and an embedded relay sync server — built on Effect 4 and Evolu 2 local-first sync. Bun workspaces + Turborepo monorepo.
 

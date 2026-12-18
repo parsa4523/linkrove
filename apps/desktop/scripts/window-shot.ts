@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Native-window screenshot of the Bookmark app: captures the COMPOSITED
+// Native-window screenshot of the Linkrove app: captures the COMPOSITED
 // window (macOS vibrancy / backdrop blur included), which CDP
 // Page.captureScreenshot cannot see — it grabs the renderer layer only, so
 // transparent regions come out flat with no desktop behind them.
@@ -22,7 +22,7 @@
 import { execFileSync } from "node:child_process";
 
 const CDP_URL = "http://127.0.0.1:9222";
-const WINDOW_TITLE = "Bookmark";
+const WINDOW_TITLE = "Linkrove";
 
 const [outPath] = process.argv.slice(2);
 if (outPath === undefined) {

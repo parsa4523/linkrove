@@ -1,4 +1,4 @@
-import type { Browser } from "@bookmark/extension-protocol";
+import type { Browser } from "@linkrove/extension-protocol";
 
 export interface BrowserNavigatorLike {
   readonly brave?: unknown;

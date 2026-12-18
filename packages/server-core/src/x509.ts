@@ -158,7 +158,7 @@ export interface GenerateCertOptions {
 
 /** Generate a fresh ECDSA P-256 self-signed X.509 v3 certificate and private key. */
 export const generateSelfSignedCert = (
-  commonName = "bookmark-peer",
+  commonName = "linkrove-peer",
   options?: GenerateCertOptions
 ): GeneratedTlsIdentity => {
   const { privateKey, publicKey } = generateKeyPairSync("ec", {

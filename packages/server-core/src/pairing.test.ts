@@ -152,7 +152,9 @@ describe("pairing crypto and input parser", () => {
       digits: "48297104",
       kind: "code",
     });
-    expect(parsePairingInput("ws://linux-box.tailnet-example.ts.net:49872")).toEqual({
+    expect(
+      parsePairingInput("ws://linux-box.tailnet-example.ts.net:49872")
+    ).toEqual({
       kind: "url",
       url: "ws://linux-box.tailnet-example.ts.net:49872",
     });

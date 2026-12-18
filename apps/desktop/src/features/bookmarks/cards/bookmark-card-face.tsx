@@ -1,8 +1,8 @@
 // CardFace: the SaveCard article (cover, badges, meta, spotlight sheen) shared
 // by the wall slot, the drag-overlay clone, and the dev Card Gallery. CardFace
 // binds Evolu + IPC cover/metadata loaders; CardFaceView is pure presentation.
-import type { PageMetadata } from "@bookmark/extension-protocol";
-import { bookmarkPatch } from "@bookmark/schema/writes";
+import type { PageMetadata } from "@linkrove/extension-protocol";
+import { bookmarkPatch } from "@linkrove/schema/writes";
 import { useEffect, useRef } from "react";
 import type { MouseEvent, PointerEvent } from "react";
 

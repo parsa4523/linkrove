@@ -1,4 +1,4 @@
-// Local Wi-Fi mDNS / DNS-SD discovery (`_bookmark._tcp.local`) using
+// Local Wi-Fi mDNS / DNS-SD discovery (`_linkrove._tcp.local`) using
 // bonjour-service (pure TypeScript over Node dgram, cross-platform).
 // Privacy invariant: only broadcasts peerId, deviceName, and protocol version —
 // never ownerId, mnemonics, or auth tokens.
@@ -127,7 +127,7 @@ export const parseDiscoveredService = (
     return null;
   }
   const deviceName =
-    extractTxtString(service.txt, "name") ?? service.name ?? "Bookmark";
+    extractTxtString(service.txt, "name") ?? service.name ?? "Linkrove";
   return {
     addresses: [...(service.addresses ?? [])],
     deviceName,

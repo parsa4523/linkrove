@@ -1,4 +1,4 @@
-import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
+import { PROTOCOL_VERSION } from "@linkrove/extension-protocol";
 import type {
   Browser,
   ClientHelloMessage,
@@ -6,7 +6,7 @@ import type {
   SensorBatchMessage,
   ServerHelloMessage,
   WireMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import { browser } from "wxt/browser";
 
 import { createBadge, findBadgeApi } from "./badge.ts";

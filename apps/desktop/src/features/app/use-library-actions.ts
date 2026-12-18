@@ -1,8 +1,9 @@
+import { sqliteTrue } from "@evolu/common";
 // The library mutation handlers: every write App performs (edit, rename,
 // create, move, trash/restore, permanent delete, favorite, tag rename/delete).
 // All handlers are wrapped in useCallback and read latest snapshot refs so
 // child callbacks stay referentially stable across query updates.
-import { newNodeId } from "@bookmark/schema/ids";
+import { newNodeId } from "@linkrove/schema/ids";
 import {
   bookmarkPatch,
   bookmarkTagUpsert,
@@ -10,8 +11,7 @@ import {
   collectionUpsert,
   nowIso,
   tagPatch,
-} from "@bookmark/schema/writes";
-import { sqliteTrue } from "@evolu/common";
+} from "@linkrove/schema/writes";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import {

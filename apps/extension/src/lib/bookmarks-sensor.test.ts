@@ -1,8 +1,8 @@
-import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
+import { PROTOCOL_VERSION } from "@linkrove/extension-protocol";
 import type {
   SensorBatchMessage,
   SensorCreatedMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import { describe, expect, it } from "vitest";
 
 import {

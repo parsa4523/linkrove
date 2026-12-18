@@ -1,4 +1,4 @@
-// Window discovery for window-shot.ts: finds the Bookmark app window via
+// Window discovery for window-shot.ts: finds the Linkrove app window via
 // CGWindowListCopyWindowInfo and prints {"num": <CGWindowNumber>} as JSON.
 // Runs before every capture (compile ~2s) — no caching.
 //
@@ -16,13 +16,13 @@ import Foundation
 let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID)
     as? [[String: Any]] ?? []
 
-let owners = ["Electron", "Bookmark"]
+let owners = ["Electron", "Linkrove"]
 let candidates = list.filter { window in
     guard
         let owner = window["kCGWindowOwnerName"] as? String,
         let name = window["kCGWindowName"] as? String,
         owners.contains(owner),
-        name == "Bookmark",
+        name == "Linkrove",
         let layer = window["kCGWindowLayer"] as? Int,
         layer == 0
     else {
@@ -58,5 +58,5 @@ let seen = list
         return "[\(owner)] \(name)"
     }
     .joined(separator: " ;; ")
-fputs("no Bookmark window. Windows seen: \(seen)\n", stderr)
+fputs("no Linkrove window. Windows seen: \(seen)\n", stderr)
 exit(1)

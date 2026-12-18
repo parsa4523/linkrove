@@ -1,6 +1,6 @@
 // SqliteCore tests: the desktop capture-cache tables (page metadata, image
 // blob, image capture, page cover) against an in-memory better-sqlite3 db.
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
 

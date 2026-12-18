@@ -1,5 +1,5 @@
 // CollectionForm: the collection section's inline create/rename input row.
-import { MAX_COLLECTION_NAME_LEN } from "@bookmark/schema/schema";
+import { MAX_COLLECTION_NAME_LEN } from "@linkrove/schema/schema";
 import { useState } from "react";
 
 interface CollectionFormProps {

@@ -1,7 +1,7 @@
 import { ExtensionEngine } from "../src/lib/engine.ts";
 
 /**
- * Bookmark extension service worker (MV3 for chrome, persistent background
+ * Linkrove extension service worker (MV3 for chrome, persistent background
  * page for the firefox MV2 build).
  *
  * All engine wiring lives in src/lib/engine.ts; everything side-effectful is

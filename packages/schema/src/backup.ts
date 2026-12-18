@@ -41,7 +41,7 @@ export const BackupTagName = maxLength(MAX_TAG_NAME_LEN)(NonEmptyTrimmedString);
 export const BackupCardSize = union("compact", "standard", "tall");
 export const BackupAspect = union("landscape", "portrait", "square");
 
-export const BACKUP_FORMAT = "bookmark-backup" as const;
+export const BACKUP_FORMAT = "linkrove-backup" as const;
 
 export const BACKUP_VERSION = 1 as const;
 

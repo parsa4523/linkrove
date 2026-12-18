@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// CDP driver for the Bookmark renderer: --doctor, eval, --screenshot.
+// CDP driver for the Linkrove renderer: --doctor, eval, --screenshot.
 // Recipe: .claude/skills/verify-desktop/SKILL.md
 
 import { writeFileSync } from "node:fs";
@@ -38,7 +38,7 @@ const fetchTargets = async (): Promise<CdpTarget[]> => {
 const findAppTarget = async (): Promise<CdpTarget | undefined> => {
   const targets = await fetchTargets();
   return targets.find(
-    (target) => target.type === "page" && target.title === "Bookmark"
+    (target) => target.type === "page" && target.title === "Linkrove"
   );
 };
 
@@ -127,7 +127,7 @@ const main = async (): Promise<number> => {
   const target = await findAppTarget();
   if (target === undefined) {
     console.error(
-      "✗ no Bookmark page target on CDP :9222 — boot with: cd apps/desktop && bun run smoke --keep"
+      "✗ no Linkrove page target on CDP :9222 — boot with: cd apps/desktop && bun run smoke --keep"
     );
     return 1;
   }

@@ -1,9 +1,9 @@
-import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
+import { PROTOCOL_VERSION } from "@linkrove/extension-protocol";
 import type {
   Browser,
   SensorBatchMessage,
   SensorCreatedMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import type { Browser as WxtBrowser } from "wxt/browser";
 
 import { DEBOUNCE_MAX_WAIT_MS, SNAPSHOT_CHUNK_SIZE } from "./constants.ts";

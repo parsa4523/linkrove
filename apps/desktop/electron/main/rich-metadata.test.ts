@@ -1,4 +1,4 @@
-import { EMPTY_PAGE_METADATA } from "@bookmark/extension-protocol";
+import { EMPTY_PAGE_METADATA } from "@linkrove/extension-protocol";
 import { describe, expect, it } from "vitest";
 
 import {

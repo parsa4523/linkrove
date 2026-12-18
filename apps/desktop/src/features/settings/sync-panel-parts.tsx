@@ -399,7 +399,7 @@ export const TransportCards = ({
           </p>
           <div className="border-line bg-surface text-ink flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 font-mono text-xs">
             <span className="truncate">
-              _bookmark._tcp.local · :{String(snapshot.relayPort)}
+              _linkrove._tcp.local · :{String(snapshot.relayPort)}
             </span>
             <span
               className={`shrink-0 font-sans font-semibold ${

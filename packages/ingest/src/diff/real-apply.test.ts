@@ -1,13 +1,13 @@
 // Real-applier validation: applies treeDiff output through the REAL
-// @bookmark/schema applyWrites + Evolu node client and confirms a second pass
+// @linkrove/schema applyWrites + Evolu node client and confirms a second pass
 // emits zero changes (twice-idempotence).
-import { applyWrites } from "@bookmark/schema/apply";
-import { bookmarks, collections, mappings } from "@bookmark/schema/queries";
+import { applyWrites } from "@linkrove/schema/apply";
+import { bookmarks, collections, mappings } from "@linkrove/schema/queries";
 import {
   createTestClient,
   waitForRows,
-} from "@bookmark/schema/test/node-client";
-import type { TestClient } from "@bookmark/schema/test/node-client";
+} from "@linkrove/schema/test/node-client";
+import type { TestClient } from "@linkrove/schema/test/node-client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { CanonicalNode, ParsedNode } from "../types.ts";

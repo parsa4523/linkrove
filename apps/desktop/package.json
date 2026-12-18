@@ -1,8 +1,8 @@
 {
-  "name": "@bookmark/desktop",
+  "name": "@linkrove/desktop",
   "version": "0.0.0",
   "private": true,
-  "description": "Bookmark desktop shell (Electron)",
+  "description": "Linkrove desktop shell (Electron)",
   "type": "module",
   "main": ".vite/build/main.js",
   "scripts": {
@@ -16,10 +16,6 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
-    "@bookmark/extension-protocol": "workspace:*",
-    "@bookmark/ingest": "workspace:*",
-    "@bookmark/schema": "workspace:*",
-    "@bookmark/server-core": "workspace:*",
     "@dnd-kit/core": "^6.3.1",
     "@evolu/common": "^8.29.0",
     "@evolu/nodejs": "^4.6.0",
@@ -28,6 +24,10 @@
     "@evolu/web": "^3.9.0",
     "@fontsource-variable/instrument-sans": "^5.3.0",
     "@fontsource-variable/schibsted-grotesk": "^5.3.0",
+    "@linkrove/extension-protocol": "workspace:*",
+    "@linkrove/ingest": "workspace:*",
+    "@linkrove/schema": "workspace:*",
+    "@linkrove/server-core": "workspace:*",
     "better-sqlite3": "^12.4.1",
     "cmdk": "^1.1.1",
     "effect": "^4.0.6",

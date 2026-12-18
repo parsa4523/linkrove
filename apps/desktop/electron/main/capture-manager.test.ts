@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type {
   CaptureLookup,
   CaptureStoreService,
-} from "@bookmark/server-core/capture-store";
+} from "@linkrove/server-core/capture-store";
 import { Effect, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 

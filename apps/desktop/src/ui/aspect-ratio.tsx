@@ -1,4 +1,4 @@
-import type { NodeAspectValue } from "@bookmark/schema/schema";
+import type { NodeAspectValue } from "@linkrove/schema/schema";
 // AspectRatioPicker — Bencho's segmented control ported onto the schema's
 // NodeAspect values plus the null id (Dynamic): one track, four shape tabs,
 // one thumb sliding behind the checked tab. ASPECT_CSS + DEFAULT_COVER_RATIO

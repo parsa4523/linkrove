@@ -5,8 +5,8 @@
     "": {
       "name": "bookmark",
       "devDependencies": {
-        "@bookmark/config": "workspace:*",
         "@effect/vitest": "^4.0.3",
+        "@linkrove/config": "workspace:*",
         "@shadcn/lint": "^0.2.5",
         "@types/node": "^26.4.1",
         "effect": "^4.0.6",
@@ -22,14 +22,10 @@
       },
     },
     "apps/desktop": {
-      "name": "@bookmark/desktop",
+      "name": "@linkrove/desktop",
       "version": "0.0.0",
       "dependencies": {
         "@base-ui/react": "^1.9.0",
-        "@bookmark/extension-protocol": "workspace:*",
-        "@bookmark/ingest": "workspace:*",
-        "@bookmark/schema": "workspace:*",
-        "@bookmark/server-core": "workspace:*",
         "@dnd-kit/core": "^6.3.1",
         "@evolu/common": "^8.29.0",
         "@evolu/nodejs": "^4.6.0",
@@ -38,6 +34,10 @@
         "@evolu/web": "^3.9.0",
         "@fontsource-variable/instrument-sans": "^5.3.0",
         "@fontsource-variable/schibsted-grotesk": "^5.3.0",
+        "@linkrove/extension-protocol": "workspace:*",
+        "@linkrove/ingest": "workspace:*",
+        "@linkrove/schema": "workspace:*",
+        "@linkrove/server-core": "workspace:*",
         "better-sqlite3": "^12.4.1",
         "cmdk": "^1.1.1",
         "effect": "^4.0.6",
@@ -76,10 +76,10 @@
       },
     },
     "apps/extension": {
-      "name": "extension",
+      "name": "@linkrove/extension",
       "version": "0.0.0",
       "dependencies": {
-        "@bookmark/extension-protocol": "workspace:*",
+        "@linkrove/extension-protocol": "workspace:*",
         "react": "^19.2.7",
         "react-dom": "^19.2.7",
       },
@@ -93,25 +93,25 @@
       },
     },
     "packages/config": {
-      "name": "@bookmark/config",
+      "name": "@linkrove/config",
       "version": "0.0.0",
     },
     "packages/extension-protocol": {
-      "name": "@bookmark/extension-protocol",
+      "name": "@linkrove/extension-protocol",
       "version": "0.0.0",
       "dependencies": {
         "effect": "^4.0.6",
       },
     },
     "packages/ingest": {
-      "name": "@bookmark/ingest",
+      "name": "@linkrove/ingest",
       "version": "0.0.0",
       "dependencies": {
-        "@bookmark/schema": "workspace:*",
+        "@linkrove/schema": "workspace:*",
       },
     },
     "packages/schema": {
-      "name": "@bookmark/schema",
+      "name": "@linkrove/schema",
       "version": "0.0.0",
       "dependencies": {
         "@evolu/common": "^8.29.0",
@@ -122,13 +122,13 @@
       },
     },
     "packages/server-core": {
-      "name": "@bookmark/server-core",
+      "name": "@linkrove/server-core",
       "version": "0.0.0",
       "dependencies": {
-        "@bookmark/extension-protocol": "workspace:*",
-        "@bookmark/schema": "workspace:*",
         "@evolu/common": "^8.29.0",
         "@evolu/nodejs": "^4.6.0",
+        "@linkrove/extension-protocol": "workspace:*",
+        "@linkrove/schema": "workspace:*",
         "better-sqlite3": "^12.4.1",
         "bonjour-service": "^1.4.4",
         "effect": "^4.0.6",
@@ -170,18 +170,6 @@
     "@base-ui/react": ["@base-ui/react@1.9.0", "", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@base-ui/utils": "0.5.0", "@floating-ui/react-dom": "^2.1.9", "@floating-ui/utils": "^0.2.12", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@date-fns/tz": "^1.2.0", "@types/react": "^17 || ^18 || ^19", "date-fns": "^4.0.0", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@date-fns/tz", "@types/react", "date-fns"] }, "sha512-S8CSYosASBKtpL8SWUfS78rFElfLijiCgA7oHOK22jCJ95FULsYyKwBNFOgudt0RA+/7yNc7F81bOvQnRgbBiQ=="],
 
     "@base-ui/utils": ["@base-ui/utils@0.5.0", "", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@floating-ui/utils": "^0.2.12", "reselect": "^5.3.0", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@types/react": "^17 || ^18 || ^19", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-dYGGcEttjkYiMoa5nHm8vLaJ2UcuTWxo3BFAwOYXeRg/q7UVVvA6cacEIXEs3FgBfK1CGtW1ptElqs7wsx+t9A=="],
-
-    "@bookmark/config": ["@bookmark/config@workspace:packages/config"],
-
-    "@bookmark/desktop": ["@bookmark/desktop@workspace:apps/desktop"],
-
-    "@bookmark/extension-protocol": ["@bookmark/extension-protocol@workspace:packages/extension-protocol"],
-
-    "@bookmark/ingest": ["@bookmark/ingest@workspace:packages/ingest"],
-
-    "@bookmark/schema": ["@bookmark/schema@workspace:packages/schema"],
-
-    "@bookmark/server-core": ["@bookmark/server-core@workspace:packages/server-core"],
 
     "@bramus/specificity": ["@bramus/specificity@2.4.3", "", { "dependencies": { "css-tree": "^3.2.1" }, "bin": { "specificity": "bin/cli.js" } }, "sha512-0GEz8qJWokkUVYQYRukmkSHIFNoBH8QTreeHrAFbvz1XFYc3Y+puhMs8PQ5x8GNugiC2l5jvDBXKLbBIByeSBw=="],
 
@@ -346,6 +334,20 @@
     "@kikobeats/time-span": ["@kikobeats/time-span@1.0.13", "", {}, "sha512-CfBK4/EZ73uN/6b5/wOfvWju1Ev/6H+uXqS2Vqd7/dEQTyOsvv4BdOHDqESp4Efa9YyrPPvN3IHU+C4z9FAo3Q=="],
 
     "@leichtgewicht/ip-codec": ["@leichtgewicht/ip-codec@2.0.5", "", {}, "sha512-Vo+PSpZG2/fmgmiNzYK9qWRh8h/CHrwD0mo1h1DzL4yzHNSfWYujGTYsWGreD000gcgmZ7K4Ys6Tx9TxtsKdDw=="],
+
+    "@linkrove/config": ["@linkrove/config@workspace:packages/config"],
+
+    "@linkrove/desktop": ["@linkrove/desktop@workspace:apps/desktop"],
+
+    "@linkrove/extension": ["@linkrove/extension@workspace:apps/extension"],
+
+    "@linkrove/extension-protocol": ["@linkrove/extension-protocol@workspace:packages/extension-protocol"],
+
+    "@linkrove/ingest": ["@linkrove/ingest@workspace:packages/ingest"],
+
+    "@linkrove/schema": ["@linkrove/schema@workspace:packages/schema"],
+
+    "@linkrove/server-core": ["@linkrove/server-core@workspace:packages/server-core"],
 
     "@malept/cross-spawn-promise": ["@malept/cross-spawn-promise@2.0.0", "", { "dependencies": { "cross-spawn": "^7.0.1" } }, "sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg=="],
 
@@ -962,8 +964,6 @@
     "exponential-backoff": ["exponential-backoff@3.1.3", "", {}, "sha512-ZgEeZXj30q+I0EN+CbSSpIyPaJ5HVQD18Z1m+u1FXbAeT94mr1zw50q4q6jiiC447Nl/YTcIYSAftiGqetwXCA=="],
 
     "exsolve": ["exsolve@1.1.3", "", {}, "sha512-kuzL9zherLQoqDeQaS55AiiIg1kb4KYXaSusTtgZTPlvKP2gGCI82LNmBNh5RjDVUXIcmgx+/Mx7vPwRzBbhJA=="],
-
-    "extension": ["extension@workspace:apps/extension"],
 
     "fast-deep-equal": ["fast-deep-equal@3.1.3", "", {}, "sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q=="],
 

@@ -2,10 +2,10 @@
 // resolvers, built once for the app and handed to both captures-ipc and the
 // core IPC handlers. Ownership of the hidden shot window lives here — it is
 // closed cleanly during shutdown before runtime disposal.
-import type { PageMetadata } from "@bookmark/extension-protocol";
-import type { CaptureStore } from "@bookmark/server-core/capture-store";
-import type { AppServices } from "@bookmark/server-core/layers";
-import type { SqlClient } from "@bookmark/server-core/sql";
+import type { PageMetadata } from "@linkrove/extension-protocol";
+import type { CaptureStore } from "@linkrove/server-core/capture-store";
+import type { AppServices } from "@linkrove/server-core/layers";
+import type { SqlClient } from "@linkrove/server-core/sql";
 import { Effect, Semaphore } from "effect";
 import type { ManagedRuntime } from "effect";
 

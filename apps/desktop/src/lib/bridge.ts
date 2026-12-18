@@ -1,26 +1,26 @@
-// Typed access to the Electron preload bridge (window.bookmark). When
-// window.bookmark is absent (plain-browser dev via `bun run dev`) a stub is
+// Typed access to the Electron preload bridge (window.linkrove). When
+// window.linkrove is absent (plain-browser dev via `bun run dev`) a stub is
 // returned so the renderer still boots cleanly.
-import { EXTENSION_WS_PORT, RELAY_PORT } from "@bookmark/extension-protocol";
+import { EXTENSION_WS_PORT, RELAY_PORT } from "@linkrove/extension-protocol";
 import type {
   Browser,
   PageMetadata,
   SensorBatchAckMessage,
   SensorBatchMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import type {
   ActivePairingSessionView,
   InitiateNearbyPairingResult,
   JoinLibraryResult,
   PairingCompletedEvent,
   SyncSnapshot,
-} from "@bookmark/server-core/sync-coordinator";
-import type { CustomRelayRecord } from "@bookmark/server-core/sync-identity";
+} from "@linkrove/server-core/sync-coordinator";
+import type { CustomRelayRecord } from "@linkrove/server-core/sync-identity";
 
 export type {
   SensorBatchAckMessage,
   SensorBatchMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 export type {
   ActivePairingSessionView,
   IncomingPairingRequestView,
@@ -31,9 +31,9 @@ export type {
   PairingCompletedEvent,
   PeerTransportKind,
   SyncSnapshot,
-} from "@bookmark/server-core/sync-coordinator";
-export type { CustomRelayRecord } from "@bookmark/server-core/sync-identity";
-export type { TailscaleInfo } from "@bookmark/server-core/tailscale";
+} from "@linkrove/server-core/sync-coordinator";
+export type { CustomRelayRecord } from "@linkrove/server-core/sync-identity";
+export type { TailscaleInfo } from "@linkrove/server-core/tailscale";
 
 export interface BridgeConfig {
   deviceName: string;
@@ -252,7 +252,7 @@ export const bookmarkBridge = (): BookmarkBridge => {
   if (typeof window === "undefined") {
     return devStub;
   }
-  const candidate: unknown = (window as unknown as { bookmark?: unknown })
-    .bookmark;
+  const candidate: unknown = (window as unknown as { linkrove?: unknown })
+    .linkrove;
   return isBookmarkBridge(candidate) ? candidate : devStub;
 };

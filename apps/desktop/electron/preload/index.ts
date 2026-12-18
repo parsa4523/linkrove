@@ -1,4 +1,4 @@
-// Preload: exposes the typed `window.bookmark` API. Wire payload and main
+// Preload: exposes the typed `window.linkrove` API. Wire payload and main
 // contract types come from type-only imports (erased at compile, so the CJS
 // sandboxed preload bundle stays runtime-dependency-free).
 import type {
@@ -6,15 +6,15 @@ import type {
   PageMetadata,
   SensorBatchAckMessage,
   SensorBatchMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import type {
   ActivePairingSessionView,
   InitiateNearbyPairingResult,
   JoinLibraryResult,
   PairingCompletedEvent,
   SyncSnapshot,
-} from "@bookmark/server-core/sync-coordinator";
-import type { CustomRelayRecord } from "@bookmark/server-core/sync-identity";
+} from "@linkrove/server-core/sync-coordinator";
+import type { CustomRelayRecord } from "@linkrove/server-core/sync-identity";
 import { contextBridge, ipcRenderer } from "electron";
 import type { IpcRendererEvent } from "electron";
 
@@ -56,7 +56,7 @@ export type IpcOpenBackupResult = OpenBackupResult;
 
 export type Unsubscribe = () => void;
 
-export interface BookmarkPreload {
+export interface LinkrovePreload {
   readonly captureImage: (remoteUrl: string) => Promise<string | null>;
   readonly fetchPageMetadata: (url: string) => Promise<PageMetadata | null>;
   readonly getConfig: () => Promise<BookmarkConfigInfo>;
@@ -126,7 +126,7 @@ const subscribe = <T>(
   };
 };
 
-const api: BookmarkPreload = {
+const api: LinkrovePreload = {
   captureImage: (remoteUrl) =>
     ipcRenderer.invoke(IPC_CHANNELS.captureImage, remoteUrl) as Promise<
       string | null
@@ -227,10 +227,10 @@ const api: BookmarkPreload = {
     ) as Promise<ActivePairingSessionView>,
 };
 
-contextBridge.exposeInMainWorld("bookmark", api);
+contextBridge.exposeInMainWorld("linkrove", api);
 
 declare global {
   interface Window {
-    readonly bookmark: BookmarkPreload;
+    readonly linkrove: LinkrovePreload;
   }
 }

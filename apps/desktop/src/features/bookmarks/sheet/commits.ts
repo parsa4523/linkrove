@@ -1,23 +1,23 @@
 // Commit helpers for the bookmark sheet — pure functions with explicit deps
 // so the sheet container stays a thin layout shell. All writes go through
 // the schema's write builders via applyLibraryWrites.
-import { mintBookmarkTagId, newNodeId, newTagId } from "@bookmark/schema/ids";
+import { mintBookmarkTagId, newNodeId, newTagId } from "@linkrove/schema/ids";
 import {
   MAX_BOOKMARK_TITLE_LEN,
   MAX_DESCRIPTION_LEN,
   MAX_TAG_NAME_LEN,
   MAX_URL_LEN,
-} from "@bookmark/schema/schema";
-import type { NodeAspectValue, NodeSizeValue } from "@bookmark/schema/schema";
-import { normalizeUrl } from "@bookmark/schema/url";
-import type { SchemaWrite } from "@bookmark/schema/writes";
+} from "@linkrove/schema/schema";
+import type { NodeAspectValue, NodeSizeValue } from "@linkrove/schema/schema";
+import { normalizeUrl } from "@linkrove/schema/url";
+import type { SchemaWrite } from "@linkrove/schema/writes";
 import {
   bookmarkPatch,
   bookmarkTagUpsert,
   bookmarkUpsert,
   nowIso,
   tagUpsert,
-} from "@bookmark/schema/writes";
+} from "@linkrove/schema/writes";
 
 import { applyLibraryWrites } from "../../../evolu/apply";
 import type { AppEvolu } from "../../../evolu/store";

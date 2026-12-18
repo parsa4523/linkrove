@@ -18,7 +18,6 @@ import type { Duplex } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
-import { installEvoluNodePolyfills } from "@bookmark/schema/polyfill";
 import type {
   CreateSqliteDriver,
   NativeSqlite,
@@ -26,6 +25,7 @@ import type {
   SqliteDriver,
 } from "@evolu/common";
 import type { RelayStorageDep } from "@evolu/common/local-first";
+import { installEvoluNodePolyfills } from "@linkrove/schema/polyfill";
 import {
   Context,
   Deferred,

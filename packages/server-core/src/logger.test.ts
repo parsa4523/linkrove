@@ -29,7 +29,7 @@ afterEach(() => {
 
 describe("logger", () => {
   it("measures UTF-8 byte length accurately when triggering rotation", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "bookmark-logger-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "linkrove-logger-"));
     cleanupDir = dir;
 
     // Each emoji is 2 UTF-16 code units (.length = 2) but 4 UTF-8 bytes.
@@ -56,7 +56,7 @@ describe("logger", () => {
   });
 
   it("honors LOG_RETENTION_FILES across multiple rotations", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "bookmark-logger-ret-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "linkrove-logger-ret-"));
     cleanupDir = dir;
 
     const logger = makeLogger(dir, {
@@ -77,7 +77,7 @@ describe("logger", () => {
   });
 
   it("handles unserializable details and null directory without throwing", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "bookmark-logger-circ-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "linkrove-logger-circ-"));
     cleanupDir = dir;
 
     const circular: Record<string, unknown> = {};

@@ -1,6 +1,6 @@
 # Evolu 2 spike report
 
-Migration spike: Bookmark (Electron, branch `evolu`) from LiveStore 0.5 to Evolu 2. Scratch code and evidence live in `scripts/evolu-spike/` only. 2026-11-20, Apple Silicon Mac, node 26.12.1 (required, gotcha 1), bun 1.4.4 for install, Electron 42.11.18, Evolu 8.29.0 / nodejs 4.6.0 from npm.
+Migration spike: Linkrove (Electron, branch `evolu`) from LiveStore 0.5 to Evolu 2. Scratch code and evidence live in `scripts/evolu-spike/` only. 2026-11-20, Apple Silicon Mac, node 26.12.1 (required, gotcha 1), bun 1.4.4 for install, Electron 42.11.18, Evolu 8.29.0 / nodejs 4.6.0 from npm.
 
 ## Verdicts
 

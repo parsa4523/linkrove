@@ -1,8 +1,8 @@
 {
-  "name": "extension",
+  "name": "@linkrove/extension",
   "version": "0.0.0",
   "private": true,
-  "description": "Add-only bookmark capture extension for Bookmark desktop",
+  "description": "Add-only bookmark capture extension for Linkrove desktop",
   "type": "module",
   "scripts": {
     "dev": "wxt --port 5555",
@@ -16,7 +16,7 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@bookmark/extension-protocol": "workspace:*",
+    "@linkrove/extension-protocol": "workspace:*",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },

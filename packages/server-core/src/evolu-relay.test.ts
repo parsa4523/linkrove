@@ -63,7 +63,7 @@ test(
   "evolu relay admits exactly the registered owners",
   async () => {
     const userDataDir = await mkdtemp(
-      path.join(tmpdir(), "bookmark-evolu-relay-")
+      path.join(tmpdir(), "linkrove-evolu-relay-")
     );
     try {
       const layer = makeRelayTestLayer(userDataDir);
@@ -107,7 +107,7 @@ test(
   "evolu relay initializes cleanly over 0-byte db and restarts over populated db",
   async () => {
     const userDataDir = await mkdtemp(
-      path.join(tmpdir(), "bookmark-evolu-restart-")
+      path.join(tmpdir(), "linkrove-evolu-restart-")
     );
     try {
       // Seed an empty 0-byte evolu-relay.db before first boot.

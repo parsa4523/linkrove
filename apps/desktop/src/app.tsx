@@ -8,7 +8,7 @@ import {
   prefs as prefQueries,
   sources as sourceQueries,
   tags as tagQueries,
-} from "@bookmark/schema/queries";
+} from "@linkrove/schema/queries";
 import { MotionConfig } from "motion/react";
 import {
   Suspense,

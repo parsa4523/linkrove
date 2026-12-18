@@ -14,8 +14,8 @@ mkdirSync(chromeProfileDir, { recursive: true });
 // the persistent background page are handled by wxt + the entrypoint options.
 export default defineConfig({
   manifest: {
-    description: "Capture bookmarks into the Bookmark desktop app.",
-    name: "Bookmark",
+    description: "Capture bookmarks into the Linkrove desktop app.",
+    name: "Linkrove",
     permissions: ["alarms", "bookmarks", "storage"],
   },
   modules: ["@wxt-dev/module-react"],

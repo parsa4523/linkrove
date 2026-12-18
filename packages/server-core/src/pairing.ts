@@ -1,4 +1,4 @@
-// Cryptographic helpers for Bookmark device pairing:
+// Cryptographic helpers for Linkrove device pairing:
 // - Ephemeral X25519 ECDH key exchange + HKDF-SHA256 key derivation
 // - 8-digit Short Authentication String (SAS) bound to both cert fingerprints
 // - AES-256-GCM authenticated payload encryption/decryption
@@ -151,7 +151,7 @@ const buildTranscriptBuffer = (transcript: PairingTranscript): Buffer => {
 const deriveUnbiasedSasCode = (sharedSecret: Buffer, salt: Buffer): string => {
   for (let round = 0; ; round += 1) {
     const info =
-      round === 0 ? "bookmark-sas-v1" : `bookmark-sas-v1:${String(round)}`;
+      round === 0 ? "linkrove-sas-v1" : `linkrove-sas-v1:${String(round)}`;
     const block = Buffer.from(
       hkdfSync("sha256", sharedSecret, salt, info, SAS_BLOCK_BYTES)
     );
@@ -188,8 +188,8 @@ export const derivePairingKeys = (args: {
 
   const keyInfo =
     args.psk === undefined
-      ? Buffer.from("bookmark-tunnel-v1", "utf-8")
-      : Buffer.from(`bookmark-tunnel-v1:${args.psk}`, "utf-8");
+      ? Buffer.from("linkrove-tunnel-v1", "utf-8")
+      : Buffer.from(`linkrove-tunnel-v1:${args.psk}`, "utf-8");
   const tunnelKey = Buffer.from(
     hkdfSync("sha256", sharedSecret, salt, keyInfo, AES_KEY_BYTES)
   );
@@ -209,7 +209,7 @@ export const computePairingProof = (args: {
       "sha256",
       args.sharedSecret,
       transcriptBytes,
-      "bookmark-proof-v1",
+      "linkrove-proof-v1",
       32
     )
   );
@@ -248,10 +248,10 @@ export const verifyPairingProof = (args: {
 
 /** Constant-time string token comparison (hashed to 32 bytes first). */
 export const tokensEqual = (a: string, b: string): boolean => {
-  const left = createHmac("sha256", "bookmark-token-cmp")
+  const left = createHmac("sha256", "linkrove-token-cmp")
     .update(a, "utf-8")
     .digest();
-  const right = createHmac("sha256", "bookmark-token-cmp")
+  const right = createHmac("sha256", "linkrove-token-cmp")
     .update(b, "utf-8")
     .digest();
   return timingSafeEqual(left, right);

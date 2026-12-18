@@ -1,4 +1,4 @@
-import { prefs as prefQueries } from "@bookmark/schema/queries";
+import { prefs as prefQueries } from "@linkrove/schema/queries";
 
 // AppearancePanel: light / dark / system selector backed by the ui_prefs
 // row (useTheme applies the class + keeps state).

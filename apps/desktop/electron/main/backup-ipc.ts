@@ -32,7 +32,7 @@ const READ_FAILED = { error: "read-failed", ok: false } as const;
 const decodeString = Schema.decodeUnknownOption(Schema.String);
 
 const defaultFileName = (now: Date): string =>
-  `bookmark-backup-${now.toISOString().slice(0, 10)}.json`;
+  `linkrove-backup-${now.toISOString().slice(0, 10)}.json`;
 
 export const registerBackupIpc = (deps: BackupIpcDeps): void => {
   const { getMainWindow } = deps;
@@ -51,7 +51,7 @@ export const registerBackupIpc = (deps: BackupIpcDeps): void => {
       const owner = getMainWindow();
       const options = {
         defaultPath: defaultFileName(new Date()),
-        filters: [{ extensions: ["json"], name: "Bookmark backup" }],
+        filters: [{ extensions: ["json"], name: "Linkrove backup" }],
       };
       const picked =
         owner === null
@@ -75,7 +75,7 @@ export const registerBackupIpc = (deps: BackupIpcDeps): void => {
     async (): Promise<OpenBackupResult> => {
       const owner = getMainWindow();
       const options = {
-        filters: [{ extensions: ["json"], name: "Bookmark backup" }],
+        filters: [{ extensions: ["json"], name: "Linkrove backup" }],
         properties: ["openFile" as const],
       };
       const picked =

@@ -1,5 +1,5 @@
 {
-  "name": "@bookmark/ingest",
+  "name": "@linkrove/ingest",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -11,6 +11,6 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@bookmark/schema": "workspace:*"
+    "@linkrove/schema": "workspace:*"
   }
 }

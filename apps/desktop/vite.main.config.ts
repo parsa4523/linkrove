@@ -25,7 +25,7 @@ export default defineConfig(({ command }) => ({
     },
     minify: command === "build",
     rollupOptions: {
-      // Bundle workspace (@bookmark/*) sources into the main bundle —
+      // Bundle workspace (@linkrove/*) sources into the main bundle —
       // Electron's Node cannot load raw .ts entrypoints at runtime.
       // Native/runtime-resolvable packages stay external. metascraper
       // (CJS tree, main-only) is external by pattern so its whole

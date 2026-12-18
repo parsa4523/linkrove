@@ -1,8 +1,8 @@
 // Sheet state hook: owns form fields, metadata auto-fill, clipboard offer,
 // duplicate detection, tag/collection commits, and unsaved-draft guard so
 // SheetBody stays a lean layout shell.
-import type { PageMetadata } from "@bookmark/extension-protocol";
-import type { NodeAspectValue, NodeSizeValue } from "@bookmark/schema/schema";
+import type { PageMetadata } from "@linkrove/extension-protocol";
+import type { NodeAspectValue, NodeSizeValue } from "@linkrove/schema/schema";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useEvolu } from "../../../evolu/store";

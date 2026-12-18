@@ -5,7 +5,7 @@ import type {
   CaptureLookup,
   CaptureStoreService,
   StoreableFailReason,
-} from "@bookmark/server-core/capture-store";
+} from "@linkrove/server-core/capture-store";
 import { Effect } from "effect";
 import type { Semaphore } from "effect";
 import { imageSize } from "image-size";

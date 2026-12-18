@@ -1,12 +1,12 @@
 // Core renderer-facing IPC handlers (config, ingest readiness, sensor acks,
 // metadata, theme, peer sync). Channel names come from IPC_CHANNELS only.
-import { SensorBatchAck } from "@bookmark/extension-protocol";
-import type { PageMetadata } from "@bookmark/extension-protocol";
-import type { Config } from "@bookmark/server-core/config";
-import type { EvoluRelay } from "@bookmark/server-core/evolu-relay";
-import type { ExtensionGateway } from "@bookmark/server-core/extension-gateway";
-import type { AppServices } from "@bookmark/server-core/layers";
-import type { SyncCoordinator } from "@bookmark/server-core/sync-coordinator";
+import { SensorBatchAck } from "@linkrove/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
+import type { Config } from "@linkrove/server-core/config";
+import type { EvoluRelay } from "@linkrove/server-core/evolu-relay";
+import type { ExtensionGateway } from "@linkrove/server-core/extension-gateway";
+import type { AppServices } from "@linkrove/server-core/layers";
+import type { SyncCoordinator } from "@linkrove/server-core/sync-coordinator";
 import { Effect, Option, Predicate, Schema } from "effect";
 import type { ManagedRuntime } from "effect";
 import { nativeTheme } from "electron";

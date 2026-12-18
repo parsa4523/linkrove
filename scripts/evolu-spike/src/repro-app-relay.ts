@@ -4,7 +4,7 @@ import { mkdirSync } from "node:fs";
 
 const dbDir =
   process.env.REPRO_DB_DIR ??
-  `${process.env.HOME}/Library/Application Support/@bookmark/desktop`;
+  `${process.env.HOME}/Library/Application Support/@linkrove/desktop`;
 const port = Number(process.env.REPRO_PORT ?? 49_873);
 mkdirSync(dbDir, { recursive: true });
 

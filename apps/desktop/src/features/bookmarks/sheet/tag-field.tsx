@@ -1,7 +1,7 @@
 // Tags field of the bookmark sheet — active chips with explicit remove button,
 // auto-focused inline input with existing-tag autocomplete suggestions, and
 // error line. Commits flow through sheet/commits.ts helpers.
-import { MAX_TAG_NAME_LEN } from "@bookmark/schema/schema";
+import { MAX_TAG_NAME_LEN } from "@linkrove/schema/schema";
 import { useMemo, useRef, useState } from "react";
 
 import { TagChip, tagChipVariants } from "../../../ui/tag-chip";

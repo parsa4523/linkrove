@@ -71,7 +71,7 @@ const ancestorIdsOf = (
   return chain;
 };
 
-const EXPANDED_PREF_KEY = "bookmark.sidebar.expandedCollections";
+const EXPANDED_PREF_KEY = "linkrove.sidebar.expandedCollections";
 
 /** True when the id is the root or anywhere in the subtree. */
 const containsId = (collection: SidebarCollection, id: string): boolean =>
@@ -274,7 +274,7 @@ const CollectionBranch = ({
   );
 };
 
-const COLLECTIONS_OPEN_PREF_KEY = "bookmark.sidebar.collectionsOpen";
+const COLLECTIONS_OPEN_PREF_KEY = "linkrove.sidebar.collectionsOpen";
 
 export const CollectionSection = ({
   activeCollectionId,

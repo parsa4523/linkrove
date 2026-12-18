@@ -6,12 +6,12 @@
 // (privacy: bookmarked domains must not leak to google.com).
 import { setTimeout as setTimeoutPromise } from "node:timers/promises";
 
-import { EMPTY_PAGE_METADATA } from "@bookmark/extension-protocol";
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import { EMPTY_PAGE_METADATA } from "@linkrove/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
 import type {
   PageMetadataRow,
   SqlClientService,
-} from "@bookmark/server-core/sql";
+} from "@linkrove/server-core/sql";
 import { Effect } from "effect";
 import metascraper from "metascraper";
 import metascraperDescription from "metascraper-description";

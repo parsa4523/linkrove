@@ -1,13 +1,13 @@
-# Bookmark — Agent Guide
+# Linkrove — Agent Guide
 
-This file guides Claude Code (claude.ai/code) and other coding agents working in this repository. `CLAUDE.md` is a symlink to this file.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository; it guides other coding agents too. `CLAUDE.md` is a symlink to this file — always edit `AGENTS.md`.
 
-Bookmark is a cross-browser bookmark library app: an Electron desktop shell, a WXT browser extension (add-only capture sensor), and an embedded Evolu relay sync server — built on Effect 4 and Evolu 2 local-first sync. Monorepo managed with Bun workspaces + Turborepo.
+Linkrove is a cross-browser bookmark library app: an Electron desktop shell, a WXT browser extension (add-only capture sensor), and an embedded Evolu relay sync server — built on Effect 4 and Evolu 2 local-first sync. Monorepo managed with Bun workspaces + Turborepo.
 
 ## Commands
 
 ```bash
-bun install                # postinstall runs husky + scripts/fix-sqlite-abi.sh (better-sqlite3 ABI fix for Electron)
+bun install                # postinstall runs husky + scripts/fix-sqlite-abi.sh (rebuilds better-sqlite3 for Electron's ABI)
 bun run dev                # all apps via turbo (persistent)
 bun run dev:desktop        # desktop app only (no extension browser)
 bun run dev:extension      # extension dev browser only (no desktop app)
@@ -19,43 +19,44 @@ bun run fix                # ultracite fix (format + autofix)
 ```
 
 - **Single test file**: `cd` into the package and run `bunx vitest run path/to/file.test.ts` (Effect tests use `@effect/vitest` with `it.effect`).
-- **Desktop smoke test**: `cd apps/desktop && bun run smoke` (script: `apps/desktop/scripts/smoke.ts`).
+- **better-sqlite3 ABI**: postinstall leaves better-sqlite3 on Electron's ABI, so suites touching it (server-core sql/capture-store) fail under plain Bun/Node with a NODE_MODULE_VERSION mismatch — run them with `bun run test:electron` (Electron-as-Node; `scripts/test-electron-abi.sh`).
+- **Desktop smoke test**: `cd apps/desktop && bun run smoke` — boots the real app and drives it over CDP :9222; `--keep` leaves it running.
 - **Boot forensics**: `apps/desktop/scripts/boot-forensics.ts` — runbook for diagnosing Electron boot hangs (expect `pkill -9` of Electron, sandbox off).
 - **Extension dev**: `cd apps/extension && bun run dev` — WXT opens a throwaway Chrome on port 5555; its profile persists at `.wxt/chrome-data` (stale state lives there).
-- **CDP debugging**: `REMOTE_DEBUGGING_PORT` passes through turbo `dev` to the Electron main process (see `turbo.json` `passThroughEnv`).
+- **CDP debugging**: `REMOTE_DEBUGGING_PORT` passes through turbo `dev` to the Electron main process (see `turbo.json` `passThroughEnv`). Bun's automatic env loading is disabled (`bunfig.toml`).
 - **Pre-commit**: husky + lint-staged run `bunx ultracite fix` on staged files.
-
-## Environment (Varlock)
-
-- Each app owns its env schema in `.env.schema`; Varlock generates `src/env.ts`. Run `bun run env:generate` in the app after changing a schema.
-- Bun's automatic env loading is disabled in `bunfig.toml`; the app bootstrap loads Varlock. Run standalone tools from the owning app directory so they pick up that app's schema.
 
 ## Architecture
 
-Data flows one way from browser extensions into the renderer's Evolu owner db, which syncs across devices via Evolu's embedded relay:
+Data flows one way from browser extensions into the renderer's Evolu owner db; device-to-device sync goes through the Electron main process:
 
 ```
-Extension (getTree() on connect + onCreated) ──WS :49871──> ExtensionGateway ──IPC──> diff-apply (treeDiff) ──> Evolu owner db (renderer, OPFS, encrypted)
+Extension (getTree() on connect + onCreated) ──WS 127.0.0.1:49871──> ExtensionGateway (main)
+  ──IPC linkrove:sensorBatch──> renderer diff-apply (treeDiff, chunked) ──> Evolu owner db (renderer, OPFS, encrypted)
 
-Evolu owner db <──Evolu RBSR over WS──> embedded relay (Electron MAIN; ciphertext blobs only;
-bound on all interfaces at :49872, tailnet-exposed; owner-gated via `bookmark:registerEvoluOwnerId`)
+Evolu owner db <──Evolu RBSR over WSS──> SyncCoordinator gateway :49872 (Electron MAIN; HTTPS/WSS,
+  bearer-token + owner-gated, mDNS/Tailscale interface toggles) ──proxy──> embedded Evolu relay
+  (127.0.0.1 ephemeral loopback; ciphertext blobs only)
 ```
 
-- **`apps/desktop`** — Electron app. Main process: ExtensionGateway (localhost auto-pairing, early sensor buffering, ack routing), embedded Evolu relay, capture cache. Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, theme) over the Evolu owner db (`src/evolu/`). IPC contract: preload exposes `window.bookmark` (`bookmark:sensorBatch`, `bookmark:extensionStatus` down; `sendSensorBatchAck`, `markIngestReady`, `getConfig`, `registerEvoluOwnerId` up).
-- **`apps/extension`** — WXT extension. Auto-pairs per profile on localhost (`127.0.0.1:49871`), syncs `browser.bookmarks.getTree()` in 200-item chunks when `(ownerId, treeHash)` changes, and sends live `onCreated` bookmark events (with ancestor folders) as `SensorBatch` frames.
-- **`packages/schema`** — Evolu schema: tables, named queries, write builders, the `applyWrites` adapter, UI row shapes (`bridge.ts`), deterministic ids (`ids.ts`), Evolu node polyfills (`polyfill.ts`).
-- **`packages/extension-protocol`** — wire protocol v1 (Effect Schema tagged structs, JSON frames): `ClientHello`, `ServerHello`, `SensorBatch`, `SensorBatchAck`, `Ping`, `Pong`, `PageMetadata`, `parseFrame`/`encodeFrame`, ports 49871 (extension) / 49872 (relay).
-- **`packages/ingest`** — pure add-only `treeDiff` (`parsed` vs `canonical` vs `mappings` → Evolu change-sets applied with `applyWrites`): deduplicates by `urlNormalized` across all canonical rows (live, Archived, and `isDeleted` tombstones), materializes ancestor collections on demand, and is twice-idempotent.
-- **`packages/server-core`** — shared Effect layers/services: extension gateway, embedded Evolu relay (`evolu-relay.ts`), config, sql (capture cache), logger.
+- **`apps/desktop`** — Electron app (vite + electron; `electron/main`, `electron/preload`, React renderer in `src/`). Main process: ExtensionGateway (localhost auto-pairing, early sensor buffering, ack routing), SyncCoordinator (peer sync gateway + pairing), embedded Evolu relay, capture cache (`desktop-cache.db` + `captures/` — card covers, favicons, page metadata). Renderer: React UI (`src/features/` — bookmarks, tags, command palette, settings, selection, theme) over the Evolu owner db (`src/evolu/`). IPC contract: preload exposes `window.bookmark`; every channel name lives in one map, `electron/main/ipc-channels.ts` (`IPC_CHANNELS`) — add a channel there only, both sides reference it.
+- **`apps/extension`** — WXT extension (entrypoints: `background.ts`, `popup/`). Auto-pairs per profile on localhost (`127.0.0.1:49871`), syncs `browser.bookmarks.getTree()` in 200-op chunks (`SNAPSHOT_CHUNK_SIZE`) when `(ownerId, treeHash)` changes, and sends live `onCreated` bookmark events (with ancestor collections) as `SensorBatch` frames.
+- **`packages/schema`** — Evolu schema: tables (`schema.ts`), named queries (`queries.ts`), write builders (`writes.ts`), the `applyWrites` adapter (`apply.ts`), backup export/merge (`backup.ts`), UI row shapes (`bridge.ts`), deterministic ids (`ids.ts`), Evolu node polyfills (`polyfill.ts`). Subpath exports (`@linkrove/schema/queries` etc.), no barrel index.
+- **`packages/extension-protocol`** — wire protocol v1 (Effect Schema tagged structs, JSON frames): `ClientHello`, `ServerHello`, `SensorBatch`, `SensorBatchAck`, `Ping`, `Pong`, `PageMetadata`, `parseFrame`/`encodeFrame`; ports `EXTENSION_WS_PORT` 49871 (extension) / `RELAY_PORT` 49872 (peer gateway).
+- **`packages/ingest`** — pure add-only `treeDiff` (`@linkrove/ingest/diff`: `parsed` vs `canonical` vs `mappings` → Evolu change-sets applied with `applyWrites`): deduplicates by `urlNormalized` across all canonical rows (live, Archived, and `isDeleted` tombstones), materializes ancestor collections on demand, and is twice-idempotent.
+- **`packages/server-core`** — shared Effect layers/services for main: extension gateway, Evolu relay (`evolu-relay.ts`), SyncCoordinator (peer sync, `sync-coordinator.ts`), mDNS/Tailscale discovery + pairing/x509, config, sql (capture cache), capture store, logger.
+- **`packages/config`** — shared `tsconfig.base.json` only (every package's tsconfig extends it).
 
 ### Key invariants
 
 - **Add-only + URL dedupe + tombstone retention**: `treeDiff` skips already-mapped nodes and any bookmark whose `urlNormalized` matches an existing row (live, Archived, or `isDeleted`), and materializes ancestor collections only when a non-duplicate bookmark under them is added.
 - **treeDiff is twice-idempotent over change-sets**: running it again on the just-materialized state emits zero changes (verified in `packages/ingest/src/diff/real-apply.test.ts` and `index.test.ts`).
 - **Every Evolu query row is nullable** (remote patches materialize sparse rows) and carries the system columns `ownerId`/`isDeleted`. Narrow at one boundary: `apps/desktop/src/lib/library.ts`.
-- **The relay is reconstructible, not regenerable**: deleting `<userData>/evolu-relay.db` is safe (clients repopulate it from local dbs); its queued mail is not, so restart tolerance for Evolu's bare `CREATE TABLE` DDL lives in `evolu-relay.ts` (`tolerateDriver`), never a db wipe.
-- **`docs/implementation-notes.md` pins cross-package contracts** (protocol schemas, diff behavior, IPC channels, relay contract). Read it before changing any protocol/schema/sync surface, and update it when contracts change.
-- **Dependency discipline**: `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect`); the Evolu family (`@evolu/common`, `@evolu/react`, `@evolu/web`, `@evolu/nodejs`) moves together — check upstream peer ranges before bumping one.
+- **Sync merges per column** (HLC last-writer-wins per `(ownerId, timestamp, table, id, column)`); tables prefixed `_` (`_browserSource`, `_uiPref`) are local-only and never sync.
+- **The relay is reconstructible, not regenerable**: deleting `<userData>/evolu-relay.db` is safe (clients repopulate it from local dbs); its queued mail is not, so restart tolerance for Evolu's bare `CREATE TABLE` DDL lives in `evolu-relay.ts` (`tolerateDriver`), never a db wipe. The relay binds strictly to `127.0.0.1` on an ephemeral port; only the authenticated SyncCoordinator gateway listens on :49872.
+- **`docs/implementation-notes.md` pins cross-package contracts** (protocol schemas, diff behavior, IPC channels, relay/peer-sync contract). Read it before changing any protocol/schema/sync surface, and update it when contracts change.
+- **Domain language**: "collection" never "folder" (ADR 0001), "archived" never "trash/deleted", "bookmark" never "link/entry" — see root `GLOSSARY.md`.
+- **Dependency discipline**: `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect`); the Evolu family (`@evolu/common`, `@evolu/react`, `@evolu/web`, `@evolu/react-web`, `@evolu/nodejs`) moves together — check upstream peer ranges before bumping one.
 - **`postinstall` runs `scripts/fix-sqlite-abi.sh`** — keep it working when bumping Electron or better-sqlite3.
 
 ## Learning more about Effect
@@ -70,150 +71,20 @@ Effect 4 idioms used throughout: `Effect.gen`, `Effect.fn('name')`, `Context.Ser
 
 ## Evolu
 
-This repository syncs with Evolu 2 (local-first, end-to-end encrypted). The shipped copy inside the installed package is authoritative: read `node_modules/@evolu/common/src/` (JSDoc is the API reference) and the local-first layer in `node_modules/@evolu/common/src/local-first/`. The relay contract lives in `packages/server-core/src/evolu-relay.ts`; the renderer bootstrap in `apps/desktop/src/evolu/store.ts`. `scripts/evolu-spike/REPORT.md` is the worked proof (relay + two-client sync + wipe recovery, search benchmarks, Electron gotchas). Measured facts that bit us once are pinned in `docs/implementation-notes.md` ("Evolu facts").
+This repository syncs with Evolu 2 (local-first, end-to-end encrypted). The shipped copy inside the installed package is authoritative: read `node_modules/@evolu/common/src/` (JSDoc is the API reference) and the local-first layer in `node_modules/@evolu/common/src/local-first/`. The relay contract lives in `packages/server-core/src/evolu-relay.ts`; the peer gateway in `packages/server-core/src/sync-coordinator.ts`; the renderer bootstrap in `apps/desktop/src/evolu/store.ts`. `scripts/evolu-spike/REPORT.md` is the worked proof (relay + two-client sync + wipe recovery, search benchmarks, Electron gotchas). Measured facts that bit us once are pinned in `docs/implementation-notes.md` ("Evolu facts").
 
 ## Lint/quality rules enforced by Ultracite
 
 - **Object keys MUST be alphabetically sorted** (sort-keys); **no barrel-file index re-exports** (use package.json exports maps to concrete files); interface over type for object types; no non-null assertions; no explicit `any` (use `unknown` + narrow); arrow functions; no bitwise except hash code (needs oxlint-disable comment); regex needs `u` flag + named groups; `Effect.log` in Effect code, `console.log` only in Electron main where unavoidable; tests import from `vitest` or `@effect/vitest`.
 
-This project uses **Ultracite**, a zero-config preset that enforces strict code quality standards through automated formatting and linting.
+Run `bunx ultracite fix` before committing (pre-commit runs it on staged files). Most issues are auto-fixable; `bunx ultracite doctor` diagnoses setup. What the linter can't catch — business logic correctness, naming, architecture, edge cases — is on you.
 
-## Quick Reference
+## Agent workflow docs
 
-- **Format code**: `bunx ultracite fix`
-- **Check for issues**: `bunx ultracite check`
-- **Diagnose setup**: `bunx ultracite doctor`
-
-Oxlint + Oxfmt (the underlying engine) provides robust linting and formatting. Most issues are automatically fixable.
-
----
-
-## Core Principles
-
-Write code that is **accessible, performant, type-safe, and maintainable**. Focus on clarity and explicit intent over brevity.
-
-### Type Safety & Explicitness
-
-- Use explicit types for function parameters and return values when they enhance clarity
-- Prefer `unknown` over `any` when the type is genuinely unknown
-- Use const assertions (`as const`) for immutable values and literal types
-- Leverage TypeScript's type narrowing instead of type assertions
-- Use meaningful variable names instead of magic numbers - extract constants with descriptive names
-
-### Modern JavaScript/TypeScript
-
-- Use arrow functions for callbacks and short functions
-- Prefer `for...of` loops over `.forEach()` and indexed `for` loops
-- Use optional chaining (`?.`) and nullish coalescing (`??`) for safer property access
-- Prefer template literals over string concatenation
-- Use destructuring for object and array assignments
-- Use `const` by default, `let` only when reassignment is needed, never `var`
-
-### Async & Promises
-
-- Always `await` promises in async functions - don't forget to use the return value
-- Use `async/await` syntax instead of promise chains for better readability
-- Handle errors appropriately in async code with try-catch blocks
-- Don't use async functions as Promise executors
-
-### React & JSX
-
-- Use function components over class components
-- Call hooks at the top level only, never conditionally
-- Specify all dependencies in hook dependency arrays correctly
-- Use the `key` prop for elements in iterables (prefer unique IDs over array indices)
-- Nest children between opening and closing tags instead of passing as props
-- Don't define components inside other components
-- Use semantic HTML and ARIA attributes for accessibility:
-  - Provide meaningful alt text for images
-  - Use proper heading hierarchy
-  - Add labels for form inputs
-  - Include keyboard event handlers alongside mouse events
-  - Use semantic elements (`<button>`, `<nav>`, etc.) instead of divs with roles
-
-### Error Handling & Debugging
-
-- Remove `console.log`, `debugger`, and `alert` statements from production code
-- Throw `Error` objects with descriptive messages, not strings or other values
-- Use `try-catch` blocks meaningfully - don't catch errors just to rethrow them
-- Prefer early returns over nested conditionals for error cases
-
-### Code Organization
-
-- Keep functions focused and under reasonable cognitive complexity limits
-- Extract complex conditions into well-named boolean variables
-- Use early returns to reduce nesting
-- Prefer simple conditionals over nested ternary operators
-- Group related code together and separate concerns
-
-### Security
-
-- Add `rel="noopener"` when using `target="_blank"` on links
-- Avoid `dangerouslySetInnerHTML` unless absolutely necessary
-- Don't use `eval()` or assign directly to `document.cookie`
-- Validate and sanitize user input
-
-### Performance
-
-- Avoid spread syntax in accumulators within loops
-- Use top-level regex literals instead of creating them in loops
-- Prefer specific imports over namespace imports
-- Avoid barrel files (index files that re-export everything)
-- Use proper image components (e.g., Next.js `<Image>`) over `<img>` tags
-
-### Framework-Specific Guidance
-
-**Next.js:**
-
-- Use Next.js `<Image>` component for images
-- Use `next/head` or App Router metadata API for head elements
-- Use Server Components for async data fetching instead of async Client Components
-
-**React 19+:**
-
-- Use ref as a prop instead of `React.forwardRef`
-
-**Solid/Svelte/Vue/Qwik:**
-
-- Use `class` and `for` attributes (not `className` or `htmlFor`)
-
----
-
-## Testing
-
-- Write assertions inside `it()` or `test()` blocks
-- Avoid done callbacks in async tests - use async/await instead
-- Don't use `.only` or `.skip` in committed code
-- Keep test suites reasonably flat - avoid excessive `describe` nesting
-
-## When Oxlint + Oxfmt Can't Help
-
-Oxlint + Oxfmt will catch most mechanical issues automatically. Focus your attention on:
-
-1. **Business logic correctness** - Oxlint + Oxfmt can't validate your algorithms
-2. **Meaningful naming** - Use descriptive names for functions, variables, and types
-3. **Architecture decisions** - Component structure, data flow, and API design
-4. **Edge cases** - Handle boundary conditions and error states
-5. **User experience** - Accessibility, performance, and usability considerations
-6. **Documentation** - Add comments for complex logic, but prefer self-documenting code
-
----
-
-Most formatting and common issues are automatically fixed by Oxlint + Oxfmt. Run `bunx ultracite fix` before committing to ensure compliance.
-
-## Agent skills
-
-### Issue tracker
-
-Issues live as local markdown under `.scratch/<feature>/` — no remote tracker. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Default five-role vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
-
-### Domain docs
-
-Single-context: root `GLOSSARY.md` + `docs/adr/`.
+- **Issue tracker**: local markdown under `.scratch/<feature>/` (`spec.md` + `issues/NN-<slug>.md` with `Status:` lines) — no remote tracker. See `docs/agents/issue-tracker.md`.
+- **Triage labels**: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+- **Domain docs**: root `GLOSSARY.md` + `docs/adr/` (single-context).
+- **Desktop UI verification**: `.claude/skills/verify-desktop/` (drive the real app over CDP); **diff-idempotence proof**: `.claude/skills/verify-treediff-idempotence/`.
 
 ## CodeGraph
 

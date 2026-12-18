@@ -1,10 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
 import type {
   CaptureStoreService,
   SiteFaviconHit,
-} from "@bookmark/server-core/capture-store";
+} from "@linkrove/server-core/capture-store";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
 // CoverResolver tests: fakes for store/manager/metadata; the oEmbed leg
 // stubs global fetch. Verifies page_cover-first, candidate precedence
 // (youtube thumb → spotify oembed → og:image), pinning, and typed misses.
@@ -8,7 +8,7 @@ import type {
   CaptureLookup,
   CaptureStoreService,
   PageCoverHit,
-} from "@bookmark/server-core/capture-store";
+} from "@linkrove/server-core/capture-store";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

@@ -43,7 +43,7 @@ const statusLabel = (status: ExtensionStatus): string => {
   if (status.socket === "connecting" || status.socket === "open") {
     return "Connecting…";
   }
-  return "Waiting for Bookmark app";
+  return "Waiting for Linkrove app";
 };
 
 const statusDotClass = (status: ExtensionStatus): string => {
@@ -154,7 +154,7 @@ interface UnavailableViewProps {
 const UnavailableView = ({ error, loading, onRetry }: UnavailableViewProps) => (
   <main className="popup-root">
     <header className="popup-header">
-      <h1>Bookmark</h1>
+      <h1>Linkrove</h1>
     </header>
     {loading && error === null ? (
       <p className="muted">Connecting to the extension…</p>
@@ -314,7 +314,7 @@ const PopupApp = () => {
   return (
     <main className="popup-root">
       <header className="popup-header">
-        <h1>Bookmark</h1>
+        <h1>Linkrove</h1>
         <span className="browser-pill">
           {status.browser ?? "unknown browser"}
         </span>
@@ -340,7 +340,7 @@ const PopupApp = () => {
 
       {status.paused && (
         <p className="warning" role="alert">
-          Importing is paused in the Bookmark desktop app.
+          Importing is paused in the Linkrove desktop app.
         </p>
       )}
 

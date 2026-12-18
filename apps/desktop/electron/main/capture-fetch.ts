@@ -1,7 +1,7 @@
 // Fetch + validation of one remote image (main process). Content-Type is
 // untrusted: the sniffed magic bytes decide the stored mime. Every failure
 // mode is returned as a value, never thrown.
-import type { ImageMime } from "@bookmark/server-core/capture-store";
+import type { ImageMime } from "@linkrove/server-core/capture-store";
 import { Predicate } from "effect";
 
 import { PAGE_USER_AGENT } from "./page-metadata";

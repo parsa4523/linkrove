@@ -1,5 +1,5 @@
-import { encodeFrame, parseFrame } from "@bookmark/extension-protocol";
-import type { WireMessage } from "@bookmark/extension-protocol";
+import { encodeFrame, parseFrame } from "@linkrove/extension-protocol";
+import type { WireMessage } from "@linkrove/extension-protocol";
 
 export interface ReconnectTiming {
   baseDelayMs: number;

@@ -1,4 +1,4 @@
-import type { NodeSizeValue } from "@bookmark/schema/schema";
+import type { NodeSizeValue } from "@linkrove/schema/schema";
 // CardSizePicker — 4-way segmented control for per-bookmark card size
 // override (Auto | Compact | Standard | Tall), matching AspectRatioPicker's
 // roving-tabindex radiogroup keyboard contract.

@@ -1,4 +1,4 @@
-import { EXTENSION_WS_PORT } from "@bookmark/extension-protocol";
+import { EXTENSION_WS_PORT } from "@linkrove/extension-protocol";
 
 /** chrome.alarms reconnect watchdog name. */
 export const ALARM_NAME = "bmk-reconnect";

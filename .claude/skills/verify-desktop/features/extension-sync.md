@@ -22,7 +22,7 @@ Preconditions:
 
 - Desktop app running with CDP :9222 (baseline).
 - Extension dev Chrome running with CDP :9223 (`cd apps/extension && bun run dev`; its throwaway profile persists at `apps/extension/.wxt/chrome-data`).
-- Pairing token: `cat "$HOME/Library/Application Support/@bookmark/desktop/pairing-token"`.
+- Pairing token: `cat "$HOME/Library/Application Support/@linkrove/desktop/pairing-token"`.
 
 - **Pair.** Settings → Sources → click `Rotate pairing token`; capture the "New token (shown once)" text by reading body text immediately after the click (diff against the pre-click token file to dodge stale reads). Paste it into the extension popup `#pairing-token` (drive the popup page on :9223). The app's extension status counter ticks up (`bridge.onExtensionStatus`).
 - **Browser→app.** Open a `chrome://bookmarks` tab on :9223 and evaluate `chrome.bookmarks.create({ parentId: "1", title: "Verify <ts>", url: "https://example.com/verify-<ts>" })`. Within ~2 s the card lands in the app grid (poll body text on :9222).

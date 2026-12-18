@@ -1,5 +1,5 @@
 {
-  "name": "@bookmark/server-core",
+  "name": "@linkrove/server-core",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -23,10 +23,10 @@
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
-    "@bookmark/extension-protocol": "workspace:*",
-    "@bookmark/schema": "workspace:*",
     "@evolu/common": "^8.29.0",
     "@evolu/nodejs": "^4.6.0",
+    "@linkrove/extension-protocol": "workspace:*",
+    "@linkrove/schema": "workspace:*",
     "better-sqlite3": "^12.4.1",
     "bonjour-service": "^1.4.4",
     "effect": "^4.0.6",

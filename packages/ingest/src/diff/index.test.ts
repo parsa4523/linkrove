@@ -2,8 +2,8 @@ import {
   makeMappingKey,
   mintMappingId,
   mintNodeId,
-} from "@bookmark/schema/ids";
-import { normalizeUrl } from "@bookmark/schema/url";
+} from "@linkrove/schema/ids";
+import { normalizeUrl } from "@linkrove/schema/url";
 import { describe, expect, it } from "vitest";
 
 import type { CanonicalNode, MappingRow, ParsedNode } from "../types.ts";

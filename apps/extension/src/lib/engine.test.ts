@@ -1,9 +1,9 @@
-import { PROTOCOL_VERSION } from "@bookmark/extension-protocol";
+import { PROTOCOL_VERSION } from "@linkrove/extension-protocol";
 import type {
   ClientHelloMessage,
   SensorBatchMessage,
   WireMessage,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { Badge } from "./badge.ts";

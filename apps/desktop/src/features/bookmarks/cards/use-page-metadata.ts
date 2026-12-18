@@ -4,7 +4,7 @@
 // dedupes; the shared resource caps concurrent fetches at 6. Plain-browser
 // dev (bridge stub) resolves null and cards fall back to their gradient art.
 // SQLite persistence lives in the main process (page_metadata, 7-day TTL).
-import type { PageMetadata } from "@bookmark/extension-protocol";
+import type { PageMetadata } from "@linkrove/extension-protocol";
 
 import { bookmarkBridge } from "../../../lib/bridge";
 import { createCachedResource } from "../../../lib/use-bridge-resource";

@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe("sync-identity", () => {
   it("creates, persists with 0600 mode, and reloads identity cleanly", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "bookmark-sync-id-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "linkrove-sync-id-"));
     cleanupDir = dir;
     const filePath = path.join(dir, "sync-state.json");
 
@@ -52,7 +52,7 @@ describe("sync-identity", () => {
   });
 
   it("backs up corrupt sync-state.json and warns instead of silently wiping", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "bookmark-sync-corrupt-"));
+    const dir = mkdtempSync(path.join(tmpdir(), "linkrove-sync-corrupt-"));
     cleanupDir = dir;
     const filePath = path.join(dir, "sync-state.json");
     writeFileSync(filePath, "{broken json", "utf-8");

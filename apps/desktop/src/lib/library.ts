@@ -5,13 +5,13 @@
 import type {
   CanonicalNode,
   MappingRow as IngestMapping,
-} from "@bookmark/ingest/diff";
+} from "@linkrove/ingest/diff";
 import type {
   BookmarkTagId,
   MappingId,
   NodeId,
   TagId,
-} from "@bookmark/schema/ids";
+} from "@linkrove/schema/ids";
 
 const dateOf = (iso: string | null): Date | null =>
   iso === null ? null : new Date(iso);

@@ -1,7 +1,7 @@
 // ui_prefs: read the single prefs row (plain strings in SQLite), narrow to
 // the UI unions at this one edge, and write whole-row upserts.
-import { UiPrefRowId } from "@bookmark/schema/ids";
-import { uiPrefUpsert } from "@bookmark/schema/writes";
+import { UiPrefRowId } from "@linkrove/schema/ids";
+import { uiPrefUpsert } from "@linkrove/schema/writes";
 
 import { applyLibraryWrites } from "../evolu/apply";
 import type { AppEvolu } from "../evolu/store";
@@ -65,7 +65,7 @@ export const writePrefs = (
   ]);
 };
 
-const SKIP_ARCHIVE_CONFIRM_KEY = "bookmark.ui.skipArchiveConfirm";
+const SKIP_ARCHIVE_CONFIRM_KEY = "linkrove.ui.skipArchiveConfirm";
 
 export const readSkipArchiveConfirm = (): boolean => {
   try {

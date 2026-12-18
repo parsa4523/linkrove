@@ -8,7 +8,7 @@
 //   bun run smoke --keep    # same, but leaves the app running afterwards
 //
 // Requires the app to be launchable via `bun run dev` in this directory. If
-// another Bookmark instance holds the single-instance lock, the boot times out
+// another Linkrove instance holds the single-instance lock, the boot times out
 // with a hint — quit that instance first.
 
 import { spawn, spawnSync } from "node:child_process";
@@ -108,7 +108,7 @@ const bootApp = async (): Promise<ReturnType<typeof spawn>> => {
     async () => {
       const targets = await getTargets();
       return targets.find(
-        (target) => target.type === "page" && target.title === "Bookmark"
+        (target) => target.type === "page" && target.title === "Linkrove"
       );
     },
     BOOT_TIMEOUT_MS,
@@ -228,10 +228,10 @@ const main = async (): Promise<number> => {
   const spawned = hadCdp ? undefined : await bootApp();
 
   const targets = await getTargets();
-  const page = targets.find((t) => t.type === "page" && t.title === "Bookmark");
+  const page = targets.find((t) => t.type === "page" && t.title === "Linkrove");
   if (page === undefined) {
     console.error(
-      "✗ Bookmark window not found on CDP — is another instance holding the single-instance lock? Quit it and retry."
+      "✗ Linkrove window not found on CDP — is another instance holding the single-instance lock? Quit it and retry."
     );
     return 1;
   }

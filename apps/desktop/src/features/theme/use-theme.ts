@@ -2,7 +2,7 @@
 // and mirrors the resolved theme on <html> via the `dark` class so the token
 // overrides in index.css apply. `system` follows the OS with a live
 // matchMedia listener; the header toggle cycles light → dark → system.
-import { prefs as prefQueries } from "@bookmark/schema/queries";
+import { prefs as prefQueries } from "@linkrove/schema/queries";
 import { useEffect } from "react";
 
 import { useEvolu, useQuery } from "../../evolu/store";

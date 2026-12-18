@@ -5,7 +5,7 @@
 import type {
   PageMetadata,
   RichPageMetadata,
-} from "@bookmark/extension-protocol";
+} from "@linkrove/extension-protocol";
 
 import type { ResolvedCover } from "../../../lib/bridge";
 import type { SiteVariant } from "../../../lib/site-detect";
