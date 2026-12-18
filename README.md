@@ -52,7 +52,7 @@ Bun workspaces + Turborepo monorepo, written in TypeScript on [Effect 4](https:/
 Prerequisites: [Bun](https://bun.sh/) and a recent Node.js toolchain.
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/parsa4523/linkrove.git
 cd linkrove
 bun install        # also rebuilds better-sqlite3 for Electron's ABI
 bun run dev        # desktop app + a throwaway browser with the extension loaded
