@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Linkrove desktop shell (Electron)",
+  "license": "Apache-2.0",
   "type": "module",
   "main": ".vite/build/main.js",
   "scripts": {

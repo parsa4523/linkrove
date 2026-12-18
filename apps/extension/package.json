@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "description": "Add-only bookmark capture extension for Linkrove desktop",
+  "license": "Apache-2.0",
   "type": "module",
   "scripts": {
     "dev": "wxt --port 5555",
