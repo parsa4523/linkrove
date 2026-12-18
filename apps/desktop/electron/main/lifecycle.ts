@@ -46,6 +46,28 @@ const publicDir = (): string =>
     ? rendererDist()
     : path.join(import.meta.dirname, "../../public");
 
+const devAppIconPath = (): string | null => {
+  if (app.isPackaged) {
+    return null;
+  }
+  const iconPath = path.join(import.meta.dirname, "../../build/icon.png");
+  return existsSync(iconPath) ? iconPath : null;
+};
+
+const applyDevDockIcon = (): void => {
+  if (process.platform !== "darwin" || app.dock === undefined) {
+    return;
+  }
+  const iconPath = devAppIconPath();
+  if (iconPath === null) {
+    return;
+  }
+  const image = nativeImage.createFromPath(iconPath);
+  if (!image.isEmpty()) {
+    app.dock.setIcon(image);
+  }
+};
+
 const preloadPath = (): string => path.join(import.meta.dirname, "preload.cjs");
 
 interface LifecycleDeps {
@@ -109,8 +131,10 @@ export const createWindow = (): void => {
     existing.focus();
     return;
   }
+  const devIcon = process.platform === "darwin" ? null : devAppIconPath();
   const window = new BrowserWindow({
     height: WINDOW_HEIGHT,
+    ...(devIcon === null ? {} : { icon: devIcon }),
     // macOS hiddenInset: the HTML header drags the window (see .app-drag).
     // titleBarOverlay enables the Window Controls Overlay API, so the
     // renderer can read the traffic-light inset via env(titlebar-area-*).
@@ -211,10 +235,22 @@ export const showMainWindow = (): void => {
 };
 
 const trayIcon = (): NativeImage => {
-  const iconPath = path.join(publicDir(), "favicon.ico");
-  return existsSync(iconPath)
-    ? nativeImage.createFromPath(iconPath)
-    : nativeImage.createEmpty();
+  const candidates = [
+    path.join(publicDir(), "tray-icon.png"),
+    path.join(publicDir(), "favicon.ico"),
+  ];
+  for (const iconPath of candidates) {
+    if (!existsSync(iconPath)) {
+      continue;
+    }
+    const image = nativeImage.createFromPath(iconPath);
+    if (!image.isEmpty()) {
+      return process.platform === "darwin"
+        ? image.resize({ height: 18, width: 18 })
+        : image;
+    }
+  }
+  return nativeImage.createEmpty();
 };
 
 export const destroyTray = (): void => {
@@ -329,6 +365,7 @@ export const bootstrap = Effect.fn("desktop.bootstrap")(function* bootstrap(
     syncCoordinator,
   };
   registerIpcHandlers(deps);
+  applyDevDockIcon();
   createWindow();
   createTray();
 
