@@ -1,32 +1,90 @@
 # Linkrove
 
-Cross-browser bookmark sync: an Electron desktop shell, a WXT browser extension (sensor + actuator), and an embedded relay sync server — built on Effect 4 and Evolu 2 local-first sync. Bun workspaces + Turborepo monorepo.
+A local-first bookmark library that lives on your devices, not in someone else's cloud.
 
-See [AGENTS.md](AGENTS.md) for architecture, invariants, and commands.
+Linkrove mirrors the bookmarks from your browsers into one searchable desktop library, lets you organize them with collections and tags, and syncs that library between your own machines with end-to-end encryption. There is no account and no server to trust: the sync relay only ever sees ciphertext.
 
-## Commands
+> **Status: early development.** Linkrove is pre-release (`0.0.0`). Expect rough edges and breaking changes. macOS is the primary development platform; see [Platform notes](#platform-notes).
 
-```bash
-bun install                # postinstall fixes better-sqlite3 ABI for Electron
-bun run dev                # all apps via turbo (persistent)
-bun run dev:desktop        # desktop app only (no extension browser)
-bun run dev:extension      # extension dev browser only (no desktop app)
-bun run build              # turbo run build
-bun run check-types        # tsc --noEmit per package
-bun run test               # vitest per package
-bun run check              # ultracite check (lint)
-bun run fix                # ultracite fix (format + autofix)
+## Features
+
+- **One library for every browser.** A browser extension captures your bookmarks from Chromium-based browsers and Firefox into a single Library.
+- **Organize your way.** Collections (nestable), flat tags, favorites, and an Archived view for anything you want out of sight but not gone. A command palette makes everything keyboard-reachable.
+- **Your edits stay yours.** Changes made in Linkrove never touch the bookmarks stored in your browser. Capture is add-only.
+- **Local-first.** Your library is an encrypted database on your machine. Everything works offline.
+- **Private sync between your own devices.** Pair devices over Wi-Fi (mDNS) or Tailscale with QR / short-code verification. Data is end-to-end encrypted ([Evolu](https://www.evolu.dev/)); the embedded relay stores ciphertext only.
+- **Backup and restore.** Export your library to a file and merge it back in at any time.
+- **Rich cards.** Covers, favicons and page metadata are fetched and cached locally.
+
+## How it works
+
+Data flows one way from browsers into the app; device-to-device sync goes through the desktop app's main process.
+
+```
+Browser extension ──WebSocket (127.0.0.1)──> Desktop app (Electron main)
+        add-only capture                          │
+                                                  ▼
+                                   Encrypted Evolu database (renderer)
+                                                  ▲
+                          encrypted sync over WSS │ (paired devices only)
+                                                  ▼
+                              Your other devices running Linkrove
 ```
 
-## Project structure
+See [AGENTS.md](AGENTS.md) for the full architecture and invariants, [GLOSSARY.md](GLOSSARY.md) for the project's vocabulary, [docs/adr](docs/adr) for design decisions, and [docs/implementation-notes.md](docs/implementation-notes.md) for the protocol and sync contracts.
 
-- `apps/desktop` — the Electron app (main process, preload, React renderer)
-- `apps/extension` — the WXT browser extension
-- `packages/schema` — Evolu schema, queries, write builders
-- `packages/extension-protocol` — wire protocol v1 between app and extension
-- `packages/ingest` — browser bookmark parsers + treeDiff
-- `packages/server-core` — shared Effect layers/services for the main process
+## Repository layout
 
-## Environment (Varlock)
+Bun workspaces + Turborepo monorepo, written in TypeScript on [Effect 4](https://effect.website/) and Evolu 2.
 
-Each app owns its env schema in `.env.schema`; Varlock generates `src/env.ts`. Run `bun run env:generate` in the app after changing a schema. Bun's automatic env loading is disabled in `bunfig.toml`; run standalone tools from the owning app directory so they pick up that app's schema.
+| Path | What it is |
+| --- | --- |
+| `apps/desktop` | The Electron app: main process, preload, React renderer |
+| `apps/extension` | The browser extension ([WXT](https://wxt.dev/)) |
+| `packages/schema` | Evolu schema, queries, write builders, backup |
+| `packages/extension-protocol` | Wire protocol between the extension and the app |
+| `packages/ingest` | Browser bookmark tree diffing (add-only, idempotent) |
+| `packages/server-core` | Shared Effect services for the main process: extension gateway, relay, peer sync, pairing |
+| `packages/config` | Shared TypeScript config |
+
+## Getting started
+
+Prerequisites: [Bun](https://bun.sh/) and a recent Node.js toolchain.
+
+```bash
+git clone <repository-url>
+cd linkrove
+bun install        # also rebuilds better-sqlite3 for Electron's ABI
+bun run dev        # desktop app + a throwaway browser with the extension loaded
+```
+
+Other useful commands:
+
+```bash
+bun run dev:desktop     # desktop app only
+bun run dev:extension   # extension dev browser only
+bun run build           # build everything
+bun run check-types     # type-check every package
+bun run test            # run all tests
+bun run check           # lint (Ultracite)
+bun run fix             # format and auto-fix
+```
+
+Some `server-core` tests touch `better-sqlite3`, which is left on Electron's ABI after install. Run those with `bun run test:electron`. To boot the real app and drive it over CDP, run `bun run smoke` in `apps/desktop`.
+
+## Platform notes
+
+- Developed and tested on macOS (Apple Silicon).
+- The embedded Evolu relay depends on a native addon that has no Windows prebuilt, so peer sync is not available on Windows yet.
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a PR:
+
+1. Run `bun run check-types`, `bun run test` and `bun run fix`.
+2. Use the project vocabulary: **collection** (never "folder"), **archived** (never "trash"), **bookmark** (never "link" or "entry"). See [GLOSSARY.md](GLOSSARY.md).
+3. Read [docs/implementation-notes.md](docs/implementation-notes.md) before changing a protocol, schema or sync surface, and update it when a contract changes.
+
+## License
+
+[Apache License 2.0](LICENSE)
