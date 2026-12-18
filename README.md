@@ -1,3 +1,5 @@
+![Linkrove — Your bookmarks, local-first.](assets/banner.png)
+
 # Linkrove
 
 A local-first bookmark library that lives on your devices, not in someone else's cloud.
