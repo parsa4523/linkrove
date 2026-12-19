@@ -26,6 +26,7 @@ import type {
 } from "@evolu/common";
 import type { RelayStorageDep } from "@evolu/common/local-first";
 import { installEvoluNodePolyfills } from "@linkrove/schema/polyfill";
+import { createNodeWasmSqliteDriver } from "@linkrove/schema/wasm-sqlite-driver";
 import {
   Context,
   Deferred,
@@ -60,11 +61,14 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_UPGRADE_REQUIRED = 426;
 
+export type RelaySqliteDriverKind = "auto" | "native" | "wasm";
+
 /**
  * What the start fiber leaves behind. Typed structurally so this module never
  * statically imports Evolu.
  */
 export interface RelayResources {
+  readonly driverKind: "native" | "wasm";
   readonly relay: {
     readonly port: number;
     readonly [Symbol.asyncDispose]: () => PromiseLike<void>;
@@ -103,7 +107,20 @@ class RelayStartError extends Schema.TaggedError<RelayStartError>()(
 interface StartArgs {
   readonly allowedOwners: Set<string>;
   readonly dbDir: string;
+  readonly driver: RelaySqliteDriverKind;
   readonly port: number;
+}
+
+interface NodeNativeSqliteModule {
+  readonly isMusl: () => boolean;
+  readonly loadNativeSqlite: (opts: {
+    readonly rowPrototype: object | null;
+  }) => NativeSqlite;
+  readonly nativeSqliteTarget: (platform: {
+    readonly arch: string;
+    readonly isMusl: () => boolean;
+    readonly platform: string;
+  }) => string | null;
 }
 
 /**
@@ -216,21 +233,40 @@ const createRelayResources = async (
 
   // @evolu/nodejs ships loadNativeSqlite without a subpath export; deep-import
   // the dist file next to the resolved entry point (spike pinned-sqlite.ts).
-  const { loadNativeSqlite } = await import(
+  // On platforms without a native prebuilt (e.g. Windows), fall back to the
+  // @evolu/sqlite-wasm Node.js SahPool driver so peer sync works everywhere.
+  const nativeModule = (await import(
     pathToFileURL(path.join(nodejsDistDir, "NativeSqlite.js")).href
-  );
+  )) as NodeNativeSqliteModule;
+
+  const hasNativeTarget =
+    nativeModule.nativeSqliteTarget({
+      arch: process.arch,
+      isMusl: nativeModule.isMusl,
+      platform: process.platform,
+    }) !== null;
+
+  const driverKind: "native" | "wasm" =
+    args.driver === "wasm" || (args.driver === "auto" && !hasNativeTarget)
+      ? "wasm"
+      : "native";
 
   let nativeSqlite: NativeSqlite | null = null;
+  const wasmDriver =
+    driverKind === "wasm" ? createNodeWasmSqliteDriver(args.dbDir) : null;
+
   const createSqliteDriver: CreateSqliteDriver = (name, options) => {
-    const driver: CreateSqliteDriver = createNativeSqliteDriver({
-      databasePath: (databaseName) =>
-        path.resolve(args.dbDir, `${databaseName}.db`),
-      nativeSqlite: (nativeSqlite ??= loadNativeSqlite({
-        rowPrototype: emptyPrototype,
-      })),
-    });
+    const baseDriver: CreateSqliteDriver =
+      wasmDriver ??
+      createNativeSqliteDriver({
+        databasePath: (databaseName) =>
+          path.resolve(args.dbDir, `${databaseName}.db`),
+        nativeSqlite: (nativeSqlite ??= nativeModule.loadNativeSqlite({
+          rowPrototype: emptyPrototype,
+        })),
+      });
     return async (run) => {
-      const opened = await run.ok<SqliteDriver>(driver(name, options));
+      const opened = await run.ok<SqliteDriver>(baseDriver(name, options));
       return ok(tolerateDriver(opened));
     };
   };
@@ -474,7 +510,7 @@ const createRelayResources = async (
       },
     };
 
-    return { relay, run };
+    return { driverKind, relay, run };
   } catch (error) {
     if (pingTimer !== null) {
       clearInterval(pingTimer);
@@ -517,6 +553,12 @@ const createRelayResources = async (
 };
 
 export interface EvoluRelayLayerArgs {
+  /**
+   * SQLite backend selection: "auto" uses @evolu/nodejs native SQLite where
+   * available and falls back to @evolu/sqlite-wasm on unsupported platforms
+   * (e.g. Windows). Override in tests to exercise the WASM path directly.
+   */
+  readonly driver?: RelaySqliteDriverKind;
   /** Override only for tests; defaults to 0 (ephemeral loopback port). */
   readonly port?: number;
 }
@@ -534,6 +576,7 @@ export const makeEvoluRelayLive = (
     Effect.gen(function* EvoluRelayLive() {
       const config = yield* Config;
       const logger = yield* Logger;
+      const driver = args.driver ?? "auto";
       const port = args.port ?? 0;
       const dbDir = config.paths.userDataDir;
       mkdirSync(dbDir, { recursive: true });
@@ -553,13 +596,14 @@ export const makeEvoluRelayLive = (
                 cause,
                 message: cause instanceof Error ? cause.message : String(cause),
               }),
-            try: () => createRelayResources({ allowedOwners, dbDir, port }),
+            try: () =>
+              createRelayResources({ allowedOwners, dbDir, driver, port }),
           });
           resources = created;
           running = true;
           yield* Deferred.succeed(readyDeferred, created.relay.port);
           logger.info(
-            `evolu loopback relay listening on 127.0.0.1:${String(created.relay.port)} (db: ${path.join(dbDir, `${RELAY_DB_NAME}.db`)})`
+            `evolu loopback relay listening on 127.0.0.1:${String(created.relay.port)} (driver: ${created.driverKind}, dir: ${dbDir})`
           );
         })
       ).pipe(

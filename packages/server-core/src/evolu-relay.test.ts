@@ -15,6 +15,7 @@ import {
   RELAY_DB_NAME,
   makeEvoluRelayLive,
 } from "./evolu-relay.ts";
+import type { RelaySqliteDriverKind } from "./evolu-relay.ts";
 import { LoggerLive } from "./logger.ts";
 
 // Canonical 22-char Base64Url (Evolu Id shape), never registered up front.
@@ -51,10 +52,13 @@ const tryOpenWebSocket = async (url: string): Promise<boolean> => {
   }
 };
 
-const makeRelayTestLayer = (userDataDir: string) => {
+const makeRelayTestLayer = (
+  userDataDir: string,
+  driver: RelaySqliteDriverKind = "auto"
+) => {
   const configLayer = makeConfigLayer({ userDataDir });
   return Layer.provide(
-    makeEvoluRelayLive({ port: 0 }),
+    makeEvoluRelayLive({ driver, port: 0 }),
     Layer.merge(configLayer, LoggerLive.pipe(Layer.provide(configLayer)))
   );
 };
@@ -133,6 +137,52 @@ test(
       // Boot 2: populated db file must restart without "table already exists" failure.
       await Effect.runPromise(
         Effect.provide(bootAndCheck, makeRelayTestLayer(userDataDir))
+      );
+    } finally {
+      await rm(userDataDir, { force: true, recursive: true });
+    }
+  },
+  TEST_TIMEOUT_MS
+);
+
+test(
+  "evolu relay works end-to-end on the wasm sqlite driver (Windows fallback) and restarts cleanly",
+  async () => {
+    const userDataDir = await mkdtemp(
+      path.join(tmpdir(), "linkrove-evolu-wasm-")
+    );
+    try {
+      const verifyWasmBoot = Effect.gen(function* verifyWasm() {
+        const relay = yield* EvoluRelay;
+        const port = yield* relay.waitReady();
+        expect(relay.isRunning()).toBe(true);
+        expect(port).toBeGreaterThan(0);
+
+        const allowedUrl = `ws://127.0.0.1:${port}/?ownerId=${OWNER_ALLOWED}`;
+        expect(yield* Effect.promise(() => tryOpenWebSocket(allowedUrl))).toBe(
+          false
+        );
+
+        expect(yield* relay.registerOwner(OWNER_ALLOWED)).toBe(true);
+        expect(yield* Effect.promise(() => tryOpenWebSocket(allowedUrl))).toBe(
+          true
+        );
+
+        const health = yield* Effect.promise(async () => {
+          const res = await fetch(`http://127.0.0.1:${String(port)}/health`);
+          return res.status;
+        });
+        expect(health).toBe(200);
+      });
+
+      // Boot 1: initializes SahPool tables on disk.
+      await Effect.runPromise(
+        Effect.provide(verifyWasmBoot, makeRelayTestLayer(userDataDir, "wasm"))
+      );
+
+      // Boot 2: reopens populated SahPool without "table already exists" failure.
+      await Effect.runPromise(
+        Effect.provide(verifyWasmBoot, makeRelayTestLayer(userDataDir, "wasm"))
       );
     } finally {
       await rm(userDataDir, { force: true, recursive: true });

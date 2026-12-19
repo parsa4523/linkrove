@@ -12,9 +12,10 @@
     "./polyfill": "./src/polyfill.ts",
     "./queries": "./src/queries.ts",
     "./schema": "./src/schema.ts",
+    "./test/node-client": "./src/test/node-client.ts",
     "./url": "./src/url.ts",
-    "./writes": "./src/writes.ts",
-    "./test/node-client": "./src/test/node-client.ts"
+    "./wasm-sqlite-driver": "./src/wasm-sqlite-driver.ts",
+    "./writes": "./src/writes.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -22,6 +23,7 @@
   },
   "dependencies": {
     "@evolu/common": "^8.29.0",
+    "@evolu/sqlite-wasm": "3.54.1-build4",
     "kysely": "0.29.7"
   },
   "devDependencies": {

@@ -8,6 +8,7 @@ import ReactDOM from "react-dom/client";
 import App from "./app";
 import { EvoluAppProvider, appPromise } from "./evolu/store";
 import { ErrorBoundary } from "./lib/error-boundary";
+import { isMacElectron } from "./lib/platform";
 
 import "@fontsource-variable/instrument-sans";
 import "@fontsource-variable/schibsted-grotesk";
@@ -15,11 +16,9 @@ import "@fontsource-variable/schibsted-grotesk";
 import "./index.css";
 
 // macOS vibrancy (electron/main/lifecycle.ts) needs a transparent page
-// backdrop; Electron-on-mac only — plain browsers keep the opaque canvas.
-if (
-  navigator.userAgent.includes("Electron") &&
-  navigator.userAgent.includes("Mac OS X")
-) {
+// backdrop; Electron-on-mac only — plain browsers and other OSes keep the
+// opaque canvas.
+if (isMacElectron) {
   document.documentElement.classList.add("vibrancy");
 }
 

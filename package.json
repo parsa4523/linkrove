@@ -21,8 +21,8 @@
     "check": "ultracite check",
     "fix": "ultracite fix",
     "prepare": "husky",
-    "postinstall": "husky && bash scripts/fix-sqlite-abi.sh",
-    "test:electron": "bash scripts/test-electron-abi.sh"
+    "postinstall": "husky && bun scripts/fix-sqlite-abi.mjs",
+    "test:electron": "bun scripts/test-electron-abi.mjs"
   },
   "devDependencies": {
     "@effect/vitest": "^4.0.3",

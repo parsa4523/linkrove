@@ -57,42 +57,68 @@ import type {
 import { installEvoluNodePolyfills } from "../polyfill.ts";
 import { bookmarkIndexes, bookmarkSchema } from "../schema.ts";
 import type { BookmarkSchema } from "../schema.ts";
+import { createNodeWasmSqliteDriver } from "../wasm-sqlite-driver.ts";
+
+interface NodeNativeSqliteModule {
+  readonly isMusl: () => boolean;
+  readonly loadNativeSqlite: (opts: {
+    readonly rowPrototype: object | null;
+  }) => NativeSqlite;
+  readonly nativeSqliteTarget: (platform: {
+    readonly arch: string;
+    readonly isMusl: () => boolean;
+    readonly platform: string;
+  }) => string | null;
+}
 
 // @evolu/nodejs ships loadNativeSqlite without a subpath export, so the pinned
-// driver deep-imports the dist file next to the resolved entry point.
+// driver deep-imports the dist file next to the resolved entry point. On
+// platforms without a native prebuilt (e.g. Windows), fall back to the
+// @evolu/sqlite-wasm Node.js SahPool driver.
 const require = createRequire(import.meta.url);
 const nodejsDistSrc = path.dirname(require.resolve("@evolu/nodejs"));
-const { loadNativeSqlite } = await import(
+const nativeModule = (await import(
   pathToFileURL(path.join(nodejsDistSrc, "NativeSqlite.js")).href
-);
+)) as NodeNativeSqliteModule;
+
+const hasNativeTarget =
+  nativeModule.nativeSqliteTarget({
+    arch: process.arch,
+    isMusl: nativeModule.isMusl,
+    platform: process.platform,
+  }) !== null;
 
 let nativeSqlite: NativeSqlite | null = null;
 
-const createPinnedDriver =
-  (sqliteDir: string): CreateSqliteDriver =>
-  (name, options) => {
+const createPinnedDriver = (sqliteDir: string): CreateSqliteDriver => {
+  if (!hasNativeTarget) {
+    return createNodeWasmSqliteDriver(sqliteDir);
+  }
+  return (name, options) => {
     const driver = createNativeSqliteDriver({
       databasePath: (databaseName) =>
         path.resolve(sqliteDir, `${databaseName}.db`),
-      nativeSqlite: (nativeSqlite ??= loadNativeSqlite({
+      nativeSqlite: (nativeSqlite ??= nativeModule.loadNativeSqlite({
         rowPrototype: emptyPrototype,
       })),
     });
     return driver(name, options);
   };
+};
 
 const deleteDbFiles =
   (sqliteDir: string): ((name: Name) => Task<void, UnknownError>) =>
   (name) =>
   async () => {
     const suffixes = ["", "-journal", "-wal", "-shm"];
-    await Promise.all(
-      suffixes.map(async (suffix) => {
+    await Promise.all([
+      ...suffixes.map(async (suffix) => {
         await rm(path.resolve(sqliteDir, `${name}.db${suffix}`), {
           force: true,
         });
-      })
-    );
+      }),
+      rm(path.resolve(sqliteDir, `.${name}`), { force: true, recursive: true }),
+    ]);
     return ok();
   };
 

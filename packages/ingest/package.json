@@ -8,7 +8,7 @@
     "./diff": "./src/diff/index.ts"
   },
   "scripts": {
-    "test": "bash ../../scripts/test-electron-abi.sh packages/ingest",
+    "test": "bun ../../scripts/test-electron-abi.mjs packages/ingest",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {

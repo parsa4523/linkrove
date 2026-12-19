@@ -158,7 +158,9 @@ export const createWindow = (): void => {
           vibrancy: "under-window" as const,
           visualEffectState: "followWindow" as const,
         }
-      : {}),
+      : {
+          autoHideMenuBar: true,
+        }),
     title: "Linkrove",
     webPreferences: {
       contextIsolation: true,

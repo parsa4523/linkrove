@@ -159,6 +159,10 @@
  */
 :root {
   --sheen-highlight: rgb(255 255 255 / 0.7);
+  --titlebar-inset: 0px;
+}
+
+html.vibrancy {
   --titlebar-inset: max(2.5rem, env(titlebar-area-x, 0px));
 }
 

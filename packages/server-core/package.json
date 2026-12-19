@@ -20,12 +20,13 @@
     "./x509": "./src/x509.ts"
   },
   "scripts": {
-    "test": "bash ../../scripts/test-electron-abi.sh packages/server-core",
+    "test": "bun ../../scripts/test-electron-abi.mjs packages/server-core",
     "check-types": "tsc --noEmit"
   },
   "dependencies": {
     "@evolu/common": "^8.29.0",
     "@evolu/nodejs": "^4.6.0",
+    "@evolu/sqlite-wasm": "3.54.1-build4",
     "@linkrove/extension-protocol": "workspace:*",
     "@linkrove/schema": "workspace:*",
     "better-sqlite3": "^12.4.1",

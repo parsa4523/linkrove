@@ -4,6 +4,7 @@
 import { Search, Settings } from "lucide-react";
 
 import type { SourceView } from "../../lib/library";
+import { formatShortcut, isMacElectron } from "../../lib/platform";
 import type { TagRow } from "../tags/tag-cloud";
 import { TagCloud } from "../tags/tag-cloud";
 import type { SidebarCollection } from "./collection-section";
@@ -46,7 +47,11 @@ interface SidebarProps {
 
 export const Sidebar = (props: SidebarProps) => (
   <aside className="flex w-62 shrink-0 flex-col overflow-hidden px-2.5 pb-2.5">
-    <div className="app-drag h-9 shrink-0" />
+    {isMacElectron ? (
+      <div className="app-drag h-9 shrink-0" />
+    ) : (
+      <div className="h-2.5 shrink-0" />
+    )}
     <div className="mb-2 flex h-8 shrink-0 items-center gap-2 px-2.5">
       <div className="flex items-center gap-1.5">
         <span className="font-display text-ink tracking-display text-lg leading-none font-extrabold">
@@ -80,7 +85,7 @@ export const Sidebar = (props: SidebarProps) => (
       <Search className="size-3.5 shrink-0" />
       <span className="flex-1 truncate text-left">Search bookmarks…</span>
       <kbd className="bg-surface text-ink-faint text-2xs rounded-md px-1.5 py-0.5 font-medium">
-        ⌘K
+        {formatShortcut("K")}
       </kbd>
     </button>
 

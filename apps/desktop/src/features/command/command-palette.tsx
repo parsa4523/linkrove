@@ -19,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { tv } from "tailwind-variants";
 
+import { formatShortcut } from "../../lib/platform";
 import { POP_SPRING, SCRIM_FADE } from "../../ui/motion";
 import { Favicon } from "../bookmarks/cards/favicon";
 import { isValidUrl } from "../bookmarks/sheet/commits";
@@ -250,32 +251,32 @@ export const CommandPalette = ({
         id: "new-bookmark",
         keywords: ["add", "create", "save", "url"],
         label: "New bookmark",
-        shortcut: "⌘ N",
+        shortcut: formatShortcut("N", { spaced: true }),
       },
       {
         id: "new-collection",
         keywords: ["add", "create", "folder"],
         label: "New collection",
-        shortcut: "⇧ ⌘ N",
+        shortcut: formatShortcut("N", { shift: true, spaced: true }),
       },
       {
         id: "toggle-view",
         keywords: ["grid", "layout", "list", "view"],
         label: "Toggle grid / list",
-        shortcut: "⌘ G",
+        shortcut: formatShortcut("G", { spaced: true }),
       },
       {
         disabled: !hasSelection || archiveSelection === undefined,
         id: "archive-selection",
         keywords: ["delete", "remove", "trash"],
         label: "Archive selection",
-        shortcut: "⌘ ⌫",
+        shortcut: formatShortcut("⌫", { spaced: true }),
       },
       {
         id: "open-settings",
         keywords: ["preferences", "sync", "theme"],
         label: "Open settings",
-        shortcut: "⌘ ,",
+        shortcut: formatShortcut(",", { spaced: true }),
       },
     ],
     [archiveSelection, hasSelection]
@@ -553,7 +554,9 @@ export const CommandPalette = ({
                         <div aria-hidden className={styles.rowKeys()}>
                           <kbd className={styles.kbd()}>↵</kbd>
                           {onReveal === undefined ? null : (
-                            <kbd className={styles.kbd()}>⌘↵</kbd>
+                            <kbd className={styles.kbd()}>
+                              {formatShortcut("↵")}
+                            </kbd>
                           )}
                         </div>
                       </Command.Item>
@@ -600,7 +603,8 @@ export const CommandPalette = ({
                   </span>
                   {onReveal === undefined ? null : (
                     <span className={styles.hint()}>
-                      <kbd className={styles.kbd()}>⌘↵</kbd> Reveal &amp; edit
+                      <kbd className={styles.kbd()}>{formatShortcut("↵")}</kbd>{" "}
+                      Reveal &amp; edit
                     </span>
                   )}
                   <span className={styles.hint()}>

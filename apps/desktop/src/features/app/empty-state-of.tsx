@@ -4,6 +4,7 @@
 import { Archive, Folder, Inbox, Star } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { formatShortcut } from "../../lib/platform";
 import { EmptyState } from "../../ui/empty-state";
 import { TagChip } from "../../ui/tag-chip";
 import type { LibraryView } from "../sidebar/library-section";
@@ -69,7 +70,7 @@ export const emptyStateOf = (args: EmptyStateArgs): ReactNode => {
         onClick: args.onAddBookmark,
       }}
       glyph={<Inbox />}
-      hint="Save your first bookmark — paste a URL or press ⌘N."
+      hint={`Save your first bookmark — paste a URL or press ${formatShortcut("N")}.`}
       title="No bookmarks yet"
     />
   );

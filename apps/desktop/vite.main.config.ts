@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
 export const MAIN_EXTERNAL_PACKAGES = [
   "@evolu/common",
   "@evolu/nodejs",
+  "@evolu/sqlite-wasm",
   "better-sqlite3",
   "effect",
   "metascraper",

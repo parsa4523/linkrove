@@ -31,6 +31,7 @@
         "@evolu/nodejs": "^4.6.0",
         "@evolu/react": "^11.3.0",
         "@evolu/react-web": "^3.2.1",
+        "@evolu/sqlite-wasm": "3.54.1-build4",
         "@evolu/web": "^3.9.0",
         "@fontsource-variable/instrument-sans": "^5.3.0",
         "@fontsource-variable/schibsted-grotesk": "^5.3.0",
@@ -115,6 +116,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@evolu/common": "^8.29.0",
+        "@evolu/sqlite-wasm": "3.54.1-build4",
         "kysely": "0.29.7",
       },
       "devDependencies": {
@@ -127,6 +129,7 @@
       "dependencies": {
         "@evolu/common": "^8.29.0",
         "@evolu/nodejs": "^4.6.0",
+        "@evolu/sqlite-wasm": "3.54.1-build4",
         "@linkrove/extension-protocol": "workspace:*",
         "@linkrove/schema": "workspace:*",
         "better-sqlite3": "^12.4.1",

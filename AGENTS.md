@@ -7,7 +7,7 @@ Linkrove is a cross-browser bookmark library app: an Electron desktop shell, a W
 ## Commands
 
 ```bash
-bun install                # postinstall runs husky + scripts/fix-sqlite-abi.sh (rebuilds better-sqlite3 for Electron's ABI)
+bun install                # postinstall runs husky + scripts/fix-sqlite-abi.mjs (rebuilds better-sqlite3 for Electron's ABI)
 bun run dev                # all apps via turbo (persistent)
 bun run dev:desktop        # desktop app only (no extension browser)
 bun run dev:extension      # extension dev browser only (no desktop app)
@@ -19,7 +19,7 @@ bun run fix                # ultracite fix (format + autofix)
 ```
 
 - **Single test file**: `cd` into the package and run `bunx vitest run path/to/file.test.ts` (Effect tests use `@effect/vitest` with `it.effect`).
-- **better-sqlite3 ABI**: postinstall leaves better-sqlite3 on Electron's ABI, so suites touching it (server-core sql/capture-store) fail under plain Bun/Node with a NODE_MODULE_VERSION mismatch — run them with `bun run test:electron` (Electron-as-Node; `scripts/test-electron-abi.sh`).
+- **better-sqlite3 ABI**: postinstall leaves better-sqlite3 on Electron's ABI, so suites touching it (server-core sql/capture-store) fail under plain Bun/Node with a NODE_MODULE_VERSION mismatch — run them with `bun run test:electron` (Electron-as-Node; `scripts/test-electron-abi.mjs`).
 - **Desktop smoke test**: `cd apps/desktop && bun run smoke` — boots the real app and drives it over CDP :9222; `--keep` leaves it running.
 - **Boot forensics**: `apps/desktop/scripts/boot-forensics.ts` — runbook for diagnosing Electron boot hangs (expect `pkill -9` of Electron, sandbox off).
 - **Extension dev**: `cd apps/extension && bun run dev` — WXT opens a throwaway Chrome on port 5555; its profile persists at `.wxt/chrome-data` (stale state lives there).
@@ -57,7 +57,7 @@ Evolu owner db <──Evolu RBSR over WSS──> SyncCoordinator gateway :49872 
 - **`docs/implementation-notes.md` pins cross-package contracts** (protocol schemas, diff behavior, IPC channels, relay/peer-sync contract). Read it before changing any protocol/schema/sync surface, and update it when contracts change.
 - **Domain language**: "collection" never "folder" (ADR 0001), "archived" never "trash/deleted", "bookmark" never "link/entry" — see root `GLOSSARY.md`.
 - **Dependency discipline**: `effect` must resolve to a single `^4.0.0` copy repo-wide (`bun pm ls effect`); the Evolu family (`@evolu/common`, `@evolu/react`, `@evolu/web`, `@evolu/react-web`, `@evolu/nodejs`) moves together — check upstream peer ranges before bumping one.
-- **`postinstall` runs `scripts/fix-sqlite-abi.sh`** — keep it working when bumping Electron or better-sqlite3.
+- **`postinstall` runs `scripts/fix-sqlite-abi.mjs`** — keep it working when bumping Electron or better-sqlite3.
 
 ## Learning more about Effect
 

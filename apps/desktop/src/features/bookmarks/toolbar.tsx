@@ -4,6 +4,7 @@ import { ChevronRight, Plus, Search, Trash2 } from "lucide-react";
 // type-to-filter input, the view menu (layout/density/sort) and the New button.
 import { tv } from "tailwind-variants";
 
+import { formatShortcut } from "../../lib/platform";
 import type { GridDensity } from "../../lib/ui-prefs";
 import { Button } from "../../ui/button";
 import type { SortMode } from "./sort-rows";
@@ -150,7 +151,7 @@ export const Toolbar = ({
           onClick={() => {
             onFilterOpen(true);
           }}
-          title="Filter  ⌘F"
+          title={`Filter  ${formatShortcut("F")}`}
           type="button"
         >
           <Search className="size-4" strokeWidth={1.8} />
@@ -179,7 +180,7 @@ export const Toolbar = ({
         aria-label="New bookmark"
         className={styles.newButton()}
         onClick={onCreate}
-        title="New  ⌘N"
+        title={`New  ${formatShortcut("N")}`}
         type="button"
       >
         <Plus className="size-4" strokeWidth={2} />

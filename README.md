@@ -6,7 +6,7 @@ A local-first bookmark library that lives on your devices, not in someone else's
 
 Linkrove mirrors the bookmarks from your browsers into one searchable desktop library, lets you organize them with collections and tags, and syncs that library between your own machines with end-to-end encryption. There is no account and no server to trust: the sync relay only ever sees ciphertext.
 
-> **Status: early development.** Linkrove is pre-release (`0.0.0`). Expect rough edges and breaking changes. macOS is the primary development platform; see [Platform notes](#platform-notes).
+> **Status: early development.** Linkrove is pre-release (`0.0.0`). Expect rough edges and breaking changes. Supports macOS, Linux, and Windows; see [Platform notes](#platform-notes).
 
 ## Features
 
@@ -76,8 +76,9 @@ Some `server-core` tests touch `better-sqlite3`, which is left on Electron's ABI
 
 ## Platform notes
 
-- Developed and tested on macOS (Apple Silicon).
-- The embedded Evolu relay depends on a native addon that has no Windows prebuilt, so peer sync is not available on Windows yet.
+- **Desktop:** macOS (ZIP), Linux (`.deb`), and Windows (Squirrel).
+- **Peer sync:** Uses `@evolu/nodejs`'s native SQLite addon on macOS and Linux, and automatically falls back to `@evolu/sqlite-wasm` (persisted via a `node:fs` SahPool) on Windows so peer sync works across all three platforms.
+- **Browser extension:** Chromium-based browsers (MV3) and Firefox (MV2).
 
 ## Contributing
 
