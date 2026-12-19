@@ -99,9 +99,20 @@ const config: ForgeConfig = {
     },
   },
   makers: [
-    new MakerSquirrel({ name: "Linkrove" }),
+    new MakerSquirrel({
+      authors: "Linkrove",
+      name: "Linkrove",
+    }),
     new MakerZIP({}, ["darwin"]),
-    new MakerDeb({}),
+    new MakerDeb({
+      options: {
+        bin: "Linkrove",
+        icon: "./build/icon.png",
+        maintainer: "Linkrove",
+        name: "linkrove",
+        productName: "Linkrove",
+      },
+    }),
   ],
   packagerConfig: {
     appBundleId: "com.linkrove.desktop",

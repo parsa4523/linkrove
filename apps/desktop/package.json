@@ -4,6 +4,7 @@
   "private": true,
   "description": "Linkrove desktop shell (Electron)",
   "license": "Apache-2.0",
+  "author": "Linkrove",
   "type": "module",
   "main": ".vite/build/main.js",
   "scripts": {
