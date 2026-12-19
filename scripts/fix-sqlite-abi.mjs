@@ -20,6 +20,14 @@ if (typeof target !== "string" || target.length === 0) {
   process.exit(1);
 }
 
+// Ensure Electron's binary is downloaded once during install so parallel
+// test/build tasks never race inside electron's lazy download on first require.
+const electronBinary = requireFromDesktop("electron");
+if (typeof electronBinary !== "string" || electronBinary.length === 0) {
+  console.error("Unable to resolve Electron binary from apps/desktop");
+  process.exit(1);
+}
+
 const sqlitePkgPath = requireFromDesktop.resolve("better-sqlite3/package.json");
 const sqliteDir = path.dirname(sqlitePkgPath);
 const requireFromSqlite = createRequire(sqlitePkgPath);
