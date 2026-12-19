@@ -23,4 +23,7 @@ export default defineConfig({
     chromiumProfile: chromeProfileDir,
     keepProfileChanges: true,
   },
+  zip: {
+    name: "linkrove-extension",
+  },
 });

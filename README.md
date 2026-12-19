@@ -6,7 +6,7 @@ A local-first bookmark library that lives on your devices, not in someone else's
 
 Linkrove mirrors the bookmarks from your browsers into one searchable desktop library, lets you organize them with collections and tags, and syncs that library between your own machines with end-to-end encryption. There is no account and no server to trust: the sync relay only ever sees ciphertext.
 
-> **Status: early development.** Linkrove is pre-release (`0.0.0`). Expect rough edges and breaking changes. Supports macOS, Linux, and Windows; see [Platform notes](#platform-notes).
+> **Status: pre-alpha.** Linkrove is in early development (`v0.1.0-alpha.1`). Expect rough edges and breaking changes. Supports macOS, Linux, and Windows; see [Platform notes](#platform-notes).
 
 ## Features
 
